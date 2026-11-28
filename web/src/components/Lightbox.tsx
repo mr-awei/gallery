@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AdjustParams, EditSaveOptions, ImageItem } from '../types';
 import { ADJUST_DEFAULTS, isAdjustDefault } from '../types';
-import { api, BASE, copyImageToClipboard, isDesktop, pickFolder, BUCKET_LABELS, SOURCE_LABELS, formatDate, formatSize, quiet, revealFile } from '../api';
+import { api, BASE, copyImageToClipboard, copyText, isDesktop, pickFolder, BUCKET_LABELS, SOURCE_LABELS, formatDate, formatSize, quiet, revealFile } from '../api';
 import { buildASE, buildPngSheet, downloadBlob } from '../lib/palette';
 import ExportDialog from './ExportDialog';
 import WallpaperPreview from './WallpaperPreview';
 import ImageToolkit, { type ToolkitTab } from './ImageToolkit';
 import CompareView from './CompareView';
 import i18n from '../i18n';
-import { previewHoverProps } from '../lib/preview-prefetch';
+import { downloadPreview, previewHoverProps } from '../lib/preview-prefetch';
 
 /** 取文件路径所在目录（用于「另存副本」默认落到原图目录） */
 const dirOfPath = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
@@ -53,6 +54,7 @@ import {
   IconGlobe,
   IconHeart,
   IconInfo,
+  IconLink,
   IconMonitor,
   IconMore,
   IconMusic,
@@ -238,6 +240,11 @@ export default function Lightbox({
   colorRoomRef.current = colorRoom;
   // 保存方式：默认覆盖原图；切到「另存副本」时默认落在原图所在目录
   const [moreOpen, setMoreOpen] = useState(false); // 顶部「更多」菜单
+  /** 大图右键菜单（在图片上右键）：常用操作不用再回到顶栏找 */
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const ctxRef = useRef<HTMLDivElement | null>(null);
+  /** 上一组已预取的下/上一张（导航池补全会重复触发 effect，避免重复请求） */
+  const prefetchSigRef = useRef('');
   // 哪些「更多」里的功能被用户挪到了顶栏（顺序即显示顺序）
   const [pinnedActs, setPinnedActs] = usePinnedActions('lightbox', LB_PINNED_DEFAULT);
   const [tczOpen, setTczOpen] = useState(false); // 自定义工具栏面板
@@ -284,6 +291,12 @@ export default function Lightbox({
   const hideTimer = useRef<number | null>(null);
   const indexRef = useRef(index);
   indexRef.current = index;
+  /**
+   * items 每次父组件渲染都可能是新数组：键盘 handler 里直接读闭包会拿到旧对象
+   * （长度没变时依赖数组也不会重建 handler，星级/收藏会打到上一版数据上）。
+   */
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const offsetRef = useRef(offset);
@@ -324,9 +337,9 @@ export default function Lightbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim.open, sim.minCos, currentId]);
 
-  /* ------- 归属文件夹：切图后按需拉取（列表接口不返回，避免每行多一次 JOIN） ------- */
+  /* ------- 归属文件夹：信息面板展开时才拉（列表接口不返回，避免每行多一次 JOIN） ------- */
   useEffect(() => {
-    if (!currentId) return;
+    if (!currentId || !infoOpen) return;
     let cancelled = false;
     api
       .imageFolders(currentId)
@@ -339,9 +352,14 @@ export default function Lightbox({
     return () => {
       cancelled = true;
     };
-  }, [currentId]);
+  }, [currentId, infoOpen]);
 
-  /* ------------------------- 切换图片：重置视图并标记已看 ------------------------- */
+  /**
+   * 切图：只做「立刻要看到」的事（重置视图、换垫底图、滚胶片条）。
+   * 标记已看 / 标注数 / 评论数这些角标数据以前也在这里一起发：
+   * 每翻一张就是 4 个并发请求，主图解码正需要带宽和主线程时全被它们占了。
+   * 现在延后 800ms —— 连按方向键一路翻过去时，中间的图根本不必发请求。
+   */
   useEffect(() => {
     setZoom(1);
     setOffset({ x: 0, y: 0 });
@@ -349,43 +367,63 @@ export default function Lightbox({
     setMoreOpen(false);
     setAnnoMode(false);
     setCommentsOpen(false);
+    setCtxMenu(null);
     const cur = items[indexRef.current];
     if (!cur) return;
-    // 快速连按切换时，上一个图的请求可能晚于本次返回：用 cancelled 守卫
-    // 丢弃过期响应，避免旧图描述/已看状态串到新图上（乱序问题）
     let cancelled = false;
-    api
-      .markViewed(cur.id)
-      .then((r) => {
-        if (!cancelled) onViewed?.(r.item);
-      })
-      .catch(quiet);
-    // 缩略图条滚到当前项
-    stripRef.current
-      ?.querySelector<HTMLElement>(`[data-thumb="${cur.id}"]`)
-      ?.scrollIntoView({ inline: 'center', block: 'nearest' });
-    // 标注 / 评论数量：给按钮上的数字角标用（顺带预热，点开面板更快）
-    api
-      .annotations(cur.id)
-      .then((r) => {
-        if (!cancelled) setAnnoCount(r.items.length);
-      })
-      .catch(quiet);
-    api
-      .comments(cur.id)
-      .then((r) => {
-        if (!cancelled) setCmtCount(r.comments.length);
-      })
-      .catch(quiet);
     // 换图：先让缩略图垫底，等新图解码完再撤
     setImgLoaded(false);
     setPreviewFailed(false);
     setHq(false); // 新图先用 1920 的预览图，放大到 1.4 倍以上才去拉原图
     setBackdropSrc(cur.thumbUrl ? BASE + cur.thumbUrl : '');
-    // 读缓存里的 AI 描述（有就显示，没有等用户点「AI 识图」）
     setAiDesc(null);
+    /**
+     * 这些数据是「按上一张的 id」查出来的，且请求被延后 800ms：
+     * 不清空的话，切图后至少 0.8 秒（请求失败则一直）显示上一张的角标与文件夹。
+     */
+    setAnnoCount(0);
+    setCmtCount(0);
+    setImgFolders([]);
+    setTagInput('');
+    // 缩略图条滚到当前项
+    stripRef.current
+      ?.querySelector<HTMLElement>(`[data-thumb="${cur.id}"]`)
+      ?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      api
+        .markViewed(cur.id)
+        .then((r) => {
+          if (!cancelled) onViewed?.(r.item);
+        })
+        .catch(quiet);
+      // 标注 / 评论数量：给按钮上的数字角标用（顺带预热，点开面板更快）
+      api
+        .annotations(cur.id)
+        .then((r) => {
+          if (!cancelled) setAnnoCount(r.items.length);
+        })
+        .catch(quiet);
+      api
+        .comments(cur.id)
+        .then((r) => {
+          if (!cancelled) setCmtCount(r.comments.length);
+        })
+        .catch(quiet);
+    }, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId]);
+
+  /* AI 描述只在信息面板展开时才读：收着的时候没人看得到，白白多一条请求 */
+  useEffect(() => {
+    if (!currentId || !infoOpen) return;
+    let cancelled = false;
     api
-      .aiDesc(cur.id)
+      .aiDesc(currentId)
       .then((d) => {
         if (!cancelled && d?.description) setAiDesc(d);
       })
@@ -393,8 +431,24 @@ export default function Lightbox({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentId]);
+  }, [currentId, infoOpen]);
+
+  /**
+   * 翻页预取：大图看的是服务端 1920 预览图，磁盘上没缓存时一张要现解码+编码几百毫秒。
+   * 翻到第 N 张时把 N±1 张插进预取队列并下载字节，下一张基本就是命中缓存。
+   * 只取上下各一张 —— 取太多会把队列排满，反而拖慢当前这张。
+   */
+  useEffect(() => {
+    const i = indexRef.current;
+    const around = [items[i + 1], items[i - 1]].filter(Boolean);
+    if (!around.length) return;
+    // 导航池补全时 items 会换数组但邻居没变：同一组只预取一次
+    const sig = around.map((x) => x.id).join(',');
+    if (sig === prefetchSigRef.current) return;
+    prefetchSigRef.current = sig;
+    api.warmPreviews(around.map((x) => x.id)).catch(quiet);
+    for (const it of around) downloadPreview(it, { decode: true });
+  }, [currentId, items]);
 
   /* ------- 预加载前后各一张：切换时先有画面，清晰版随后补齐 -------
    * 只预加载图像（视频/音频的 url 丢给 Image 只会白白请求一遍 404/大文件），
@@ -435,6 +489,39 @@ export default function Lightbox({
   useEffect(() => {
     if (zoom > 1.4 && !hq) setHq(true);
   }, [zoom, hq]);
+
+  /* ------------------------------ 右键菜单 ------------------------------ */
+  // 点击任意处 / Esc / 滚动 / 窗口变化时关闭（滚动不关会悬空错位）
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && ctxRef.current?.contains(e.target)) return;
+      setCtxMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [ctxMenu]);
+
+  // 按菜单实际尺寸收进视口：靠右往左收、靠底往上收
+  useLayoutEffect(() => {
+    const el = ctxRef.current;
+    if (!ctxMenu || !el) return;
+    const r = el.getBoundingClientRect();
+    el.style.left = `${Math.max(6, Math.min(ctxMenu.x, window.innerWidth - r.width - 6))}px`;
+    el.style.top = `${Math.max(6, Math.min(ctxMenu.y, window.innerHeight - r.height - 6))}px`;
+  }, [ctxMenu]);
 
   /* --------------------------- 缩放（鼠标位置为锚点） --------------------------- */
   const zoomAt = useCallback((clientX: number, clientY: number, factor: number) => {
@@ -579,7 +666,9 @@ export default function Lightbox({
       const i = indexRef.current;
       if (e.key === 'Escape') {
         // 菜单开着时先收菜单（和系统菜单一致），再退播放，最后才关大图
-        if (moreOpen || rotOpen) {
+        if (ctxMenu) {
+          setCtxMenu(null);
+        } else if (moreOpen || rotOpen) {
           setMoreOpen(false);
           setRotOpen(false);
         } else if (playing) setPlaying(false);
@@ -587,11 +676,11 @@ export default function Lightbox({
       } else if (e.key === 'ArrowLeft') {
         onIndex(Math.max(0, i - 1));
       } else if (e.key === 'ArrowRight') {
-        onIndex(Math.min(items.length - 1, i + 1));
+        onIndex(Math.min(itemsRef.current.length - 1, i + 1));
       } else if (e.key === ' ') {
         e.preventDefault();
         // 空格是「快速预览」的开关：可播放的媒体仍是播放/暂停，静态图直接退出预览
-        const kind = items[i]?.mediaKind || 'image';
+        const kind = itemsRef.current[i]?.mediaKind || 'image';
         if (kind === 'video' || kind === 'audio') setPlaying((p) => !p);
         else onClose();
       } else if (e.key === '+' || e.key === '=') {
@@ -604,7 +693,7 @@ export default function Lightbox({
         resetZoom();
       } else if (/^[1-5]$/.test(e.key)) {
         // 1~5 直接打星，再按同一颗清除（Eagle 的手感）
-        const cur = items[indexRef.current];
+        const cur = itemsRef.current[indexRef.current];
         if (cur) onPatch?.(cur, { rating: cur.rating === Number(e.key) ? 0 : Number(e.key) });
       } else if (e.key === 'i' || e.key === 'I') {
         // 详情抽屉开关（和顶栏「信息」按钮同一个状态）
@@ -613,7 +702,7 @@ export default function Lightbox({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [items.length, playing, moreOpen, rotOpen, onClose, onIndex, resetZoom, zoomAt, onPatch]);
+  }, [items.length, playing, moreOpen, rotOpen, ctxMenu, onClose, onIndex, resetZoom, zoomAt, onPatch]);
 
   /* --------------- 编辑：图片渲染矩形测量与调色预览（hooks 需在早退之前） --------------- */
   const measureFrame = useCallback(() => {
@@ -1222,11 +1311,6 @@ export default function Lightbox({
     >
       <div className="lightbox-top" onClick={(e) => e.stopPropagation()}>
         <div className="lb-top-left">
-          <button className="btn ghost sm" onClick={onClose} title={i18n.t('k806092ad')}>
-            <IconClose />
-            <span className="lb-txt">{i18n.t('kb15d9127')}</span>
-            <span className="lb-txt-short">{i18n.t('kb15d9127')}</span>
-          </button>
           <span className="lb-counter">
             {index + 1} / {items.length}
           </span>
@@ -1431,6 +1515,14 @@ export default function Lightbox({
             <span className="lb-txt-short">{i18n.t('k2f4aaddd')}</span>
           </button>
         </div>
+        {/* 关闭固定在右上角（Eagle / 系统看图的一致位置），不再跟功能按钮挤在一起 */}
+        <div className="lb-top-right">
+          <button className="btn ghost sm lb-close" onClick={onClose} title={`${i18n.t('k806092ad')} (Esc)`}>
+            <IconClose />
+            <span className="lb-txt">{i18n.t('kb15d9127')}</span>
+            <span className="lb-txt-short">{i18n.t('kb15d9127')}</span>
+          </button>
+        </div>
       </div>
 
       <div
@@ -1438,6 +1530,20 @@ export default function Lightbox({
         ref={bodyRef}
         onClick={onBodyClick}
         onMouseDown={onMouseDown}
+        onContextMenu={(e) => {
+          const t = e.target as HTMLElement | null;
+          // 编辑面板 / 标注画布 / 缩略图条 / 顶栏各有自己的交互，别在这些地方抢右键
+          if (
+            t?.closest?.(
+              '.lb-edit-panel, .lightbox-thumbs, .lb-sim-panel, .lightbox-nav, .lightbox-top, .lb-more-menu, .anno-layer, .crop-overlay'
+            )
+          ) {
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          setCtxMenu({ x: e.clientX, y: e.clientY });
+        }}
       >
         {index > 0 && (
           <button
@@ -1912,6 +2018,163 @@ export default function Lightbox({
         onChange={setPinnedActs}
         onClose={() => setTczOpen(false)}
       />
+
+      {/* 图片右键菜单：portal 到 body（.lightbox 有 backdrop-filter，fixed 子元素会被它当定位基准） */}
+      {ctxMenu &&
+        createPortal(
+          <div
+            ref={ctxRef}
+            className="card-ctx lb-ctx"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="card-ctx-head" title={item.title}>
+              {item.title}
+            </div>
+            <button
+              onClick={() => {
+                setCtxMenu(null);
+                onToggleFavorite(item);
+              }}
+            >
+              <IconHeart filled={item.favorite} />
+              {item.favorite ? i18n.t('kf22cec28') : i18n.t('kae336cd0')}
+            </button>
+            {isImage && (
+              <>
+                <div className="card-ctx-sep" />
+                <button
+                  onClick={() => {
+                    setCtxMenu(null);
+                    openEditor('crop');
+                  }}
+                >
+                  <IconExpand /> {i18n.t('k096cbe88')}
+                </button>
+                <button
+                  onClick={() => {
+                    setCtxMenu(null);
+                    openEditor('color');
+                  }}
+                >
+                  <IconSun /> {i18n.t('k9e368d03')}
+                </button>
+                <button
+                  disabled={!!rotating}
+                  onClick={() => {
+                    setCtxMenu(null);
+                    void rotate('cw');
+                  }}
+                >
+                  <IconRotateCw /> {i18n.t('k0d403239')}
+                </button>
+                <button
+                  disabled={!!rotating}
+                  onClick={() => {
+                    setCtxMenu(null);
+                    void rotate('ccw');
+                  }}
+                >
+                  <IconRotateCcw /> {i18n.t('k9b95ba68')}
+                </button>
+                {!hq && !isHeif && (
+                  <button
+                    onClick={() => {
+                      setCtxMenu(null);
+                      setPreviewFailed(false);
+                      setHq(true);
+                    }}
+                  >
+                    <IconExpand /> 查看原图
+                  </button>
+                )}
+              </>
+            )}
+            <div className="card-ctx-sep" />
+            <button
+              onClick={async () => {
+                setCtxMenu(null);
+                try {
+                  await copyImageToClipboard(`${BASE}${item.downloadUrl || item.url}`);
+                  onChangeToast?.(i18n.t('kb8183ecf'));
+                } catch (err) {
+                  onChangeToast?.((err as Error).message);
+                }
+              }}
+            >
+              <IconCopy /> {i18n.t('k1819ff01')}
+            </button>
+            <button
+              onClick={async () => {
+                setCtxMenu(null);
+                const ok = await copyText(`${BASE}${item.downloadUrl || item.url}`);
+                onChangeToast?.(ok ? i18n.t('k035afe33') : i18n.t('ka2ddaa77'));
+              }}
+            >
+              <IconLink /> {i18n.t('k5f5eb2ec')}
+            </button>
+            {!!item.path && (
+              <>
+                <button
+                  onClick={async () => {
+                    setCtxMenu(null);
+                    const ok = await copyText(item.path);
+                    onChangeToast?.(ok ? i18n.t('kb7074ce6') : i18n.t('ka2ddaa77'));
+                  }}
+                >
+                  <IconFile /> {i18n.t('k87f5fb6d')}
+                </button>
+                <button
+                  onClick={() => {
+                    setCtxMenu(null);
+                    revealFile(item.path).catch((err: Error) => onChangeToast?.(err.message));
+                  }}
+                >
+                  <IconFolder /> {i18n.t('kc24fc05a')}
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => {
+                setCtxMenu(null);
+                setInfoOpen((v) => !v);
+              }}
+            >
+              <IconInfo /> {i18n.t('kd8c7e04c')}
+            </button>
+            <button
+              onClick={() => {
+                setCtxMenu(null);
+                onSetWallpaper(item);
+              }}
+            >
+              <IconWallpaper /> {i18n.t('kb91e3e16')}
+            </button>
+            {onDownload && (
+              <button
+                onClick={() => {
+                  setCtxMenu(null);
+                  onDownload(item);
+                }}
+              >
+                <IconDownload /> {i18n.t('kf26ef914')}
+              </button>
+            )}
+            <div className="card-ctx-sep" />
+            <button
+              className="danger"
+              onClick={() => {
+                setCtxMenu(null);
+                onDelete(item);
+              }}
+            >
+              <IconTrash /> {i18n.t('k1e96a9c8')}
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

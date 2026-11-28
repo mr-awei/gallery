@@ -1,7 +1,9 @@
 import { DEFAULT_STORAGE_DIR } from '../config.js';
 import { decryptSecret, encryptSecret } from '../secret.js';
 import { settingsBus } from '../lib/settings-bus.js';
-import { db, globalDb } from '../db.js';
+import { setAutoTune } from '../lib/perf.js';
+import { writeAccelFlags } from '../lib/accel-flags.js';
+import { db, globalDb, withTransaction } from '../db.js';
 
 /**
  * 跨库共享的设置键：永远存 global.db，所有库共用一份。
@@ -38,6 +40,8 @@ const GLOBAL_SETTING_KEYS = new Set([
   'screensaver',
   // 水印预设是「排版方案」，用户不想每个库重新配一遍，跟着人走
   'watermarkPresets',
+  // 性能与加速是这台机器的属性（核数/显卡），换库不该重配；主进程启动时也要读它
+  'performance',
 ]);
 
 /**
@@ -217,6 +221,17 @@ export const DEFAULT_SETTINGS = {
   // 非破坏性编辑：开着时裁切/旋转/调色只记操作链，原图保持字节不变，
   // 浏览与下载套用渲染结果；「应用到底片」或关闭模式时才真正写回。默认关（沿用原有行为）。
   nonDestructiveEdit: false,
+  /**
+   * 性能与加速（跨库共享，按机器走）。
+   * - autoTune：后台队列（缩略图/预览）按整机负载自动收放并发
+   * - gpuAccel：Chromium 硬件加速 + GPU 光栅化；改动需重启应用
+   * - cpuThreads：解码/导入 worker 数，0 = 按核数与可用内存自动
+   */
+  performance: {
+    autoTune: true,
+    gpuAccel: true,
+    cpuThreads: 0,
+  },
   // AI 接入（OpenAI 兼容）
   ai: {
     enabled: false,
@@ -321,6 +336,14 @@ export function saveSettings(patch) {
   const upsertGlobal = globalDb.prepare(
     'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
+  /**
+   * 先分组再写：global.db 与当前库是两条独立连接，不能放进同一个事务，
+   * 但各自内部必须是一个事务 —— 以前逐条 upsert，中途失败就留下「一半新一半旧」的库。
+   */
+  /** @type {Array<[string, string]>} */
+  const libWrites = [];
+  /** @type {Array<[string, string]>} */
+  const globalWrites = [];
   for (const [k, v] of Object.entries(next)) {
     // 指令键只用于本次保存，不落库
     if (k === 'weiboCookieClear' || k === 'aiApiKeyClear') continue;
@@ -329,16 +352,48 @@ export function saveSettings(patch) {
     // global 行附带 enabled 快照，供新库播种时继承「最近一次的开关状态」。
     if (k === 'ai') {
       const { enabled, ...sharedAi } = v && typeof v === 'object' ? v : {};
-      upsertGlobal.run('ai', JSON.stringify({ ...sharedAi, enabled: !!enabled }));
-      upsertLib.run('ai', JSON.stringify({ enabled: !!enabled }));
+      globalWrites.push(['ai', JSON.stringify({ ...sharedAi, enabled: !!enabled })]);
+      libWrites.push(['ai', JSON.stringify({ enabled: !!enabled })]);
       continue;
     }
     const value = k === 'weiboCookie' ? encryptSecret(String(v || '')) : v;
     // 共享键写回 global.db（跨库共用一份），其余写入当前库的 settings 表
-    if (GLOBAL_SETTING_KEYS.has(k)) upsertGlobal.run(k, JSON.stringify(value));
-    else upsertLib.run(k, JSON.stringify(value));
+    if (GLOBAL_SETTING_KEYS.has(k)) globalWrites.push([k, JSON.stringify(value)]);
+    else libWrites.push([k, JSON.stringify(value)]);
   }
-  settingsCache = null; // 下次读取重建缓存
+  try {
+    if (libWrites.length) {
+      withTransaction(() => {
+        for (const [k, val] of libWrites) upsertLib.run(k, val);
+      });
+    }
+    if (globalWrites.length) {
+      // withTransaction 固定走当前库连接，global.db 要自己开事务；
+      // 用 SAVEPOINT 而不是 BEGIN：万一调用方已经在事务里，BEGIN 会直接抛错
+      const sp = 'tuku_settings_global';
+      globalDb.exec(`SAVEPOINT ${sp}`);
+      try {
+        for (const [k, val] of globalWrites) upsertGlobal.run(k, val);
+        globalDb.exec(`RELEASE ${sp}`);
+      } catch (err) {
+        try {
+          globalDb.exec(`ROLLBACK TO ${sp}`);
+          globalDb.exec(`RELEASE ${sp}`);
+        } catch {
+          /* 连接已自动回滚：保留原始错误 */
+        }
+        throw err;
+      }
+    }
+  } finally {
+    // 失败也要失效缓存：否则内存里还是旧值，界面显示与磁盘不一致
+    settingsCache = null;
+  }
+  // 加速开关必须落一份给主进程：Chromium 的硬件加速只能在 app ready 前决定，
+  // 那时数据库还没打开（详见 lib/accel-flags.js）
+  if ('performance' in patch) writeAccelFlags(next.performance);
+  // 自动调优开关立刻作用于后台队列，不用重启
+  setAutoTune(next.performance?.autoTune !== false);
   // 通知订阅方（Electron 主进程：storageDir / 代理 / 开机自启这些本地能力要跟着改）
   try {
     settingsBus.emit('changed', getSettings());

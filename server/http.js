@@ -213,8 +213,27 @@ async function requestOnce(input, init, { allowPrivate, maxRedirects, timeout })
       // 部分实现（浏览器语义）在 manual 模式下返回 opaqueredirect，读不到 Location。
       // 这时只能退回自动跟随，至少保证首跳地址已经校验过，并记一条日志便于排查。
       if (res.type === 'opaqueredirect') {
-        console.warn('[http] 目标实现不支持手动重定向，退回自动跟随：', url);
-        return rawFetch(url, { ...init, redirect: 'follow' }, headers, referer);
+        console.warn('[http] 目标实现不支持手动重定向，退回自动跟随（事后校验最终地址）：', url);
+        // 必须带 signal：以前这条分支把超时丢了，一次卡死的请求会一直挂着
+        const followed = await rawFetch(url, { ...init, signal, redirect: 'follow' }, headers, referer);
+        /**
+         * 自动跟随会让「每跳 assertSafeUrl」失效（公网 302 → 127.0.0.1 可穿过）。
+         * 拿不到中间跳的 Location，至少把最终地址校验一遍：命中内网就丢弃响应并报错。
+         */
+        const finalUrl = String(/** @type {any} */ (followed)?.url || '');
+        if (finalUrl) {
+          try {
+            await assertSafeUrl(finalUrl, { allowPrivate });
+          } catch (err) {
+            try {
+              await followed.body?.cancel?.();
+            } catch {
+              /* 取消失败不影响报错 */
+            }
+            throw err;
+          }
+        }
+        return followed;
       }
       return res;
     }

@@ -42,6 +42,7 @@ import { showSplash, closeSplash } from './main/splash.js';
 import { closeToast, showToastBanner } from './main/toast.js';
 import { createTray, stopTrayTimer } from './main/tray.js';
 import { registerHotfixIpc, startHotfixCheck, stopHotfixCheck } from './main/hotfix-ipc.js';
+import { applyAccelerationFlags } from './main/accel.js';
 import {
   registerUpdateIpc,
   startBackgroundUpdateCheck,
@@ -97,6 +98,12 @@ process.env.TUKU_PACKAGED = app.isPackaged ? '1' : '';
 // 不用中文目录名——素材路径会进 DB、进日志、进备份，ASCII 少一堆编码麻烦。
 // 不再写死具体路径——任何人安装后都能在设置页改成自己想要的任意文件夹。
 process.env.TUKU_DEFAULT_STORAGE_DIR = path.join(app.getPath('pictures'), 'TuKu');
+
+/* ------------------------- 图形加速（必须在 ready 之前） ------------------------- */
+// 开关由设置页写入 data/perf-flags.json；这里同步读，下一次启动生效。
+// 必须在上面 TUKU_USER_DATA 赋值之后调用 —— 文件就在那个目录下。
+const accel = applyAccelerationFlags();
+console.info(`[desktop] 图形加速：${accel.reason}`);
 
 // 只允许一个实例：第二次启动直接退出，并把已有窗口带到前台
 // （两个实例会同时读写同一个数据库与图片文件，容易互相锁住）

@@ -32,6 +32,7 @@ export type SectionKey =
   | 'tags'
   | 'shortcut'
   | 'enhance'
+  | 'performance'
   | 'plugins'
   | 'market'
   | 'lan'
@@ -153,6 +154,9 @@ export function useSettingsForm({
         visionModel: preset.visionModels[0] || '',
       },
     });
+    // 切预设同样是「未保存的改动」：以前绕过 patch 直接 setSettings，
+    // 没有脏标记也没有 beforeunload 提醒，关掉设置页改动就丢了
+    setDirty(true);
     setModels(preset.models);
   };
 
@@ -229,11 +233,33 @@ export function useSettingsForm({
     }
   };
 
+  /**
+   * 即时保存的「按字段回填」。
+   *
+   * 这些动作（清 Cookie / 清 Key / 微博登录）只改一两个字段，以前却直接
+   * `setSettings(saved)` 整份替换 —— 用户正在编辑但还没点保存的其它字段被静默覆盖，
+   * dirty 仍是 true，再点保存又把服务端回包写回去，编辑内容就彻底没了。
+   */
+  const mergeSavedFields = (saved: SettingsType, keys: (keyof SettingsType)[]) => {
+    setSettings((s) => {
+      if (!s) return s;
+      const next: SettingsType = { ...s };
+      // 逐字段覆盖：字段类型各不相同，走一次 unknown 才能按键名赋值（只覆盖列出的键）
+      const bag = next as unknown as Record<string, unknown>;
+      const srcBag = saved as unknown as Record<string, unknown>;
+      for (const k of keys) {
+        if (!(k in srcBag)) continue;
+        bag[k as string] = srcBag[k as string];
+      }
+      return next;
+    });
+  };
+
   /** 清除服务端已保存的微博 Cookie（显式指令，区别于「留空不改」） */
   const clearWeiboCookie = async () => {
     try {
       const saved = await api.saveSettings({ weiboCookieClear: true });
-      setSettings(saved);
+      mergeSavedFields(saved, ['weiboCookie', 'hasWeiboCookie']);
       setWbCookieDraft('');
       onToast(i18n.t('k63793f1b'));
     } catch (err) {
@@ -244,8 +270,9 @@ export function useSettingsForm({
   /** 清除服务端已保存的 AI API Key */
   const clearAiApiKey = async () => {
     try {
-      const saved = await api.saveSettings({ aiApiKeyClear: true });
-      setSettings(saved);
+      await api.saveSettings({ aiApiKeyClear: true });
+      // 只清密钥，不动用户正在改的模型 / Base URL / 提示词
+      setSettings((s) => (s ? { ...s, hasAiApiKey: false, ai: { ...s.ai, apiKey: '' } } : s));
       setAiKeyDraft('');
       onToast(i18n.t('k9d5a7ff6'));
     } catch (err) {
@@ -268,7 +295,8 @@ export function useSettingsForm({
           weiboCookie: res.cookie,
           weiboUserAgent: res.ua || '',
         });
-        setSettings(saved);
+        // 只回填登录相关的字段，别把用户正在改的采集参数一起覆盖
+        mergeSavedFields(saved, ['weiboCookie', 'weiboUserAgent', 'hasWeiboCookie']);
         setWbCookieDraft('');
         onToast(i18n.t('k6ee24734'));
       } else if (res?.msg) {

@@ -16,6 +16,7 @@ import {
   prioritizePreviews,
 } from '../lib/preview-queue.js';
 import { queueThumb, trySyncThumb } from '../lib/thumb-queue.js';
+import { hiddenImagesClause } from '../lib/privacy.js';
 
 /** 打包导出时允许的转码格式（空 = 保持原文件不动） */
 const ZIP_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif']);
@@ -156,13 +157,17 @@ export function register(app, ctx) {
         ),
       ].slice(0, 500);
       if (!ids.length) return res.json({ items: [] });
+      // 隐私空间：按 id 直取同样要过锁，否则「知道 id 就能拿图」绕过了列表筛选
+      const hidden = hiddenImagesClause();
+      const lockSql = hidden ? ` AND ${hidden.sql}` : '';
+      const lockParams = hidden ? hidden.params : [];
       const rows = [];
       for (let i = 0; i < ids.length; i += 500) {
         const chunk = ids.slice(i, i + 500);
         rows.push(
           ...db
-            .prepare(`SELECT * FROM images WHERE id IN (${chunk.map(() => '?').join(',')})`)
-            .all(...chunk)
+            .prepare(`SELECT * FROM images WHERE id IN (${chunk.map(() => '?').join(',')})${lockSql}`)
+            .all(...chunk, ...lockParams)
         );
       }
       const byId = new Map(rows.map((r) => [r.id, r]));

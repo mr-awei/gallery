@@ -108,7 +108,15 @@ export function mediaPoolSize() {
    * 8 个 worker 在 16/24 核机器上根本喂不满，整个导入阶段 CPU 有三分之一在空转。
    * 再加一道内存闸——每个 worker 峰值约 200MB（一次整图解码 + 编码 + pHash 灰度图），
    * 可用内存不够时宁可少开，也不能打着导入了却触发系统换页。
+   *
+   * 设置里的「CPU 线程数」显式给了就按它（0 = 自动）：高核机器想跑满、
+   * 或笔记本想省电，都该有开关，而不是只能接受我们算出来的数字。
    */
+  const manual = Number(getSettings()?.performance?.cpuThreads) || 0;
+  if (manual > 0) {
+    const byMemManual = Math.max(2, Math.floor(os.freemem() / (400 * 1024 * 1024)));
+    return Math.max(1, Math.min(32, manual, cpus, byMemManual));
+  }
   const byMem = Math.floor(os.freemem() / (400 * 1024 * 1024));
   return Math.max(2, Math.min(12, cpus - 1, Math.max(2, byMem)));
 }
@@ -388,12 +396,14 @@ export async function bulkImportLocal({
   // 预编译语句复用（旧实现每张图 prepare 一次）
   const insStmt = db.prepare(
     `INSERT OR IGNORE INTO images (title, abs_path, thumb, source, keyword, source_url, width, height,
-      size_bytes, mime, phash, favorite, tags, created_at, fs_mtime)
-     VALUES (?, ?, NULL, ?, ?, '', 0, 0, ?, '', '', 0, '', ?, ?)`
+      size_bytes, mime, phash, favorite, tags, created_at, fs_mtime, md5)
+     VALUES (?, ?, NULL, ?, ?, '', 0, 0, ?, '', '', 0, '', ?, ?, ?)`
   );
   const updStmt = db.prepare(
+    // md5 用 COALESCE：这一轮算不出来（文件暂时读不了）时保留库里已有的值，不要清空
     `UPDATE images SET width = ?, height = ?, mime = ?, thumb = ?, phash = ?,
-      dominant = ?, hue = ?, palette = ?, score = ?, score_reason = ?, fs_mtime = ? WHERE id = ?`
+      dominant = ?, hue = ?, palette = ?, score = ?, score_reason = ?, fs_mtime = ?,
+      md5 = COALESCE(NULLIF(?, ''), md5) WHERE id = ?`
   );
   const delStmt = db.prepare('DELETE FROM images WHERE id = ?');
   const linkStmt = db.prepare(
@@ -470,7 +480,7 @@ export async function bulkImportLocal({
           }
           updStmt.run(
             r.width, r.height, r.mime, r.thumb, r.phash,
-            r.dominant, r.hue, r.palette, r.score, r.reasons, r.mtime, r.id
+            r.dominant, r.hue, r.palette, r.score, r.reasons, r.mtime, r.md5 || '', r.id
           );
           if (r.phash) indexPhash(r.id, r.phash);
           if (r.folderId) linkStmt.run(r.id, r.folderId);
@@ -601,13 +611,15 @@ export async function bulkImportLocal({
     }
     if (!work.length) continue;
 
-    // 3.0) 实时去重：同一张图换个文件名/换个子目录，不该在库里再出现一次。
-    // 先用「字节数相同」筛候选项（库里同尺寸的行通常极少），只对候选项算 MD5，
-    // 避免为了去重把每个新文件都读一遍。
+    // 3.0) 内容指纹 + 实时去重：同一张图换个文件名/换个子目录，不该在库里再出现一次。
+    // 候选项先用「字节数相同」筛（库里同尺寸的行通常极少），只比对这些的 MD5；
+    // 但 MD5 本身必须给每个新文件算出来并落库 —— 以前算了不存，md5 恒为 ''，
+    // 下一轮换名导入时按 md5 查重永远查不到（importer 的改名校验也失去依据）。
+    // 代价只有一次顺序读，相比后面 sharp 整图解码可以忽略。
+    /** @type {Map<number, Set<string>>} */
+    const bySize = new Map();
     if (dedupe && work.some((m) => !m.update)) {
       const sizes = [...new Set(work.filter((m) => !m.update).map((m) => m.size))];
-      /** @type {Map<number, Set<string>>} */
-      const bySize = new Map();
       for (let i = 0; i < sizes.length; i += QUERY_CHUNK) {
         const part = sizes.slice(i, i + QUERY_CHUNK);
         const rows = db
@@ -620,13 +632,16 @@ export async function bulkImportLocal({
           bySize.get(r.size_bytes).add(String(r.md5));
         }
       }
-      const checked = work.filter((m) => !m.update && bySize.has(m.size));
-      await mapLimit(checked, 4, async (m) => {
-        const md5 = await md5File(m.file).catch(() => '');
-        if (!md5) return;
-        m.md5 = md5;
-        if (bySize.get(m.size)?.has(md5)) m.dupContent = true;
-      });
+    }
+    await mapLimit(work, 4, async (m) => {
+      if (m.md5) return;
+      const md5 = await md5File(m.file).catch(() => '');
+      if (!md5) return;
+      m.md5 = md5;
+      // 只拿「新登记」的比：重派生的行本来就在库里，跟自己对上会把自己判成重复
+      if (dedupe && !m.update && bySize.get(m.size)?.has(md5)) m.dupContent = true;
+    });
+    if (dedupe) {
       const dupFiles = work.filter((m) => m.dupContent);
       if (dupFiles.length) {
         result.duplicate += dupFiles.length;
@@ -645,7 +660,7 @@ export async function bulkImportLocal({
           if (m.update) continue;
           // OR IGNORE：并发下同一路径已被别的流程登记，唯一索引会拦下这条
           const info = insStmt.run(
-            path.basename(m.file), m.file, 'local', keyword || '壁纸库', m.size, now, m.mtime
+            path.basename(m.file), m.file, 'local', keyword || '壁纸库', m.size, now, m.mtime, m.md5 || ''
           );
           if (info.changes) {
             m.id = Number(info.lastInsertRowid);
@@ -714,6 +729,7 @@ export async function bulkImportLocal({
               score,
               reasons: reasons.join('；'),
               mtime: m.mtime,
+              md5: m.md5 || '',
               folderId: folderOf(m.file),
               filtered,
             });

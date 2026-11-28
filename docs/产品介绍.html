@@ -177,13 +177,13 @@
       </div>
       <p class="score-note">
         在一份对 8 款同类产品的横向评测里，单机场景排第 1（百分制 90.9，第二名 Eagle 82.1）。
-        依据是 13.7 万行代码审计与可复跑的实测数据。
+        依据是 16.7 万行代码审计与可复跑的实测数据。
       </p>
       <div class="minis">
         <div class="mini-stat"><b>10 个</b><span>采集入口</span></div>
         <div class="mini-stat"><b>40+ 种</b><span>RAW 格式</span></div>
         <div class="mini-stat"><b>11 种</b><span>设计稿格式</span></div>
-        <div class="mini-stat"><b>47 ms</b><span>2 万张里找"画面"</span></div>
+        <div class="mini-stat"><b>48 ms</b><span>2 万张里找"画面"</span></div>
       </div>
     </aside>
   </div>
@@ -229,7 +229,7 @@
         <li><b>拖拽 / 粘贴</b>：文件拖进窗口；截图直接 Ctrl+V。</li>
         <li><b>监听文件夹</b>：指定几个文件夹，往里丢文件就自动入库。</li>
         <li><b>ZIP 整包导入</b>：别人发的素材包不用先解压再挑。</li>
-        <li><b>10 个网络采集源</b>：按关键词/网址批量抓，断了能接着采。</li>
+        <li><b>10 个网络采集源</b>：按关键词/网址批量抓，断了能接着采。搜到的只是缩略图时会自动点进详情页，取页面里能拿到的最大那张。</li>
         <li><b>手机网页上传</b>：同一局域网下用手机浏览器传图，不用装 App。</li>
         <li><b>收件箱</b>：采集 / 上传 / 粘贴 / 手机投送的新图先标成"待整理"，在侧栏统一过一遍再归档；不想用可在设置里关掉。</li>
       </ul>
@@ -260,7 +260,7 @@
         <li><b>按颜色 / 按相似图</b>：给一张参考图，找视觉上接近的。</li>
         <li><b>组合筛选</b>：文件夹 + 标签 + 评分 + 格式 + 时间，条件叠加往下收窄。</li>
       </ul>
-      <p class="foot">2 万张的库实测：关键词 13 ms、按标签 12 ms——比眨一次眼快得多。</p>
+      <p class="foot">2 万张的库实测：关键词 13 ms、按标签 20 ms——比眨一次眼快得多。</p>
     </div>
 
     <div class="cat">
@@ -347,7 +347,7 @@
     <div class="spot">
       <span class="no">02</span>
       <h3>记得画面就能找：本机语义检索</h3>
-      <p>你已经忘了文件名、标签、甚至哪一年存的，但记得"那个蓝调的、有个人站在窗边"。用一句描述去找，2 万张库里 47 ms 出结果。</p>
+      <p>你已经忘了文件名、标签、甚至哪一年存的，但记得"那个蓝调的、有个人站在窗边"。用一句描述去找，2 万张库里 48 ms 出结果。</p>
       <p class="why"><b>为什么少见：</b>模型跑在你自己的机器上，不上传图片，也不消耗云端额度。</p>
     </div>
     <div class="spot">
@@ -399,14 +399,14 @@
     <table>
       <thead><tr><th>你会在意的场景</th><th style="width:120px">实测</th><th>换算成体感</th></tr></thead>
       <tbody>
-        <tr><td>导入 1 万个文件</td><td class="num">6,154 行/秒</td><td>建库是"倒进去等一会儿"，不是等一整晚</td></tr>
-        <tr><td>打开素材列表</td><td class="num">7 ms</td><td>点开就出，看不到转圈</td></tr>
-        <tr><td>翻到很后面的页</td><td class="num">11 ms</td><td>越往后翻不会越慢</td></tr>
+        <tr><td>导入 1 万个文件</td><td class="num">4,434 行/秒</td><td>建库是"倒进去等一会儿"，不是等一整晚</td></tr>
+        <tr><td>打开素材列表</td><td class="num">6 ms</td><td>点开就出，看不到转圈</td></tr>
+        <tr><td>翻到很后面的页</td><td class="num">16 ms</td><td>越往后翻不会越慢</td></tr>
         <tr><td>关键词搜索</td><td class="num">13 ms</td><td>边打边出结果</td></tr>
-        <tr><td>按标签筛选</td><td class="num">12 ms</td><td>条件叠加也不卡</td></tr>
-        <tr><td>语义搜索（2 万张）</td><td class="num">47 ms</td><td>用一句话描述画面，眨眼内出结果</td></tr>
-        <tr><td>调色实时预览（720p）</td><td class="num">23 ms</td><td>拖滑块是跟手的</td></tr>
-        <tr><td>调色实时预览（1600px）</td><td class="num">71 ms</td><td>大图上调色仍可用，不卡死</td></tr>
+        <tr><td>按标签筛选</td><td class="num">20 ms</td><td>条件叠加也不卡</td></tr>
+        <tr><td>语义搜索（2 万张）</td><td class="num">48 ms</td><td>用一句话描述画面，眨眼内出结果</td></tr>
+        <tr><td>调色实时预览（720p）</td><td class="num">20 ms</td><td>拖滑块是跟手的</td></tr>
+        <tr><td>调色实时预览（1600px）</td><td class="num">73 ms</td><td>大图上调色仍可用，不卡死</td></tr>
       </tbody>
     </table>
   </div>
@@ -533,7 +533,7 @@
 </div>
 
 <div class="foot">
-  图库 TuKu 1.2.29 · 文档更新于 2026-11-19 · 评分与实测数据来自《评测与路线图》，实测环境为 Windows + 2 万张素材库。<br>
+  图库 TuKu 1.2.30 · 文档更新于 2026-11-28 · 评分与实测数据来自《评测与路线图》，实测环境为 Windows + 2 万张素材库。<br>
   竞品分数为同一框架下的估算（依据公开功能面），不构成购买建议；本页只讲单机场景的成绩，17 项口径与剩余三项远期目标见评测报告第 01、09 节。
 </div>
 

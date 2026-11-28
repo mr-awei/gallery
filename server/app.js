@@ -38,6 +38,7 @@ import { register as registerEdit } from './routes/edit.js';
 import { register as registerOrganize } from './routes/organize.js';
 import { register as registerCollections } from './routes/collections.js';
 import { register as registerAnnotate } from './routes/annotate.js';
+import { register as registerPerf } from './routes/perf.js';
 import { register as registerUpload } from './routes/upload.js';
 import { register as registerExport } from './routes/export.js';
 import { register as registerMaintenance } from './routes/maintenance.js';
@@ -72,6 +73,8 @@ import { backfillMissingFolderLinks, folderDiskDir } from './folders.js';
 import { attachStackInfo } from './lib/stacks.js';
 import { hardwareReport } from './lib/hardware.js';
 import { localeMiddleware } from './lib/i18n.js';
+import { setAutoTune } from './lib/perf.js';
+import { writeAccelFlags } from './lib/accel-flags.js';
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -470,6 +473,12 @@ export function buildApp({ desktop = false } = {}) {
   markInterruptedJobs();
   pruneJobs(200);
 
+  // 性能开关就位：自动调优立刻作用于后台队列；加速开关顺手落一份给主进程
+  // （Chromium 的硬件加速只能在 app ready 前决定，主进程启动时读这份文件）
+  const perfCfg = getSettings().performance || {};
+  setAutoTune(perfCfg.autoTune !== false);
+  writeAccelFlags(perfCfg);
+
   // 路由组已拆分至 routes/*.js，此处统一注册。
   // importState 是重赋值型 let（不能传对象引用），routes 经 getter 读最新值
   const ctx = {
@@ -493,6 +502,7 @@ export function buildApp({ desktop = false } = {}) {
   registerOrganize(app, ctx);
   registerCollections(app, ctx);
   registerAnnotate(app, ctx);
+  registerPerf(app, ctx);
   registerUpload(app, ctx);
   registerExport(app, ctx);
   registerMaintenance(app, ctx);
@@ -991,8 +1001,13 @@ export function buildApp({ desktop = false } = {}) {
 
   // 全局兜底：走到这里说明 asyncRoute 的 catch 也没兜住（同步抛错 / 中间件异常）。
   // 记下方法+路径，否则日志里只有堆栈没有「哪个接口崩的」。
-  app.use((err, req, res, _next) => {
-    if (res.headersSent) return;
+  app.use((err, req, res, next) => {
+    /**
+     * 响应头已发出（SSE / sendFile / res.json 之后才抛错）：既不能改状态码，也不能
+     * 悄悄 return —— 那样连接会一直挂着，客户端等到自己超时才报错。交给 Express
+     * 默认错误处理器，它会销毁这条连接，客户端立刻就能重试。
+     */
+    if (res.headersSent) return next(err);
     // 请求体本身有问题（前端传了坏 JSON / 超大 body）不是 500，别让日志被这类噪音刷屏
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: '请求体不是合法 JSON' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: '请求体过大（上限 50MB）' });

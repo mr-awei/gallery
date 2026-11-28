@@ -30,7 +30,9 @@
   /* 窄窗口换行而不是被裁掉：操作多时允许折行 */
   flex-wrap: wrap;
 }
-/* 左侧：导航与视图控制；右侧：图片操作，宽度不够时整体右对齐折行 */
+/* 左侧：序号 / 文件名 + 全部功能按钮；最右侧：关闭。
+   「功能全在左上、关闭在右上」——和 Eagle / 系统看图的习惯一致，
+   以前关闭混在一排功能按钮的最左边，想退出总是先看到「删除」。 */
 .lb-top-left,
 .lb-top-actions {
   display: flex;
@@ -40,8 +42,32 @@
   min-width: 0;
 }
 .lb-top-actions {
+  margin-left: 0;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+}
+.lb-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
   margin-left: auto;
-  justify-content: flex-end;
+}
+.lb-close {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.lb-close:hover {
+  border-color: var(--accent);
+}
+
+/* 大图右键菜单：复刻卡片菜单的观感，但信息更少（标题一行 + 操作） */
+.card-ctx.lb-ctx {
+  min-width: 206px;
+  z-index: 1400;
+}
+.card-ctx.lb-ctx button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .lightbox-top .btn {
   white-space: nowrap;

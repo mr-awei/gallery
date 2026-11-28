@@ -11,6 +11,7 @@ import {
   IconGrid,
   IconImages,
   IconInfo,
+  IconMonitor,
   IconLayers,
   IconLink,
   IconRotateCcw,
@@ -27,6 +28,7 @@ import AliasCard from './settings/AliasCard';
 import ShortcutSection from './settings/ShortcutSection';
 import WatchCard from './settings/WatchCard';
 import EnhanceSection from './settings/EnhanceSection';
+import PerformanceSection from './settings/PerformanceSection';
 import WallpaperSection from './settings/WallpaperSection';
 import RecycleBinCard from './settings/RecycleBinCard';
 import MaintenanceCard from './settings/MaintenanceCard';
@@ -114,6 +116,12 @@ const NAV_GROUPS: { label: string; items: SectionMeta[] }[] = [
         label: i18n.t('kfd5e4c21'),
         desc: i18n.t('k1862ae14'),
         icon: <IconWand />,
+      },
+      {
+        key: 'performance',
+        label: '性能',
+        desc: '实时监测与加速',
+        icon: <IconMonitor />,
       },
     ],
   },
@@ -469,6 +477,9 @@ export default function Settings({
 
           {/* ------------------------------ 画质增强（已拆分至 settings/EnhanceSection.tsx） ------------------------------ */}
           {section === 'enhance' && <EnhanceSection settings={settings} patch={patch} onToast={onToast} />}
+
+          {/* ------------------------- 性能与加速（已拆分至 settings/PerformanceSection.tsx） ------------------------- */}
+          {section === 'performance' && <PerformanceSection settings={settings} patch={patch} />}
 
           {/* ---------------------- 任务与撤销（已拆分至 settings/JobsSection.tsx） ---------------------- */}
           {/* ------------------------------ 教程 ------------------------------ */}

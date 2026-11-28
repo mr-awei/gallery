@@ -34,8 +34,15 @@ export function previewSrc(item: PrefetchTarget) {
   return `${BASE}${item.previewUrl || `/api/images/${item.id}/preview`}`;
 }
 
-/** 只把预览图字节拉进浏览器缓存（服务端已经批量预热过时用，省掉每张一次 warm 请求） */
-export function downloadPreview(item: PrefetchTarget) {
+/**
+ * 只把预览图字节拉进浏览器缓存（服务端已经批量预热过时用，省掉每张一次 warm 请求）。
+ *
+ * `decode: true` 时顺带提前解码：只把字节放进缓存的话，切图时还要在渲染线程上解码
+ * 一次（1920 图约 10~40ms，体感就是「点了先糊一下」）。但解码结果占内存（一张约
+ * 10MB），所以**只有明确要看的那几张**（悬停意图 / 灯箱相邻）才解码；
+ * 网格可见区几十张只下字节、不解码，否则解码结果很快被挤出缓存，纯属白烧 CPU。
+ */
+export function downloadPreview(item: PrefetchTarget, opts: { decode?: boolean } = {}) {
   const kind = item.mediaKind || 'image';
   if (!BITMAP_KINDS.has(kind)) return;
   const url = previewSrc(item);
@@ -43,6 +50,7 @@ export function downloadPreview(item: PrefetchTarget) {
   const im = new Image();
   im.decoding = 'async';
   im.src = url;
+  if (opts.decode) im.decode?.().catch(() => undefined);
   held.set(item.id, im);
   if (held.size > MAX_HOLD) {
     const oldest = held.keys().next().value;
@@ -50,11 +58,11 @@ export function downloadPreview(item: PrefetchTarget) {
   }
 }
 
-/** 立刻预取（键盘聚焦这类明确意图用，不用等 120ms）：先插队生成，再下载字节 */
+/** 立刻预取（键盘聚焦这类明确意图用，不用等 120ms）：先插队生成，再下载并解码 */
 export function prefetchPreviewNow(item: PrefetchTarget) {
   // 服务端把这张挪到预取队首：停留的这半秒足够现做完成
   api.warmPreviews([item.id]).catch(() => undefined);
-  downloadPreview(item);
+  downloadPreview(item, { decode: true });
 }
 
 /** 悬停进入：停留 120ms 后预取；离开时取消 */

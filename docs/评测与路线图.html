@@ -176,15 +176,15 @@
   <div class="kicker"><span class="dot"></span>深度代码审计 · 单机基准 + 三项远期目标（多语言已交付）</div>
   <h1>图库 TuKu：<span class="g">本地素材管理器</span>的真实水平</h1>
   <p class="lede">
-    这不是功能宣传页，而是一次把 14.7 万行源码逐层翻过之后的计分：17 个维度、8 个竞品、
+    这不是功能宣传页，而是一次把 16.7 万行源码逐层翻过之后的计分：17 个维度、8 个竞品、
     每条结论都能落到文件与函数上。结论先说——<b>只做本地管理器，它是这一档的第一（90.8 / 100）</b>；
     云与多端、协作社区、跨平台这三项<b>不是不做，而是排在后面的远期目标</b>，多语言已在 1.2.23 交付（5 → 90）；
     同一 17 维口径下按今天的进度是 <b>75.5</b>（第 3），按目标值计分可到 <b>87.1</b>（第 1）。三个数都对，区别只在"算哪一天"。
   </p>
   <div class="chips">
-    <span class="chip">审计日期 <b>2026-11-19</b></span>
-    <span class="chip">代码版本 <b>1.2.29</b></span>
-    <span class="chip">规模 <b>594 文件 / 147,362 行</b></span>
+    <span class="chip">审计日期 <b>2026-11-28</b></span>
+    <span class="chip">代码版本 <b>1.2.30</b></span>
+    <span class="chip">规模 <b>628 文件 / 166,592 行</b></span>
     <span class="chip">方法 <b>代码审计 + 实跑基准 + 8 竞品对标</b></span>
     <span class="chip">配套文档 <b><a href="./产品介绍.html">功能资料（面向普通用户）</a></b></span>
   </div>
@@ -272,12 +272,12 @@
   <div class="callout" style="margin-top:12px">
     <b>读数约定：</b>90 分以上 = 接近同类商用上限；80–90 = 成熟可交付，只剩打磨；
     70–80 = 能用但明显弱于头部；60 以下 = 结构性缺口，不是补丁能解决的。
-    本轮审计（2026-11-19）与上一版（2026-11-16）的差异来自两处实质补强：
+    上一轮审计（2026-11-19）与更早一版（2026-11-16）的差异来自两处实质补强：
     ① <b>拼图保存 will-download async bug</b> 落地（Electron 同步事件不能用 async handler，前一个框和 Chromium 默认行为叠出两个），属于 P1 级 bug 消除；
     ② 竞品 Eagle 4.0 B22（2026 Q4）上线 AI Search 插件 + Web API v2，把 Eagle 的 AI 维度从 65 拉到 72、自动化维度略有改善；Immich v3.4.0（2026-11）的 ML v2 GPU 覆盖更宽；PhotoPrism 2026-10 上 NVIDIA CUDA 全模型加速；
     ③ <b>多语言落地</b>（1.2.23）：界面 / 教程 / 托盘 / 后端错误 / 插件元数据 / 文档全部双语，词条 4,681 条，多语言维度 5 → 90（17 维当前分 +4.25）。
-    ④ <b>本轮（1.2.29）</b>补齐采集收件箱、颜色旗标筛选、无限画布与元数据 CSV 导回，属于功能面补完，不额外抬高维度分。
-    TuKu 自身维度分维持：表数从 40 修正为 36（事实性修订，功能面完整），单机 90.9 → 90.8。
+    ④ <b>上一轮（1.2.29 / 2026-11-19）</b>补齐采集收件箱、颜色旗标筛选、无限画布与元数据 CSV 导回，属于功能面补完，不额外抬高维度分；同时把表数从 40 修正为 36（事实性修订），单机 90.9 → 90.8。
+    ⑤ <b>本轮（1.2.30 / 2026-11-28）</b>是正确性修复：按代码复查出 22 项缺陷并全部修掉，其中两个 P1 落在安全面（加锁文件夹的子夹素材可从父夹列表越权读出、IPv6 十六进制写法绕过内网拦截）；采集管线改为「列表页只有小图就进详情页取能拿到的最大图」。这些不新增维度能力，所以<b>四个分数维持 90.8 / 75.5 / 80.6 / 87.1 不变</b>——修 bug 不会让产品变强，只是把它本来该有的分拿回来。
   </div>
 </section>
 
@@ -329,7 +329,7 @@
     <div class="panel">
       <h3 style="margin:0 0 8px;font-size:15px">打分怎么保证不飘</h3>
       <ul class="plain">
-        <li><b>TuKu 的每一分都能复核</b>：要么有代码位置，要么有 <span class="mono">npm run bench:quick</span> 的实测数字（15/15 项 2026-11-19 全过）。</li>
+        <li><b>TuKu 的每一分都能复核</b>：要么有代码位置，要么有 <span class="mono">npm run bench:quick</span> 的实测数字（15/15 项 2026-11-28 全过）。</li>
         <li><b>竞品分数是公开功能面的估算</b>，不是厂商官方数据。同档位不超过 93，除非有可复现的实测。</li>
         <li><b>不确定就往低打</b>：例如 Eagle 的 AI 能力，公开资料里 AI Search 是"插件"而非原生管线，因此给 72 而非 85。</li>
         <li>8 个竞品全部用同一份问卷、同一组锚点打分，避免"给对手挑刺、给自己放水"。</li>
@@ -491,7 +491,7 @@
       <div class="dimcell"><small class="s8">82</small><div class="mini"><i style="width:82%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">80</small><div class="mini"><i style="width:80%;background:#60a5fa"></i></div></div>
-      <span class="cmt">DTO 契约 47/54 一致、单测 573、冒烟 152、基准 15，verify 一条跑完；收件箱 / 颜色旗标 / 画布 / CSV 导回本轮补齐</span></div>
+      <span class="cmt">DTO 契约 47/54 一致、单测 607、冒烟 152、基准 15，verify 一条跑完；本轮修掉 22 项复查缺陷，含两个安全 P1</span></div>
     <div class="dimrow"><span class="dname">易用与可访问</span>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s9">92</small><div class="mini"><i style="width:92%;background:#34d399"></i></div></div>
@@ -586,8 +586,8 @@
     </div>
     <div class="card">
       <h3><span class="n">09</span>有真正的质量闸门</h3>
-      <p>DTO 契约 47/54 一致、单测 <b>573</b>、冒烟 <b>152</b>、基准 <b>15</b>，外加四道 typecheck 与一套 lint（275 文件）；<code>npm run verify</code> 一条命令跑完。</p>
-      <div class="ev">证据：<code>package.json</code> scripts · <code>scripts/verify*</code> · CI 与发版流程同源（2026-11-19 实跑全过）</div>
+      <p>DTO 契约 47/54 一致、单测 <b>607</b>、冒烟 <b>152</b>、基准 <b>15</b>，外加四道 typecheck 与一套 lint（282 文件）；<code>npm run verify</code> 一条命令跑完。</p>
+      <div class="ev">证据：<code>package.json</code> scripts · <code>scripts/verify*</code> · CI 与发版流程同源（2026-11-28 实跑全过）</div>
     </div>
     <div class="card">
       <h3><span class="n">10</span>规模意识写进了实现</h3>
@@ -696,7 +696,7 @@
     <b>现在只剩两堵墙：</b>① 买证书签名（决定"能不能发给别人用"）；
     ② mac / Linux 真机验收（不验收就别宣称支持）。剩下的都是打磨，可以慢慢来。
     <br><br>
-    本版（1.2.29 / 2026-11-19）把采集收件箱补成完整闭环：采集 / 上传 / 粘贴 / 手机投送可先进收件箱，侧栏批量移出，设置里能一键关掉；同时补上元数据 CSV 导回、颜色旗标筛选、无限画布与按 id 批量取素材。数据库仍是 v4，没有新增表或迁移。
+    本版（1.2.30 / 2026-11-28）是一次只修不加的版本：把仓库逐个模块读了一遍，查出 22 项缺陷并全部修掉——其中两个 P1 是安全面（加锁文件夹的子夹素材能从父夹列表越权读出；IPv6 的十六进制映射写法能绕过内网地址拦截），其余集中在切库不停采集导致的跨库串写、本地导入 MD5 未落库导致查重失效、缩略图失败被吞成成功、前端跨页选中静默丢图。采集同时改了取图口径：列表页给的是小图就进详情页取能拿到的最大图。数据库仍是 v4，没有新增表或迁移。
     <br><br>
     上一版（1.2.22 / 2026-11-17）修的是拼图保存时叠出两个「另存为」：
     <span class="mono">will-download</span> 是同步事件，handler 用 <span class="mono">async</span> 会让 Chromium 默认行为先弹一个空白框、我们自己的 <span class="mono">dialog.showSaveDialog</span> 再弹第二个。改成同步 handler + 异步 IIFE 启动后续流程即可。<b>根因不在连点（已有 downloadDedupe 去重），而在 async 声明本身</b>——一次点击就能触发双响。
@@ -710,14 +710,14 @@
 <section id="s7">
   <div class="sec-head"><span class="sec-no">07</span><h2>客观指标：把话换成数字</h2></div>
   <p class="sec-sub">
-    下面这些数字全部来自仓库与 <span class="mono">npm run bench:quick</span> 实跑，日期 2026-11-19。凡是没实测的，这里不写。
+    下面这些数字全部来自仓库与 <span class="mono">npm run bench:quick</span> 实跑，日期 2026-11-28。凡是没实测的，这里不写。
   </p>
 
   <div class="grid4">
-    <div class="tile"><div class="v">147,362</div><div class="k">行代码 / 594 个文件</div><div class="s">web 73,779 · server 50,625 · test 9,912</div></div>
-    <div class="tile"><div class="v">414</div><div class="k">HTTP 端点 / 34 个路由模块</div><div class="s">统一错误信封 + 输入白名单</div></div>
+    <div class="tile"><div class="v">166,592</div><div class="k">行代码 / 628 个文件</div><div class="s">web 84,896 · server 52,222 · test 10,145</div></div>
+    <div class="tile"><div class="v">414</div><div class="k">HTTP 端点 / 36 个路由模块</div><div class="s">统一错误信封 + 输入白名单</div></div>
     <div class="tile"><div class="v">36</div><div class="k">数据表 / 15 触发器 / 30 索引</div><div class="s">外键已开，FTS5 trigram 全文索引</div></div>
-    <div class="tile"><div class="v" style="font-size:17px">275 · 573 · 152 · 15</div><div class="k">lint 文件 · 单测 · 冒烟 · 基准（实跑全过）</div><div class="s">85 个 .test.mjs · verify 一条跑完</div></div>
+    <div class="tile"><div class="v" style="font-size:17px" data-stat="summary">282 · 607 · 152 · 15</div><div class="k">lint 文件 · 单测 · 冒烟 · 基准（实跑全过）</div><div class="s"><span data-stat="testFiles">89</span> 个 .test.mjs · verify 一条跑完</div></div>
     <div class="tile"><div class="v">15 + 25</div><div class="k">页面 + 设置分区</div><div class="s">72 组件 · 25 弹窗 · 172 条教程</div></div>
     <div class="tile"><div class="v">11 + 9</div><div class="k">设计稿格式 / RAW 40+ / 三维</div><div class="s">视频 8 · 音频 8 · PDF · Office · 字体 · EPUB</div></div>
     <div class="tile"><div class="v">10 + 11</div><div class="k">采集源 + MCP 工具</div><div class="s">插件 5 类权限位、node:vm 沙箱</div></div>
@@ -731,12 +731,12 @@
         <table style="min-width:0">
           <thead><tr><th>目录</th><th>文件</th><th>行数</th><th>占比</th></tr></thead>
           <tbody>
-            <tr><td>web/src（前端）</td><td class="num">231</td><td class="num">73,779</td><td class="num">50.1%</td></tr>
-            <tr><td>server（后端）</td><td class="num">203</td><td class="num">50,625</td><td class="num">34.4%</td></tr>
-            <tr><td>test（测试）</td><td class="num">87</td><td class="num">9,912</td><td class="num">6.7%</td></tr>
-            <tr><td>electron（桌面）</td><td class="num">34</td><td class="num">6,139</td><td class="num">4.2%</td></tr>
-            <tr><td>scripts（工具）</td><td class="num">36</td><td class="num">5,844</td><td class="num">4.0%</td></tr>
-            <tr><td>extension（扩展）</td><td class="num">3</td><td class="num">1,063</td><td class="num">0.7%</td></tr>
+            <tr><td>web/src（前端）</td><td class="num">236</td><td class="num">84,896</td><td class="num">51.0%</td></tr>
+            <tr><td>server（后端）</td><td class="num">211</td><td class="num">52,222</td><td class="num">31.3%</td></tr>
+            <tr><td>test（测试）</td><td class="num">91</td><td class="num">10,145</td><td class="num">6.1%</td></tr>
+            <tr><td>electron（桌面）</td><td class="num">38</td><td class="num">6,436</td><td class="num">3.9%</td></tr>
+            <tr><td>scripts（工具）</td><td class="num">42</td><td class="num">11,530</td><td class="num">6.9%</td></tr>
+            <tr><td>extension（扩展）</td><td class="num">10</td><td class="num">1,363</td><td class="num">0.8%</td></tr>
           </tbody>
         </table>
       </div>
@@ -744,19 +744,19 @@
     </div>
 
     <div class="panel">
-      <h3 style="margin:0 0 10px;font-size:14.8px">实测性能（2 万级库 · 2026-11-19 实跑 p95）</h3>
+      <h3 style="margin:0 0 10px;font-size:14.8px">实测性能（2 万级库 · 2026-11-28 实跑 p95）</h3>
       <div class="tbl-wrap" style="border:none">
         <table style="min-width:0">
           <thead><tr><th>指标</th><th>实测</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td>批量灌库</td><td class="num s9">5,428 行/秒</td><td>worker 池 + 批量事务</td></tr>
+            <tr><td>批量灌库</td><td class="num s9">4,434 行/秒</td><td>worker 池 + 批量事务</td></tr>
             <tr><td>列表首页</td><td class="num s9">6 ms</td><td>keyset 分页</td></tr>
-            <tr><td>列表深页</td><td class="num s9">7 ms</td><td>不随页码劣化</td></tr>
-            <tr><td>关键词检索 q=shadow</td><td class="num s9">12 ms</td><td>FTS5 trigram</td></tr>
-            <tr><td>收藏筛选 favorite=1</td><td class="num s9">5 ms</td><td>索引命中</td></tr>
-            <tr><td><span class="mono">/api/tags</span>（缓存）</td><td class="num s9">2 ms</td><td>标签树一次拉全</td></tr>
-            <tr><td>CLIP 向量检索（2 万 · minCos=0）</td><td class="num s8">51 ms</td><td>HNSW 近邻</td></tr>
-            <tr><td>调色预览 720p / 1600px</td><td class="num s8">19 / 73 ms</td><td>预览与成品一致</td></tr>
+            <tr><td>列表深页</td><td class="num s9">16 ms</td><td>不随页码劣化</td></tr>
+            <tr><td>关键词检索 q=shadow</td><td class="num s9">13 ms</td><td>FTS5 trigram</td></tr>
+            <tr><td>收藏筛选 favorite=1</td><td class="num s9">9 ms</td><td>索引命中</td></tr>
+            <tr><td><span class="mono">/api/tags</span>（缓存）</td><td class="num s9">7 ms</td><td>标签树一次拉全</td></tr>
+            <tr><td>CLIP 向量检索（2 万 · minCos=0）</td><td class="num s8">48 ms</td><td>HNSW 近邻</td></tr>
+            <tr><td>调色预览 720p / 1600px</td><td class="num s8">20 / 73 ms</td><td>预览与成品一致</td></tr>
           </tbody>
         </table>
       </div>
@@ -962,7 +962,7 @@
 </section>
 
 <div class="foot">
-  审计日期 2026-11-19 · 代码版本 1.2.29 · 全量 verify（573 / 152 / 15 / 275）通过 · 实跑 bench:quick 数字已落进第 07 节。
+  审计日期 2026-11-28 · 代码版本 1.2.30 · 全量 verify（607 / 152 / 15 / 282）通过 · 实跑 bench:quick 数字已落进第 07 节。
   本文件与 <a href="./产品介绍.html">产品介绍</a> 是同一份代码的两副面孔——那一份给用户看，这一份给代码层看。
 </div>
 </div>

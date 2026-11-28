@@ -6,6 +6,7 @@ import { libraryLockState, resetLibraryLock } from './lib/library-lock.js';
 import { DATA_DIR } from './config.js';
 import { assertWritableDir } from './lib/safe-path.js';
 import { watchStorageDir, cancelLocalImport } from './importer.js';
+import { stopCrawl } from './crawler.js';
 import { initPhashIndex } from './library.js';
 import { clearThumbQueue } from './lib/thumb-queue.js';
 import { stopThumbRebuild } from './lib/thumb-rebuild.js';
@@ -128,6 +129,13 @@ export function activateLibrary(id) {
   // 先把上一个库遗留的扫描任务叫停：它是跨 await 的长任务，切库后继续跑会把
   // 旧库的图片写进新库（前端表现为新库里不断冒出别的库的图）
   cancelLocalImport();
+  // 采集同样跨 await（搜索 + 下载 + 入库），而且持续时间最长：不停掉的话旧库任务会
+  // 永久停在 running，进度还会写进新库同 id 的 jobs 行（任务历史串库）
+  try {
+    stopCrawl();
+  } catch (err) {
+    console.warn('[libraries] 切库时停止采集失败：', err instanceof Error ? err.message : err);
+  }
   // 切连接 + 更新内存中的激活库元信息
   setActiveLibrary(lib);
   // 旧库排队的补图任务必须清掉：它们是按旧库的 id 排的，继续跑会拿这些 id

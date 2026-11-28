@@ -4,6 +4,8 @@ import { bulkIngestBuffers } from './bulk-import.js';
 import { liveBus } from './live-bus.js';
 import { httpFetch } from './http.js';
 import { sanitizeResults } from './sanitize.js';
+import { clearerVariants, looksLikeThumb } from './lib/image-url.js';
+import { pickBestImage, estimateLongSide } from './lib/detail-page.js';
 import {
   parseCommonsSearch,
   extractDoubanImages,
@@ -11,6 +13,10 @@ import {
   extractTiebaImages,
 } from './lib/site-parsers.js';
 import { createJob, finishJob, jobProgress } from './jobs.js';
+import { deadLinkCount, flushDeadLinks, isDeadLink, rememberDeadLink } from './lib/dead-links.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './config.js';
 
 const UA_POOL = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -46,6 +52,16 @@ export const CRAWL_LIMITS = {
   INGEST_BATCH: 24,
   /** 下载之间的节流（ms） */
   DOWNLOAD_GAP: 500,
+  /**
+   * 每个采集任务最多抓多少个详情页。
+   * 列表页只给缩略图时要「点进去拿最大图」，但每个详情页是一次额外的 HTML 请求；
+   * 给个上限，避免一屏全是缩略图时把整页几十个网页全抓一遍。
+   * 默认值按「一次任务 3 词 × 5 源 × 3 页 × 24 条 ≈ 1000 条候选」估：
+   * 320 够覆盖大部分只给缩略图的源，又不会把弱网站点抓穿（同一个页有 10 分钟缓存）。
+   */
+  DETAIL_FETCH_BUDGET: Number(process.env.TUKU_CRAWL_DETAIL_BUDGET) || 320,
+  /** 详情页 HTML 体积上限（超出部分不解析） */
+  DETAIL_MAX_BYTES: 2 * 1024 * 1024,
 };
 
 /**
@@ -61,6 +77,8 @@ async function httpGet(url, opts = {}) {
     retries = CRAWL_LIMITS.SEARCH_RETRIES,
     headers = {},
     maxBytes = null,
+    /** true = 回 { buffer, status, contentType }，供下载侧判断「拿到的根本不是图片」 */
+    withMeta = false,
   } = opts;
   // 单请求超时 + 调用方信号 + 任务级取消信号，三者任一触发都终止
   const signals = [AbortSignal.timeout(timeout)];
@@ -81,8 +99,20 @@ async function httpGet(url, opts = {}) {
         signal,
         redirect: 'follow',
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (!maxBytes) return Buffer.from(await res.arrayBuffer());
+      if (!res.ok) {
+        /** @type {any} */
+        const err = new Error(`HTTP ${res.status}`);
+        err.status = res.status;
+        // 4xx 除了 408/429 都是「这个地址就是不行」，重试只会把同一个 404 再要一遍：
+        // 一张图两次请求，275 条失败就是 550 个空请求，用户等的时间全花在这上面
+        err.permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+        throw err;
+      }
+      const contentType = String(res.headers.get('content-type') || '');
+      if (!maxBytes) {
+        const buffer = Buffer.from(await res.arrayBuffer());
+        return withMeta ? { buffer, status: res.status, contentType } : buffer;
+      }
       const reader = res.body.getReader();
       const chunks = [];
       let total = 0;
@@ -96,12 +126,126 @@ async function httpGet(url, opts = {}) {
           throw new Error(`超过大小上限 ${Math.round(maxBytes / 1024 / 1024)}MB`);
         }
       }
-      return Buffer.concat(chunks);
+      const buffer = Buffer.concat(chunks);
+      return withMeta ? { buffer, status: res.status, contentType } : buffer;
     } catch (err) {
       lastErr = err;
       // 用户已停止：不要再重试，否则「停止」还要等好几轮退避
       if (jobAbort?.signal.aborted) throw err;
+      // 永久失效（404/410/403…）重试没有意义
+      if (/** @type {any} */ (err)?.permanent) throw err;
       if (attempt < retries) await sleep(400 * (attempt + 1) + Math.random() * 400);
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * 把下载异常归类成人话，供失败清单与统计使用。
+ * 分类口径（前端「失败明细」按这个分组）：
+ *   dead    地址已失效（404/410），记进死链缓存，以后不再尝试
+ *   denied  源站拒绝（401/403/451），多为防盗链
+ *   gone    域名/连接不可达
+ *   timeout 超时
+ *   server  5xx / 429，可稍后重试
+ *   notImage 返回的是 HTML 等非图片内容
+ *   oversized 超过大小上限
+ *   other   其它
+ * @param {any} err
+ */
+export function classifyDownloadError(err) {
+  const status = Number(err?.status) || 0;
+  const msg = String(err?.message || err || '');
+  if (/** @type {any} */ (err)?.nonImage) return { key: 'notImage', label: '不是图片（返回了网页）', retryable: false };
+  if (status === 404 || status === 410) return { key: 'dead', label: `地址已失效（${status}）`, retryable: false };
+  if (status === 401 || status === 403 || status === 451) {
+    return { key: 'denied', label: `源站拒绝访问（${status}）`, retryable: false };
+  }
+  if (status === 429) return { key: 'server', label: '被限流（429）', retryable: true };
+  if (status >= 500) return { key: 'server', label: `源站故障（${status}）`, retryable: true };
+  if (/AbortError|timeout|timed out|超时/i.test(msg)) return { key: 'timeout', label: '请求超时', retryable: true };
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed|certificate/i.test(msg)) {
+    return { key: 'gone', label: '域名或连接不可达', retryable: true };
+  }
+  if (/超过大小上限/.test(msg)) return { key: 'oversized', label: '文件超过大小上限', retryable: false };
+  return { key: 'other', label: msg.slice(0, 60) || '下载失败', retryable: true };
+}
+
+/**
+ * 图床域名的正确 Referer。
+ *
+ * 实测（2026-11-28）：抖音/头条的签名图床（douyinpic / toutiaoimg）对「搜狗/必应的 Referer」
+ * 一律返回 403，而它们校验的正是 Referer 与 UA；旧兜底只会在 403 时「去掉 Referer」，
+ * 结果这批图（占一次采集失败的一半以上）全被判成永久失败。这里按域名给出真实出处页，
+ * 403 时逐个尝试，最后一轮再换移动端 UA。
+ */
+const SITE_REFERER = [
+  [/(^|\.)douyinpic\.com$/, 'https://www.douyin.com/'],
+  [/(^|\.)douyinstatic\.com$/, 'https://www.douyin.com/'],
+  [/(^|\.)toutiaoimg\.com$/, 'https://www.toutiao.com/'],
+  [/(^|\.)byteimg\.com$/, 'https://www.toutiao.com/'],
+  [/(^|\.)sinaimg\.cn$/, 'https://weibo.com/'],
+  [/(^|\.)sinaimg\.com$/, 'https://weibo.com/'],
+  [/(^|\.)hdslb\.com$/, 'https://www.bilibili.com/'],
+  [/(^|\.)zhimg\.com$/, 'https://www.zhihu.com/'],
+  [/(^|\.)huaban\.com$/, 'https://huaban.com/'],
+  [/(^|\.)zcool\.cn$/, 'https://www.zcool.com.cn/'],
+  [/(^|\.)qpic\.cn$/, 'https://mp.weixin.qq.com/'],
+  [/(^|\.)qlogo\.cn$/, 'https://mp.weixin.qq.com/'],
+  [/(^|\.)qhimg\.com$/, 'https://image.so.com/'],
+  [/(^|\.)baidu\.com$/, 'https://image.baidu.com/'],
+  // 又拍云图床对 Referer 无要求，带上反而 405
+  [/(^|\.)upaiyun\.com$/, ''],
+];
+
+const MOBILE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+
+/** 这些状态说明「换个来路/UA 也许就放行」，值得再试；404 换 Referer 没用 */
+const REFERER_RETRY_STATUS = new Set([401, 403, 405, 418, 451]);
+
+/** 这张图可以按哪些 Referer 依次尝试（去重，空串 = 不带 Referer） */
+function refererCandidates(url, referer) {
+  const out = [];
+  if (referer) out.push(referer);
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    /* 地址非法交给 httpGet 报错 */
+  }
+  if (host) {
+    const site = SITE_REFERER.find(([re]) => re.test(host));
+    if (site && site[1]) out.push(site[1]);
+    out.push(`https://${host}/`);
+  }
+  out.push('');
+  return [...new Set(out)];
+}
+
+/**
+ * 带「Referer / UA 回退」的图片请求。
+ * 先按搜索结果给的 Referer，再按图床真实出处，再按图片自身站点根，最后不带 Referer；
+ * 全部被拒时换移动端 UA 再来一次（部分图床只对桌面 UA 设限）。
+ */
+async function fetchImage(url, referer, base) {
+  const tries = refererCandidates(url, referer);
+  let lastErr;
+  for (let i = 0; i < tries.length; i += 1) {
+    const ref = tries[i];
+    try {
+      return await httpGet(url, { ...base, headers: ref ? { Referer: ref } : {} });
+    } catch (err) {
+      lastErr = err;
+      const status = Number(/** @type {any} */ (err)?.status) || 0;
+      if (!REFERER_RETRY_STATUS.has(status)) throw err;
+      if (i === tries.length - 1) {
+        // 最后一轮：移动端 UA 常能过抖音/头条的图床校验
+        return httpGet(url, {
+          ...base,
+          headers: { 'User-Agent': MOBILE_UA, ...(ref ? { Referer: ref } : {}) },
+        });
+      }
     }
   }
   throw lastErr;
@@ -141,13 +285,61 @@ async function searchBing(keyword, page) {
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, '&')
     .replace(/&#39;/g, "'");
+  /**
+   * 同一条结果里的 turl 是必应自己托管的缩略图（mm.bing.net），基本不会失效；
+   * 原图（murl）被源站删掉/防盗链时，用它兜底比直接判失败强得多。
+   * 两个字段在页面里相邻出现，按位置就近配对即可（一条结果的窗口 < 800 字符）。
+   */
+  const turls = [];
+  for (const m of html.matchAll(/"turl":"([^"]+)"/g)) {
+    if (/^https?:\/\//i.test(m[1])) turls.push({ at: m.index || 0, u: m[1] });
+  }
+  const nearestTurl = (pos) => {
+    let best = null;
+    let bestD = 800;
+    for (const t of turls) {
+      const d = Math.abs(t.at - pos);
+      if (d < bestD) {
+        bestD = d;
+        best = t.u;
+      }
+    }
+    return best;
+  };
+  /** purl = 这条结果对应的网页：必应给的 murl 常是页面里的展示图，原图在网页里 */
+  const purls = [];
+  for (const m of html.matchAll(/"purl":"([^"]+)"/g)) {
+    if (/^https?:\/\//i.test(m[1])) purls.push({ at: m.index || 0, u: m[1] });
+  }
+  const nearestPurl = (pos) => {
+    let best = null;
+    let bestD = 900;
+    for (const t of purls) {
+      const d = Math.abs(t.at - pos);
+      if (d < bestD) {
+        bestD = d;
+        best = t.u;
+      }
+    }
+    return best;
+  };
   const out = [];
   const seen = new Set();
   for (const m of html.matchAll(/"(?:murl|mediaurl)":"([^"]+)"/g)) {
     const u = m[1];
     if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
     seen.add(u);
-    out.push({ url: u, referer: 'https://www.bing.com/', source: 'bing' });
+    const alt = nearestTurl(m.index || 0);
+    const pageUrl = nearestPurl(m.index || 0) || '';
+    out.push({
+      url: u,
+      alts: alt && alt !== u ? [alt] : undefined,
+      pageUrl: pageUrl || undefined,
+      // 列表页给的明显是缩略图时，点进详情页取最大的那张
+      needDetail: pageUrl && looksLikeThumb(u) ? true : undefined,
+      referer: 'https://www.bing.com/',
+      source: 'bing',
+    });
   }
   if (!out.length) {
     for (const m of html.matchAll(/<img[^>]+class="mimg"[^>]+src="([^"]+)"/g)) {
@@ -160,7 +352,21 @@ async function searchBing(keyword, page) {
   return sanitizeResults(out, { sources: Object.keys(SOURCES) });
 }
 
-async function searchBaidu(keyword, page) {
+/**
+ * 百度 /it/u= 地址带 fm=253 时返回的是 300×300 的占位缩略图（2026-11 实测）。
+ * 百度新版接口已不再给原图直链，只剩这种地址：下载下来必然被分辨率门槛丢弃，
+ * 所以当主地址是它时直接跳过，不要再让用户白等一场「下载成功然后丢弃」。
+ */
+function isBaiduPlaceholder(url) {
+  try {
+    const u = new URL(url);
+    return /(^|\.)baidu\.com$/i.test(u.hostname) && u.pathname.includes('/it/u=') && u.searchParams.get('fm') === '253';
+  } catch {
+    return false;
+  }
+}
+
+async function searchBaidu(keyword, page, opts = {}) {
   const url =
     'https://image.baidu.com/search/acjson?tn=resultjson_com&ipn=rj&ct=201326592&is=&fp=result&fr=&' +
     `word=${encodeURIComponent(keyword)}&pn=${page * 30}&rn=30&gsm=1e&ie=utf-8&oe=utf-8`;
@@ -169,17 +375,62 @@ async function searchBaidu(keyword, page) {
   const list = Array.isArray(json?.data) ? json.data : [];
   const out = [];
   const seen = new Set();
+  let placeholderOnly = 0;
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    const candidates = [decodeBaiduUrl(item.objURL), item.hoverURL, item.middleURL, item.thumbURL];
-    for (const c of candidates) {
-      if (!c || !/^https?:\/\//i.test(c) || seen.has(c)) continue;
-      seen.add(c);
-      out.push({ url: upscaleBaiduUrl(c), referer: 'https://image.baidu.com/', source: 'baidu' });
-      break;
+    // 新版接口把原图放在 replaceUrl[0].ObjURL；旧版是加密过的 objURL，需要解码
+    const replaced = Array.isArray(item.replaceUrl) ? item.replaceUrl[0] : null;
+    const decoded = decodeBaiduUrl(replaced?.ObjURL || replaced?.objURL) || decodeBaiduUrl(item.objURL);
+    const chain = [decoded, item.hoverURL, item.middleURL, item.thumbURL]
+      .filter(Boolean)
+      .map((c) => upscaleBaiduUrl(String(c)))
+      .filter((c) => /^https?:\/\//i.test(c));
+    if (!chain.length) continue;
+    /** 百度自己给的来源网页（明文）；旧版加密的 fromURL 解不出来，不硬猜 */
+    const pageUrl =
+      typeof replaced?.FromURL === 'string' && /^https?:\/\//i.test(replaced.FromURL) ? replaced.FromURL : '';
+    const primary = chain.find((c) => !isBaiduPlaceholder(c));
+    if (!primary) {
+      // 整条只有 300×300 占位图：有详情页就点进去拿原图，没有才放弃
+      if (pageUrl) {
+        const seed = chain[0];
+        if (seed && !seen.has(seed)) {
+          seen.add(seed);
+          out.push({
+            url: seed,
+            pageUrl,
+            needDetail: true,
+            referer: 'https://image.baidu.com/',
+            source: 'baidu',
+          });
+        }
+      } else {
+        placeholderOnly += 1;
+      }
+      continue;
     }
+    if (seen.has(primary)) continue;
+    const alts = chain.filter((c) => c !== primary && !isBaiduPlaceholder(c));
+    seen.add(primary);
+    for (const a of alts) seen.add(a);
+    out.push({
+      url: primary,
+      alts: alts.length ? alts : undefined,
+      pageUrl: pageUrl || undefined,
+      // 百度给的尺寸明显偏小、或地址一看就是缩略图时走详情页（列表页可能只索引到缩略图）
+      needDetail:
+        pageUrl &&
+        (tooSmall(item.width, item.height, opts?.minResolution) ||
+          looksLikeThumb(primary, { minLongSide: opts?.minResolution }))
+          ? true
+          : undefined,
+      referer: 'https://image.baidu.com/',
+      source: 'baidu',
+    });
   }
-  return sanitizeResults(out, { sources: Object.keys(SOURCES) });
+  const result = sanitizeResults(out, { sources: Object.keys(SOURCES) });
+  if (placeholderOnly) result.thumbRejected = placeholderOnly;
+  return result;
 }
 
 async function searchSogou(keyword, page) {
@@ -193,13 +444,56 @@ async function searchSogou(keyword, page) {
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/&amp;/g, '&');
 
+  // 同一条结果的 thumbUrl 是搜狗自己托管（或代理）的图，原图 404/403 时用它兜底
+  const thumbs = [];
+  for (const m of html.matchAll(/"thumbUrl":"([^"]+)"/g)) {
+    if (/^https?:\/\//i.test(m[1])) thumbs.push({ at: m.index || 0, u: m[1] });
+  }
+  const nearestThumb = (pos) => {
+    let best = null;
+    let bestD = 900;
+    for (const t of thumbs) {
+      const d = Math.abs(t.at - pos);
+      if (d < bestD) {
+        bestD = d;
+        best = t.u;
+      }
+    }
+    return best;
+  };
+  /** 搜狗结果里的网页地址（page_url / oriPageUrl）：原图常只存在于该网页 */
+  const pages = [];
+  for (const m of html.matchAll(/"(?:page_url|pageUrl|oriPageUrl|ori_page_url)":"([^"]+)"/g)) {
+    if (/^https?:\/\//i.test(m[1])) pages.push({ at: m.index || 0, u: m[1].replace(/\\\//g, '/') });
+  }
+  const nearestPage = (pos) => {
+    let best = null;
+    let bestD = 900;
+    for (const t of pages) {
+      const d = Math.abs(t.at - pos);
+      if (d < bestD) {
+        bestD = d;
+        best = t.u;
+      }
+    }
+    return best;
+  };
   const out = [];
   const seen = new Set();
   for (const m of html.matchAll(/"(?:picUrl|oriPicUrl)":"([^"]+)"/g)) {
     const u = m[1];
     if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
     seen.add(u);
-    out.push({ url: u, referer: 'https://pic.sogou.com/', source: 'sogou' });
+    const alt = nearestThumb(m.index || 0);
+    const pageUrl = nearestPage(m.index || 0);
+    out.push({
+      url: u,
+      alts: alt && alt !== u ? [alt] : undefined,
+      pageUrl: pageUrl && pageUrl !== u ? pageUrl : undefined,
+      needDetail: pageUrl && looksLikeThumb(u) ? true : undefined,
+      referer: 'https://pic.sogou.com/',
+      source: 'sogou',
+    });
   }
   if (!out.length) {
     for (const m of html.matchAll(/"thumbUrl":"([^"]+)"/g)) {
@@ -252,9 +546,36 @@ async function searchImage360(keyword, page, opts = {}) {
     // 去掉 360 CDN 的缩放指令（形如 xxx.jpg!/fh/300），带指令的地址常直接 404
     u = u.split('!')[0];
     if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
-    if (tooSmall(it.width, it.height, opts.minResolution)) continue;
+    /** 详情页：360 的 link 是它索引的那个网页，页面里通常有更大的原图 */
+    const pageUrl = typeof it.link === 'string' && /^https?:\/\//i.test(it.link) ? it.link : '';
+    const small = tooSmall(it.width, it.height, opts.minResolution);
+    // 列表页给的是缩略图（尺寸不够 / 自家 t0 CDN）：记下详情页，下载前先去拿最大图
+    if ((small || looksLikeThumb(u, { minLongSide: opts.minResolution })) && pageUrl) {
+      if (seen.has(u)) continue;
+      seen.add(u);
+      const thumb = it?.thumb && /^https?:\/\//i.test(it.thumb) ? String(it.thumb).split('!')[0] : '';
+      out.push({
+        url: u,
+        alts: thumb && thumb !== u ? [thumb] : undefined,
+        pageUrl,
+        needDetail: true,
+        referer: 'https://image.so.com/',
+        source: 'image360',
+      });
+      continue;
+    }
+    // 尺寸明确不达标又没有详情页可挖：不下载（节省流量，避免必然被门槛丢弃）
+    if (small && !pageUrl) continue;
     seen.add(u);
-    out.push({ url: u, referer: 'https://image.so.com/', source: 'image360' });
+    // 360 自家 CDN 的缩略图（t0xxx.jpg）常比源站活得久，原图 404 时用它兜底
+    const thumb = it?.thumb && /^https?:\/\//i.test(it.thumb) ? String(it.thumb).split('!')[0] : '';
+    out.push({
+      url: u,
+      alts: thumb && thumb !== u ? [thumb] : undefined,
+      pageUrl: pageUrl || undefined,
+      referer: 'https://image.so.com/',
+      source: 'image360',
+    });
   }
   return sanitizeResults(out, { sources: Object.keys(SOURCES) });
 }
@@ -284,7 +605,16 @@ async function searchDuitang(keyword, page, opts = {}) {
     if (!u || !/^https?:\/\//i.test(u) || seen.has(u)) continue;
     if (tooSmall(photo.width, photo.height, opts.minResolution)) continue;
     seen.add(u);
-    out.push({ url: u, referer: 'https://www.duitang.com/', source: 'duitang' });
+    // 堆糖列表给的是 _fw658 之类的缩略图：详情页里有原图
+    const blogId = Number(it?.blogId) || Number(it?.id) || 0;
+    const pageUrl = blogId > 0 ? `https://www.duitang.com/blog/?id=${blogId}` : '';
+    out.push({
+      url: u,
+      pageUrl: pageUrl || undefined,
+      needDetail: pageUrl && looksLikeThumb(u, { minLongSide: opts.minResolution }) ? true : undefined,
+      referer: 'https://www.duitang.com/',
+      source: 'duitang',
+    });
   }
   return sanitizeResults(out, { sources: Object.keys(SOURCES) });
 }
@@ -327,12 +657,21 @@ async function searchWeibo(keyword, page, opts = {}) {
   const out = [];
   const seen = new Set();
   for (const c of cards) {
+    // 微博卡片对应的正文页：只有 /mw690/、/thumb150/ 这类缩略图时点进去取 /large/ 原图
+    const mid = String(c?.mblog?.id || c?.mblog?.mid || '').trim();
+    const pageUrl = /^\d{6,}$/.test(mid) ? `https://m.weibo.cn/detail/${mid}` : '';
     for (const p of c?.mblog?.pics || []) {
       let u = p?.large?.url || p?.url || '';
       if (u.startsWith('//')) u = `https:${u}`;
       if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
       seen.add(u);
-      out.push({ url: u, referer: 'https://m.weibo.cn/', source: 'weibo' });
+      out.push({
+        url: u,
+        pageUrl: pageUrl || undefined,
+        needDetail: pageUrl && looksLikeThumb(u) ? true : undefined,
+        referer: 'https://m.weibo.cn/',
+        source: 'weibo',
+      });
     }
   }
   return sanitizeResults(out, { sources: Object.keys(SOURCES) });
@@ -416,8 +755,16 @@ async function searchTieba(keyword, page) {
         timeout: 10000,
         retries: 0,
       });
+      const pageUrl = `https://tieba.baidu.com/p/${id}`;
       for (const u of extractTiebaImages(one.toString('utf8'))) {
-        out.push({ url: u, referer: `https://tieba.baidu.com/p/${id}`, source: 'tieba' });
+        out.push({
+          url: u,
+          pageUrl,
+          // 贴吧楼中图常被压成 thumb：地址像缩略图时按帖子页再解析一次最大的那张
+          needDetail: looksLikeThumb(u) ? true : undefined,
+          referer: pageUrl,
+          source: 'tieba',
+        });
       }
     } catch (err) {
       const message = `帖子 ${id} 读取失败（${err?.message || err}）`;
@@ -468,6 +815,8 @@ function makeJob(config, dbJobId = 0) {
   return {
     id: Date.now(),
     dbJobId,
+    /** 任务启动时的库代数：切库后 jobs 表已换成新库的，旧任务不许再往里写 */
+    generation: getLibraryGeneration(),
     running: true,
     stopRequested: false,
     startedAt: new Date().toISOString(),
@@ -490,6 +839,14 @@ function makeJob(config, dbJobId = 0) {
       clipCheckFailed: 0,
       /** 第一条失败原因，随统计下发到前端，避免用户只看到一个数字 */
       clipCheckError: '',
+      /** 下载失败按原因分组：{ dead: 180, timeout: 12, ... }，前端失败明细按此折叠 */
+      failedByReason: {},
+      /** 已知死链跳过数（上一轮判死、不再重试的 URL） */
+      deadSkipped: 0,
+      /** 列表页只给小图、从详情页取到更大原图的张数 */
+      detailUpgraded: 0,
+      /** 备用地址救回数 */
+      fallbackUsed: 0,
       dropped: { lowres: 0, small: 0, format: 0, duplicate: 0, oversize: 0, aiFilter: 0 },
     },
     failures: [],
@@ -503,14 +860,19 @@ function log(jobRef, level, message) {
   jobRef.logs.push({ id: ++jobRef.logSeq, t: Date.now(), level, message });
   if (jobRef.logs.length > 600) jobRef.logs.splice(0, jobRef.logs.length - 600);
   // 顺带把进度刷进任务表（内部节流 400ms，不会因为每条日志都写盘）
-  if (jobRef.dbJobId) {
-    const total = Math.max(1, jobRef.search.total);
-    const pct = Math.min(99, Math.round((jobRef.search.done / total) * 100));
+  // 切库后 jobs 表属于新库，旧任务同 id 的行可能撞上，进度写进去就是脏数据
+  if (jobRef.dbJobId && jobRef.generation === getLibraryGeneration()) {
+    // 「只重采失败项」没有搜索阶段（search.total = 0），进度要看下载队列，
+    // 否则 pct 会由 done / 1 直接冲到 99（进度条骗人）
+    const hasSearch = jobRef.search.total > 0;
+    const total = hasSearch ? jobRef.search.total : Math.max(1, jobRef.download.queued);
+    const doneCount = hasSearch ? jobRef.search.done : jobRef.download.done;
+    const pct = Math.min(99, Math.round((doneCount / total) * 100));
     jobProgress(jobRef.dbJobId, {
       progress: pct,
       message: String(message).slice(0, 300),
-      done: jobRef.search.done,
-      total: jobRef.search.total,
+      done: doneCount,
+      total,
       failed: jobRef.failureCount,
     });
   }
@@ -519,7 +881,9 @@ function log(jobRef, level, message) {
 function addFailure(jobRef, entry) {
   jobRef.failureCount++;
   jobRef.failures.push({ id: jobRef.failureCount, t: Date.now(), ...entry });
-  if (jobRef.failures.length > 300) jobRef.failures.splice(0, jobRef.failures.length - 300);
+  // 上限 2000：失败清单不只是给前端看的，还是「只重采失败项」的数据源。
+  // 300 条时一次 404 风暴就把前面的可重试项挤掉了，重采按钮等于空跑。
+  if (jobRef.failures.length > 2000) jobRef.failures.splice(0, jobRef.failures.length - 2000);
 }
 
 export function getJob() {
@@ -540,6 +904,7 @@ export function getJobStatus() {
       stats: null,
       failures: [],
       failureCount: 0,
+      failureSummary: crawlFailureSummary(),
       logs: [],
     };
   }
@@ -556,8 +921,10 @@ export function getJobStatus() {
     search: job.search,
     download: job.download,
     stats: job.stats,
-    failures: job.failures.slice(-100),
+    failures: job.failures.slice(-200),
     failureCount: job.failureCount,
+    /** 可重试条数 + 原因分布：前端据此显示「重采失败」是否可用、以及为什么不可用 */
+    failureSummary: crawlFailureSummary(),
     logs: job.logs.slice(-300),
   };
 }
@@ -603,10 +970,16 @@ export function startCrawl(config) {
   );
 
   runJob(jobRef, settings).catch((err) => {
-    log(jobRef, 'error', `任务异常：${err.message}`);
-    jobRef.running = false;
-    jobRef.endedAt = new Date().toISOString();
-    finishJob(dbJobId, { status: 'failed', error: String(err?.message || err) });
+    const message = String(err?.message || err);
+    log(jobRef, 'error', `任务异常：${message}`);
+    // 异常也必须走统一收尾：否则死链表与失败清单不落盘，任务在历史里永远停在 running
+    try {
+      finish(jobRef, '采集异常中止', { status: 'failed', error: message });
+    } catch (err2) {
+      console.error('[crawl] 收尾失败：', err2?.message || err2);
+      jobRef.running = false;
+      jobRef.endedAt = new Date().toISOString();
+    }
   });
 
   return { ok: true, jobId: job.id };
@@ -624,6 +997,11 @@ async function runJob(jobRef, settings) {
   );
   const libraryCount = db.prepare('SELECT COUNT(*) AS c FROM images').get().c;
   log(jobRef, 'info', `图库已有 ${libraryCount} 张图片，已采集过的链接自动跳过（增量采集）`);
+  const deadCount = deadLinkCount();
+  if (deadCount > 0) {
+    // 说清楚「为什么候选变少了」：不解释的话用户会以为采集漏了
+    log(jobRef, 'info', `已知失效直链 ${deadCount} 条（404/410 等），命中时直接跳过，不再重复请求`);
+  }
 
   const queue = [];
   const seen = new Set();
@@ -692,9 +1070,24 @@ async function runJob(jobRef, settings) {
                 url: r.url || '',
                 reason: '结果字段校验未通过',
                 message: r.reason,
+                // 字段本身不合法：重采同一个地址必然还是同一份脏数据
+                retryable: false,
               });
             }
             jobRef.stats.rejected = (jobRef.stats.rejected || 0) + rejected.length;
+          }
+          /**
+           * 只有占位缩略图的候选（百度新版接口的常态）：不下白下。
+           * 单独计数并在日志里说清原因，否则用户只会看到「候选 30 张、已保存 0 张」。
+           */
+          const thumbRejected = Number(items.thumbRejected) || 0;
+          if (thumbRejected) {
+            jobRef.stats.thumbRejected = (jobRef.stats.thumbRejected || 0) + thumbRejected;
+            log(
+              jobRef,
+              'info',
+              `[${source.label}] "${keyword}" 第 ${page + 1} 页有 ${thumbRejected} 条只有 300×300 占位图（该源已不给原图直链），已跳过`
+            );
           }
           const postFailures = Array.isArray(items.postFailures) ? items.postFailures : [];
           for (const f of postFailures.slice(0, 4)) {
@@ -704,6 +1097,8 @@ async function runJob(jobRef, settings) {
               url: `https://tieba.baidu.com/p/${f.id}`,
               reason: '贴吧帖子读取失败',
               message: f.message,
+              // 这是网页地址，不是图片：重采会把它当图片下载，必然再失败一次
+              retryable: false,
             });
           }
           // 「候选 0 张」以前只有一个数字，用户无从判断是「关键词没图」还是「被反爬」。
@@ -726,19 +1121,28 @@ async function runJob(jobRef, settings) {
           }
           jobRef.search.done++;
           let fresh = 0;
+          let dead = 0;
           for (const item of items) {
             if (seen.has(item.url) || existingUrls.has(item.url)) continue;
             seen.add(item.url);
+            // 已知死链：不再进下载队列（省掉必然失败的请求与失败清单噪音）
+            if (isDeadLink(item.url)) {
+              dead++;
+              continue;
+            }
             fresh++;
             queue.push({ ...item, keyword });
             jobRef.download.queued = queue.length;
           }
           jobRef.stats.candidates += items.length;
           jobRef.stats.newCandidates += fresh;
+          jobRef.stats.deadSkipped += dead;
           log(
             jobRef,
             'info',
-            `[${source.label}] "${keyword}" 第 ${page + 1} 页：候选 ${items.length} 张，新增 ${fresh} 张，校验剔除 ${rejected.length} 条（待下载 ${queue.length}）`
+            `[${source.label}] "${keyword}" 第 ${page + 1} 页：候选 ${items.length} 张，新增 ${fresh} 张${
+              dead ? `，跳过已知死链 ${dead} 条` : ''
+            }，校验剔除 ${rejected.length} 条（待下载 ${queue.length}）`
           );
         } catch (err) {
           jobRef.search.done++;
@@ -764,6 +1168,145 @@ async function runJob(jobRef, settings) {
   finish(jobRef, jobRef.stopRequested ? '已手动停止' : '采集完成');
 }
 
+/** 失败原因短标签（汇总日志用） */
+const FAIL_SHORT = {
+  dead: '地址失效',
+  denied: '源站拒绝',
+  gone: '连不上',
+  timeout: '超时',
+  server: '源站故障',
+  notImage: '不是图片',
+  oversized: '超过大小上限',
+  other: '其它',
+};
+
+/**
+ * 前 32 字节判断是不是真的图片。
+ * 搜索源经常「200 + 一张 HTML 错误页」：不看内容的话这些会被当下载成功，
+ * 解码失败后在入库阶段再失败一次，日志更难懂，还会白占下载并发。
+ */
+function looksLikeImage(buf) {
+  if (!buf || buf.length < 12) return false;
+  const b = buf;
+  // JPEG
+  if (b[0] === 0xff && b[1] === 0xd8) return true;
+  // PNG
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return true;
+  // GIF
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return true;
+  // RIFF/WebP
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b.toString('latin1', 8, 12) === 'WEBP') return true;
+  // BMP
+  if (b[0] === 0x42 && b[1] === 0x4d) return true;
+  // TIFF
+  if ((b[0] === 0x49 && b[1] === 0x49) || (b[0] === 0x4d && b[1] === 0x4d)) return true;
+  // ICO
+  if (b[0] === 0x00 && b[1] === 0x00 && (b[2] === 0x01 || b[2] === 0x02) && b[3] === 0x00) return true;
+  // ISO BMFF（AVIF / HEIC / HEIF）：....ftyp
+  if (b.toString('latin1', 4, 8) === 'ftyp') return true;
+  // SVG
+  const head = b.toString('utf8', 0, Math.min(256, b.length)).trimStart().slice(0, 64);
+  if (/^<\?xml|^<svg/i.test(head)) return true;
+  return false;
+}
+
+/**
+ * 下载失败统一出口：分类 → 合计 → 记死链 → 写失败清单 → 低频汇总日志。
+ * 以前每张失败都打一行 error 日志，一屏 275 行红字既没信息量又盖住真正的错误；
+ * 现在明细进失败清单（前端可筛选），日志每 25 条汇总一次。
+ */
+function noteDownloadFailure(jobRef, item, err) {
+  jobRef.download.done++;
+  jobRef.download.failed++;
+  jobRef.stats.failed++;
+  const cls = classifyDownloadError(err);
+  jobRef.stats.failedByReason[cls.key] = (jobRef.stats.failedByReason[cls.key] || 0) + 1;
+  /**
+   * 记「实际失败的那个地址」：一条候选会依次试详情页大图 / 去尺寸变体 / 备用副本，
+   * 以前一律记 item.url，备用地址 404 也会把主地址拉黑 30 天。
+   */
+  const targetUrl = String(/** @type {any} */ (err)?.targetUrl || item.url || '');
+  if (cls.key === 'dead' && targetUrl) rememberDeadLink(targetUrl);
+  addFailure(jobRef, {
+    source: SOURCES[item.source]?.label || item.source,
+    /** 采集源 key（重采时用它还原成同一个源，别把中文 label 当 key 用） */
+    sourceKey: item.source,
+    keyword: item.keyword,
+    url: targetUrl,
+    reason: cls.label,
+    reasonKey: cls.key,
+    retryable: cls.retryable,
+    /** 重采时要复用原来的防盗链头，否则本来能下的图会被 403 */
+    referer: item.referer || '',
+    message: err?.message || String(err),
+  });
+  jobRef.failLogPending = (jobRef.failLogPending || 0) + 1;
+  if (jobRef.failLogPending >= 25) {
+    jobRef.failLogPending = 0;
+    const parts = Object.entries(jobRef.stats.failedByReason)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([k, v]) => `${FAIL_SHORT[k] || k} ${v}`);
+    log(
+      jobRef,
+      'warn',
+      `× 下载失败累计 ${jobRef.stats.failed} 条（${parts.join(' · ')}），最近：${cls.label} · ${String(item.url).slice(0, 56)}`
+    );
+  }
+}
+
+/**
+ * 详情页解析结果缓存：同一条结果可能被不同关键词重复索引，同一个页面不抓第二次。
+ * 10 分钟够用（采集任务本身也就跑几分钟），上限 200 条防内存膨胀。
+ */
+const detailCache = new Map();
+const DETAIL_TTL_MS = 10 * 60_000;
+const DETAIL_CACHE_MAX = 200;
+
+/**
+ * 打开详情页，找页面里「能拿到的最大的那张图」。
+ * 失败一律返回 null —— 它只是「多一次机会」，不该让整条候选变失败。
+ *
+ * 预算只在「真的发请求」时扣：同一个页面被多张图引用（画廊页很常见）时，
+ * 后面的直接吃缓存，不占额度。
+ */
+async function resolveFromDetailPage(jobRef, pageUrl, item) {
+  const hit = detailCache.get(pageUrl);
+  if (hit && Date.now() - hit.at < DETAIL_TTL_MS) return hit.best;
+  if ((jobRef.detailFetches || 0) >= CRAWL_LIMITS.DETAIL_FETCH_BUDGET) return null;
+  jobRef.detailFetches = (jobRef.detailFetches || 0) + 1;
+  const buf = await httpGet(pageUrl, {
+    timeout: 12000,
+    retries: 1,
+    maxBytes: CRAWL_LIMITS.DETAIL_MAX_BYTES,
+    headers: {
+      Referer: item.referer || '',
+      Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+    },
+  });
+  const best = pickBestImage(buf.toString('utf8'), pageUrl);
+  detailCache.set(pageUrl, { at: Date.now(), best });
+  if (detailCache.size > DETAIL_CACHE_MAX) {
+    const oldest = detailCache.keys().next().value;
+    if (oldest !== undefined) detailCache.delete(oldest);
+  }
+  return best;
+}
+
+/**
+ * 详情页解析出的地址是不是真的比列表页给的大。
+ * 两边都有尺寸线索时按「长边」比；任一边估不出来就信任详情页（它本来就是原图页）。
+ * @param {{ url: string, estimatedLong?: number }} best
+ * @param {string} listUrl
+ */
+function isImageUpgrade(best, listUrl) {
+  const detailLong = Number(best?.estimatedLong) || 0;
+  if (!detailLong) return true;
+  const listLong = estimateLongSide(listUrl);
+  if (!listLong) return true;
+  return detailLong >= listLong;
+}
+
 /**
  * 下载单个候选并投递到批量入库队列。
  * 下载与入库解耦：下载协程只管网络 IO（拿到 buffer 就走），入库由 ingestLoop
@@ -771,39 +1314,106 @@ async function runJob(jobRef, settings) {
  */
 async function downloadOne(jobRef, item, settings, ingestQueue) {
   try {
+    if (isDeadLink(item.url)) {
+      // 上一轮已经判死的地址：直接跳过，不再让用户为同一批 404 重复等待。
+      // 计入 done（队列进度要走完），但不算失败数——它不是这一轮的失败。
+      jobRef.download.done++;
+      jobRef.stats.deadSkipped++;
+      return;
+    }
     const maxBytes = Number(settings.maxFileSize) * 1024 * 1024;
-    let buffer;
-    try {
-      buffer = await httpGet(item.url, {
-        headers: item.referer ? { Referer: item.referer } : {},
-        timeout: 20000,
-        retries: 1,
-        maxBytes: maxBytes + 1024 * 1024,
-      });
-    } catch (err) {
-      // 部分 CDN 带 Referer 反而拒绝（403/418/451），去掉防盗链头再试一次
-      if (/HTTP 40[3]|HTTP 418|HTTP 451/.test(err.message) && item.referer) {
-        buffer = await httpGet(item.url, { timeout: 20000, retries: 1, maxBytes: maxBytes + 1024 * 1024 });
-      } else {
-        throw err;
+    const base = { timeout: 20000, retries: 1, maxBytes: maxBytes + 1024 * 1024, withMeta: true };
+    /**
+     * 主地址 + 备用地址依次尝试。
+     * 原站删图、防盗链、CDN 换域名都很常见，而搜索索引里往往还留着一份
+     * 仍可用的副本（必应的 turl、搜狗的 thumbUrl、360 的 thumb）。
+     * 以前只有主地址一个机会，404 就直接算失败 —— 那是「放弃」不是「修复」。
+     */
+    /**
+     * 候选链（从清晰到模糊）：
+     * 1) 详情页里找到的正图（列表页只给缩略图时，用户要求「点进去拿最大的图」）
+     * 2) 去掉尺寸限制后的同图地址（搜狐 w_640 / 微博 orj1080 / 花瓣 _fw658 …）
+     * 3) 列表页给的地址
+     * 4) 搜索引擎托管的备用副本
+     */
+    const chain = [];
+    let detailUrl = '';
+    /**
+     * 兜底判断：即使某个源没显式标 needDetail，只要「有详情页」且「地址一看就是缩略图」，
+     * 也点进去找一次最大图。各站点判断口径不一致时，这里是最后一道统一网。
+     */
+    const wantsDetail =
+      !!item.pageUrl &&
+      (item.needDetail ||
+        looksLikeThumb(item.url, { minLongSide: Number(settings.minResolution) || 0 }));
+    if (wantsDetail) {
+      try {
+        // 预算由 resolveFromDetailPage 内部扣（缓存命中的不扣）
+        const best = await resolveFromDetailPage(jobRef, item.pageUrl, item);
+        // 详情页挑出来的必须真的不比列表页小，否则等于「点进去拿了个更糊的」
+        if (best?.url && best.url !== item.url && isImageUpgrade(best, item.url)) {
+          detailUrl = best.url;
+          chain.push(best.url);
+        }
+      } catch {
+        // 详情页打不开 / 解析不出大图：不影响主流程，继续用列表页地址
       }
     }
+    chain.push(...clearerVariants(item.url));
+    chain.push(item.url);
+    if (Array.isArray(item.alts)) chain.push(...item.alts);
+    const targets = chain.filter((u, i, arr) => u && arr.indexOf(u) === i);
+    let got = null;
+    let lastErr = null;
+    let usedUrl = item.url;
+    /** 最后真正尝试过的地址：失败要按它记账，不能一律记列表页地址（会误拉黑主地址） */
+    let lastTarget = item.url;
+    for (const target of targets) {
+      if (isDeadLink(target)) continue;
+      lastTarget = target;
+      let r;
+      try {
+        r = await fetchImage(target, item.referer, base);
+      } catch (err) {
+        lastErr = err;
+        continue;
+      }
+      // 200 + HTML 错误页：不是图片就换下一个备用地址，别把解码错误丢给入库
+      if (!/^image\//i.test(r.contentType) && !looksLikeImage(r.buffer)) {
+        /** @type {any} */
+        const err = new Error(`返回的不是图片（${r.contentType || '未知类型'}）`);
+        err.nonImage = true;
+        lastErr = err;
+        continue;
+      }
+      got = r;
+      usedUrl = target;
+      break;
+    }
+    if (!got) {
+      // lastErr 可能是字符串（第三方库/内部 throw 字符串）：挂属性会直接抛 TypeError
+      const err =
+        lastErr && typeof lastErr === 'object'
+          ? /** @type {any} */ (lastErr)
+          : new Error(String(lastErr || '所有候选地址都不可用'));
+      err.targetUrl = lastTarget;
+      throw err;
+    }
+    if (usedUrl !== item.url) {
+      if (usedUrl === detailUrl) {
+        jobRef.stats.detailUpgraded = (jobRef.stats.detailUpgraded || 0) + 1;
+        log(jobRef, 'info', `· 列表页只有小图，已从详情页取到原图（${item.source}）：${usedUrl.slice(0, 64)}`);
+      } else {
+        jobRef.stats.fallbackUsed = (jobRef.stats.fallbackUsed || 0) + 1;
+        log(jobRef, 'info', `· 原地址不可用，已改用备用地址（${item.source}）：${usedUrl.slice(0, 64)}`);
+      }
+    }
+    const { buffer } = got;
     jobRef.download.done++;
     jobRef.stats.downloaded++;
-    ingestQueue.push({ item, buffer });
+    ingestQueue.push({ item, buffer, usedUrl });
   } catch (err) {
-    jobRef.download.done++;
-    jobRef.download.failed++;
-    jobRef.stats.failed++;
-    const message = err?.message || String(err);
-    addFailure(jobRef, {
-      source: SOURCES[item.source]?.label || item.source,
-      keyword: item.keyword,
-      url: item.url,
-      reason: '下载失败',
-      message,
-    });
-    log(jobRef, 'error', `× 下载失败 ${item.url.slice(0, 70)} — ${message}`);
+    noteDownloadFailure(jobRef, item, err);
   }
 }
 
@@ -834,7 +1444,21 @@ function applyIngestResult(jobRef, item, result) {
   } else {
     const reason = DROP_LABELS[result.reason] || result.reason;
     jobRef.stats.dropped[result.reason] = (jobRef.stats.dropped[result.reason] || 0) + 1;
-    log(jobRef, 'warn', `× 丢弃（${reason}）${item.source} · ${item.url.slice(0, 70)}`);
+    /**
+     * 低质丢弃是「质量门槛正常工作」，不是错误，级别用 info；而且不能每张一行 ——
+     * 用户截图里就是一屏几十行「× 丢弃（分辨率不足）」，把真正的失败原因全盖住了。
+     * 现在每 25 条汇总一次，明细仍在「失败明细」里可查。
+     */
+    jobRef.dropLogPending = (jobRef.dropLogPending || 0) + 1;
+    if (jobRef.dropLogPending >= 25) {
+      jobRef.dropLogPending = 0;
+      const total = Object.values(jobRef.stats.dropped).reduce((a, b) => a + b, 0);
+      const parts = Object.entries(jobRef.stats.dropped)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([k, v]) => `${DROP_LABELS[k] || k} ${v}`);
+      log(jobRef, 'info', `· 已跳过低质 ${total} 张（${parts.join(' · ')}），最近：${reason} · ${item.url.slice(0, 56)}`);
+    }
   }
 }
 
@@ -860,7 +1484,8 @@ async function ingestLoop(jobRef, settings, generation, ingestQueue, isClosed) {
       buffer: e.buffer,
       source: e.item.source,
       keyword: e.item.keyword,
-      sourceUrl: e.item.url,
+      // 用了备用地址就记实际下载的那条，出处才对得上（以后回看知道是哪份副本）
+      sourceUrl: e.usedUrl || e.item.url,
       title: e.item.keyword,
     }));
     try {
@@ -898,7 +1523,12 @@ async function ingestLoop(jobRef, settings, generation, ingestQueue, isClosed) {
   }
 }
 
-function finish(jobRef, message) {
+/**
+ * @param {any} jobRef
+ * @param {string} message
+ * @param {{status?: 'done'|'failed'|'canceled', error?: string}} [opts]
+ */
+function finish(jobRef, message, opts = {}) {
   jobRef.running = false;
   jobRef.phase = 'done';
   jobRef.endedAt = new Date().toISOString();
@@ -908,13 +1538,208 @@ function finish(jobRef, message) {
     'success',
     `${message}｜候选 ${s.candidates} · 待下载 ${jobRef.download.queued} · 已下载 ${s.downloaded} · 保存 ${s.saved} · 失败 ${s.failed} · 重复 ${s.dropped.duplicate} · 低质 ${
       s.dropped.lowres + s.dropped.small + s.dropped.format
-    } · 知识库过滤 ${s.dropped.aiFilter}`
+    } · 知识库过滤 ${s.dropped.aiFilter}${s.deadSkipped ? ` · 跳过死链 ${s.deadSkipped}` : ''}${
+      s.detailUpgraded ? ` · 详情页取到更大原图 ${s.detailUpgraded}` : ''
+    }${s.fallbackUsed ? ` · 备用地址救回 ${s.fallbackUsed}` : ''}${
+      s.thumbRejected ? ` · 跳过仅占位图 ${s.thumbRejected}` : ''
+    }`
   );
-  finishJob(jobRef.dbJobId, {
-    status: jobRef.stopRequested ? 'canceled' : s.failed > 0 && s.saved === 0 ? 'failed' : 'done',
-    error: jobRef.stopRequested ? '用户停止' : '',
-    result: { saved: s.saved, failed: s.failed, duplicate: s.dropped.duplicate, candidates: s.candidates },
+  const retryable = s.failuresRetryable ?? countRetryable(jobRef);
+  if (retryable > 0) {
+    log(jobRef, 'info', `其中 ${retryable} 条属于可重试失败（超时 / 限流 / 源站故障），可点「只重采失败项」`);
+  }
+  /**
+   * 以前只有「一张都没存下来」才算失败，存 1 张失败 500 张也显示成功。
+   * 现在把「部分失败」如实标出来（status 仍是 done，避免前端把有图的任务当失败），
+   * 结果里带 partial，历史与日志一起说明有多少没下来。
+   */
+  const nothingSaved = !jobRef.stopRequested && s.saved === 0 && s.failed > 0;
+  const partial = !jobRef.stopRequested && !nothingSaved && s.failed > 0;
+  if (partial) {
+    log(jobRef, 'warn', `部分失败：成功 ${s.saved} 张，失败 ${s.failed} 张，可在「失败明细」里重采可重试项`);
+  }
+  const status = opts.status || (jobRef.stopRequested ? 'canceled' : nothingSaved ? 'failed' : 'done');
+  // 切库后 jobs 表已换成新库的：同 id 的行是别的任务，绝不能往上写
+  if (jobRef.dbJobId && jobRef.generation === getLibraryGeneration()) {
+    finishJob(jobRef.dbJobId, {
+      status,
+      error: opts.error || (jobRef.stopRequested ? '用户停止' : ''),
+      result: {
+        saved: s.saved,
+        failed: s.failed,
+        duplicate: s.dropped.duplicate,
+        candidates: s.candidates,
+        retryable,
+        partial,
+      },
+    });
+  }
+  // 死链表与失败清单都要落盘：前者防止下一轮重复撞 404，后者让「只重采失败项」在重启后仍可用
+  flushDeadLinks();
+  persistFailures(jobRef);
+}
+
+/* ---------------------------- 只重采失败项 ---------------------------- */
+
+const FAILURE_FILE = path.join(DATA_DIR, 'crawl', 'last-failures.json');
+
+/** 失败条目里能真正重试的那部分：有 URL、不是永久失效、不是已判死链 */
+function countRetryable(jobRef) {
+  const seen = new Set();
+  let n = 0;
+  for (const f of jobRef.failures) {
+    if (!f.url || f.retryable === false || seen.has(f.url) || isDeadLink(f.url)) continue;
+    seen.add(f.url);
+    n++;
+  }
+  return n;
+}
+
+/** 把可重试的失败项写盘（最多 2000 条），供重采与重启后使用 */
+function persistFailures(jobRef) {
+  try {
+    const seen = new Set();
+    const list = [];
+    for (const f of jobRef.failures) {
+      if (!f.url || f.retryable === false || seen.has(f.url)) continue;
+      seen.add(f.url);
+      list.push({
+        url: f.url,
+        sourceKey: f.sourceKey || '',
+        keyword: f.keyword || '',
+        referer: f.referer || '',
+        reason: f.reason || '',
+        message: f.message || '',
+        at: f.t || Date.now(),
+      });
+    }
+    fs.mkdirSync(path.dirname(FAILURE_FILE), { recursive: true });
+    fs.writeFileSync(FAILURE_FILE, JSON.stringify({ at: Date.now(), list: list.slice(-2000) }), 'utf8');
+  } catch (err) {
+    console.warn('[crawl] 失败清单落盘失败：', err instanceof Error ? err.message : err);
+  }
+}
+
+function readPersistedFailures() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(FAILURE_FILE, 'utf8'));
+    return Array.isArray(parsed?.list) ? parsed.list : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 可重试失败项的快照（给设置页/采集页显示「可重采 N 条」用）。
+ * 内存里当前任务优先，没有（重启过）就读盘。
+ */
+export function crawlFailureSummary() {
+  const src = job?.failures?.length ? job.failures : readPersistedFailures();
+  const byReason = {};
+  const seen = new Set();
+  let retryable = 0;
+  for (const f of src) {
+    const key = f.reasonKey || 'other';
+    byReason[key] = (byReason[key] || 0) + 1;
+    if (!f.url || f.retryable === false || seen.has(f.url) || isDeadLink(f.url)) continue;
+    seen.add(f.url);
+    retryable++;
+  }
+  return { total: src.length || 0, retryable, byReason };
+}
+
+/**
+ * 只重采上一轮的失败项。
+ *
+ * 旧行为是「用原参数把整个任务重跑一遍」：几千张已经入库的图要再搜一遍、再查重一遍，
+ * 用户点「重采失败」等来的却是整库重采，语义完全不对。
+ * 这里只把失败清单里仍然可重试的 URL 重新下载入库，搜索阶段不再发生。
+ */
+export function startRetryFailed() {
+  if (job && job.running) return { ok: false, message: '已有采集任务正在运行' };
+  const src = job?.failures?.length ? job.failures : readPersistedFailures();
+  const seen = new Set();
+  const entries = [];
+  let skippedDead = 0;
+  for (const f of src) {
+    const url = String(f.url || '');
+    if (!url || f.retryable === false || seen.has(url)) continue;
+    if (isDeadLink(url)) {
+      skippedDead++;
+      continue;
+    }
+    seen.add(url);
+    entries.push({
+      url,
+      referer: String(f.referer || ''),
+      source: SOURCES[f.sourceKey] ? f.sourceKey : 'other',
+      keyword: String(f.keyword || ''),
+    });
+  }
+  if (!entries.length) {
+    return {
+      ok: false,
+      message: skippedDead
+        ? `没有可重试的失败项：剩下的 ${skippedDead} 条都是已判定失效的地址（404/410），重复请求也不会成功`
+        : '没有可重试的失败项（地址失效、源站拒绝、非图片内容都不会重试）',
+    };
+  }
+
+  const settings = getSettings();
+  const keywords = [...new Set(entries.map((e) => e.keyword).filter(Boolean))];
+  const sources = [...new Set(entries.map((e) => e.source).filter(Boolean))];
+  const dbJobId = createJob({
+    kind: 'crawl',
+    title: `重采失败项 ${entries.length} 条`,
+    payload: { retryFailed: true, count: entries.length },
+    total: entries.length,
   });
+  job = makeJob({ keywords, sources, pages: 0 }, dbJobId);
+  job.download.queued = entries.length;
+  const jobRef = job;
+  jobAbort = new AbortController();
+  log(jobRef, 'info', `开始重采失败项：共 ${entries.length} 条（只下载这些地址，不再重新搜索关键词）`);
+
+  runRetryJob(jobRef, settings, entries).catch((err) => {
+    const message = String(err?.message || err);
+    log(jobRef, 'error', `重采任务异常：${message}`);
+    try {
+      finish(jobRef, '重采异常中止', { status: 'failed', error: message });
+    } catch (err2) {
+      console.error('[crawl] 收尾失败：', err2?.message || err2);
+      jobRef.running = false;
+      jobRef.endedAt = new Date().toISOString();
+    }
+  });
+
+  return { ok: true, jobId: job.id, count: entries.length };
+}
+
+async function runRetryJob(jobRef, settings, entries) {
+  const generation = getLibraryGeneration();
+  const ingestQueue = [];
+  let ingestClosed = false;
+  const ingestPromise = ingestLoop(jobRef, settings, generation, ingestQueue, () => ingestClosed);
+  const concurrency = Math.max(1, Math.min(CRAWL_LIMITS.MAX_CONCURRENCY, Number(settings.concurrency) || 5));
+  let cursor = 0;
+  async function worker() {
+    for (;;) {
+      if (jobRef.stopRequested || generation !== getLibraryGeneration()) return;
+      if (cursor >= entries.length) return;
+      const item = entries[cursor++];
+      jobRef.download.active++;
+      try {
+        await downloadOne(jobRef, item, settings, ingestQueue);
+      } finally {
+        jobRef.download.active--;
+      }
+      await sleep(120);
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  ingestClosed = true;
+  await ingestPromise;
+  finish(jobRef, jobRef.stopRequested ? '已手动停止' : '失败项重采完成');
 }
 
 // 原 ingestUrls()（任意直链 → 图库）已删除：它唯一的调用方「初始素材」功能连同

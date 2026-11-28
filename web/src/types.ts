@@ -466,6 +466,16 @@ export interface CrawlStats {
   clipCheckFailed?: number;
   /** 第一条失败原因，避免用户只看到一个数字 */
   clipCheckError?: string;
+  /** 下载失败按原因分组（dead=地址失效 / timeout / denied / notImage …） */
+  failedByReason?: Record<string, number>;
+  /** 已知死链跳过数（上一轮判死的地址，本轮不再请求） */
+  deadSkipped?: number;
+  /** 主地址失效后改用备用地址救回的张数（搜索引擎托管的副本） */
+  fallbackUsed?: number;
+  /** 列表页只有小图、从详情页取到原图的张数 */
+  detailUpgraded?: number;
+  /** 只有 300×300 占位图且没有来源页可挖、直接跳过的条数 */
+  thumbRejected?: number;
   dropped: { lowres: number; small: number; format: number; duplicate: number; oversize: number; aiFilter: number };
 }
 
@@ -480,10 +490,24 @@ export interface CrawlFailure {
   id: number;
   t: number;
   source: string;
+  /** 采集源 key（重采时用它还原同一个源） */
+  sourceKey?: string;
   keyword: string;
   url: string;
   reason: string;
+  /** 归一分组：dead / denied / gone / timeout / server / notImage / oversized / other */
+  reasonKey?: string;
+  /** false = 重试也不会成功（404、源站拒绝、非图片），不参与「只重采失败项」 */
+  retryable?: boolean;
   message: string;
+}
+
+/** 失败清单的聚合视图（后端算好下发，前端不用再遍历一遍） */
+export interface CrawlFailureSummary {
+  total: number;
+  /** 可以真正重试的条数（排除 404 等永久失效） */
+  retryable: number;
+  byReason: Record<string, number>;
 }
 
 export interface CrawlStatus {
@@ -501,6 +525,8 @@ export interface CrawlStatus {
   stats: CrawlStats | null;
   failures: CrawlFailure[];
   failureCount: number;
+  /** 失败清单聚合：可重试条数 + 原因分布 */
+  failureSummary?: CrawlFailureSummary;
   logs: LogEntry[];
 }
 
@@ -798,6 +824,32 @@ export interface PluginRunResult {
   denied?: boolean;
 }
 
+/** 性能与加速（跨库共享，按机器走） */
+export interface PerformanceConfig {
+  /** 后台队列按整机负载自动收放并发 */
+  autoTune: boolean;
+  /** Chromium 硬件加速 + GPU 光栅化（改动需重启应用） */
+  gpuAccel: boolean;
+  /** 解码/导入 worker 数，0 = 自动 */
+  cpuThreads: number;
+}
+
+/** /api/perf/live 的实时快照 */
+export interface PerfSnapshot {
+  ts: number;
+  cpu: { percent: number; cores: number; model: string; speedMHz: number; arch: string; platform: string };
+  mem: { totalMB: number; freeMB: number; usedPercent: number; processRssMB: number; heapUsedMB: number };
+  eventLoop: { meanMs: number; maxMs: number; p99Ms: number };
+  level: 'idle' | 'normal' | 'busy' | 'hot';
+  autoTune: boolean;
+  uptimeSec: number;
+  queues: {
+    preview: { pending: number; running: number; fg: number; failed: number; lastError: string };
+    thumb: { pending: number; running: number; syncRunning: number; failed: number };
+  };
+  gpu: { platform: string; arch: string; backend: string | null; [k: string]: unknown };
+}
+
 export interface Settings {
   minResolution: number;
   minFileSize: number;
@@ -854,6 +906,8 @@ export interface Settings {
   /** 全局快捷键（Ctrl+Alt+W 换壁纸 等） */
   globalShortcuts: boolean;
   ai: AiConfig;
+  /** 性能与加速（跨库共享） */
+  performance?: PerformanceConfig;
   autoWallpaper: AutoWallpaperConfig;
   enhance: EnhanceConfig;
   theme: 'dark' | 'light';

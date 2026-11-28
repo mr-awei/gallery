@@ -2,6 +2,7 @@
 import { getLibraryGeneration } from '../db.js';
 import * as lib from '../library.js';
 import { ensurePreview, existingPreviewPath } from '../thumbs.js';
+import { tunedConcurrency } from './perf.js';
 
 /**
  * 预览图（灯箱大图）后台预取队列。
@@ -65,13 +66,19 @@ async function generate(id) {
   const row = lib.getImage(id);
   if (!row || !row.abs_path) return '';
   if (getLibraryGeneration() !== gen) return '';
-  return ensurePreview(id, row.abs_path);
+  const out = await ensurePreview(id, row.abs_path);
+  // 同 thumb-queue：ensurePreview 把异常吞成 null，不显式抛出失败计数就永远是 0
+  if (!out) throw new Error('预览图生成失败（文件损坏或解码不了）');
+  return out;
 }
 
 function pump() {
   // 前台在跑就等它跑完：noteForegroundEnd 里会再叫一次
   if (fg > 0) return;
-  while (running < MAX_CONCURRENT && queue.length) {
+  // 并发随整机负载浮动（见 lib/perf.js）：机器闲时 3 路尽快预热，
+  // 用户在做别的事（CPU > 65%）时收缩到 1-2 路，不给前台添堵。
+  const limit = tunedConcurrency(MAX_CONCURRENT, { min: 1, max: 3 });
+  while (running < limit && queue.length) {
     const id = queue.shift();
     queued.delete(id);
     running++;

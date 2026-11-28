@@ -1,7 +1,7 @@
 // @ts-check
 // 关键词 / 设置 / 图库文件夹与多资源库路由（从 app.js 拆出）
 import { applyProxy } from '../network.js';
-import { CRAWL_LIMITS, SOURCES, getJobStatus, startCrawl, stopCrawl } from '../crawler.js';
+import { CRAWL_LIMITS, SOURCES, getJobStatus, startCrawl, startRetryFailed, stopCrawl } from '../crawler.js';
 import * as lib from '../library.js';
 import {
   addImagesToFolder,
@@ -511,6 +511,17 @@ export function register(app, ctx) {
   app.post('/api/crawl/stop', (_req, res) => {
     stopCrawl();
     res.json({ ok: true });
+  });
+
+  /**
+   * 只重采上一轮的失败项。
+   * 旧实现是调 /api/jobs/:id/retry（整任务重跑），用户点「重采失败」却看到整库重采，
+   * 语义完全不对。这里只重新下载失败清单里仍可重试的地址。
+   */
+  app.post('/api/crawl/retry-failed', (_req, res) => {
+    const out = startRetryFailed();
+    if (out.ok === false) return res.status(400).json({ error: out.message });
+    res.json(out);
   });
 
   /* ------------------------------- 导入 / 维护 ------------------------------ */

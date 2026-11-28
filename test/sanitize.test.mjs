@@ -49,6 +49,43 @@ test('默认 limit 为 240', () => {
   assert.equal(sanitizeResults(list).length, 240);
 });
 
+test('alts（备用地址）放行合法数组，拒绝脏数据', () => {
+  const ok = sanitizeResults([
+    { url: 'https://a.com/1.jpg', alts: ['https://img.bing.com/t/1.jpg', 'https://cdn.sogou.com/t/2.jpg'] },
+  ]);
+  assert.equal(ok.length, 1);
+  assert.deepEqual(ok[0].alts, ['https://img.bing.com/t/1.jpg', 'https://cdn.sogou.com/t/2.jpg']);
+
+  const bad = sanitizeResults([
+    { url: 'https://a.com/2.jpg', alts: 'https://x.com/1.jpg' }, // 不是数组
+    { url: 'https://a.com/3.jpg', alts: ['javascript:alert(1)'] }, // 非法协议
+    { url: 'https://a.com/4.jpg', alts: [`https://x.com/${'y'.repeat(2100)}`] }, // 超长
+    { url: 'https://a.com/5.jpg', alts: [1, 2] }, // 非字符串
+    { url: 'https://a.com/6.jpg', alts: ['https://x.com/1.jpg', 'https://x.com/2.jpg', 'https://x.com/3.jpg', 'https://x.com/4.jpg', 'https://x.com/5.jpg'] }, // 超过 4 条
+  ]);
+  assert.equal(bad.length, 0);
+  assert.equal(bad.rejected.length, 5);
+});
+
+test('pageUrl / needDetail：详情页线索必须是合法地址与布尔', () => {
+  const ok = sanitizeResults([
+    { url: 'https://a.com/1.jpg', pageUrl: 'https://news.example.com/p/1.html', needDetail: true },
+    { url: 'https://a.com/2.jpg', pageUrl: '', needDetail: false },
+    { url: 'https://a.com/3.jpg' },
+  ]);
+  assert.equal(ok.length, 3);
+  assert.equal(ok[0].pageUrl, 'https://news.example.com/p/1.html');
+  assert.equal(ok[0].needDetail, true);
+
+  const bad = sanitizeResults([
+    { url: 'https://a.com/4.jpg', pageUrl: 'javascript:alert(1)' },
+    { url: 'https://a.com/5.jpg', pageUrl: 'file:///etc/passwd' },
+    { url: 'https://a.com/6.jpg', needDetail: 'yes' },
+  ]);
+  assert.equal(bad.length, 0);
+  assert.equal(bad.rejected.length, 3);
+});
+
 test('不改动原始数组与对象', () => {
   const item = { url: 'https://a.com/1.jpg' };
   const list = [item];

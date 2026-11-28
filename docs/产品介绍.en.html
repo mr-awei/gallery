@@ -177,13 +177,13 @@
       </div>
       <p class="score-note">
         In a head-to-head review of 8 similar products, it ranks 1st for local-only use (90.9 out of 100; Eagle in second place at 82.1).
-        The basis is an audit of 137,000 lines of code plus reproducible benchmark data.
+        The basis is an audit of 166,000 lines of code plus reproducible benchmark data.
       </p>
       <div class="minis">
         <div class="mini-stat"><b>10</b><span>capture entry points</span></div>
         <div class="mini-stat"><b>40+</b><span>RAW formats</span></div>
         <div class="mini-stat"><b>11</b><span>design file formats</span></div>
-        <div class="mini-stat"><b>47 ms</b><span>to find a "scene" among 20,000 images</span></div>
+        <div class="mini-stat"><b>48 ms</b><span>to find a "scene" among 20,000 images</span></div>
       </div>
     </aside>
   </div>
@@ -229,7 +229,7 @@
         <li><b>Drag / paste</b>: drag files into the window; press Ctrl+V to add a screenshot.</li>
         <li><b>Watched folders</b>: point it at a few folders and anything dropped in is added automatically.</li>
         <li><b>ZIP import</b>: no need to unzip a shared asset pack before picking through it.</li>
-        <li><b>10 web capture sources</b>: batch-grab by keyword or URL, and resume after an interruption.</li>
+        <li><b>10 web capture sources</b>: batch-grab by keyword or URL, and resume after an interruption. When the listing only offers a thumbnail, it opens the detail page and takes the largest image available.</li>
         <li><b>Phone upload via web page</b>: send images from a phone browser on the same LAN, no app required.</li>
         <li><b>Inbox</b>: New images from web capture, upload, paste and phone upload are marked "to sort" first; review them in the sidebar before filing. Turn it off in Settings if you don't want it.</li>
       </ul>
@@ -347,7 +347,7 @@
     <div class="spot">
       <span class="no">02</span>
       <h3>Find it by what you remember seeing: on-device semantic search</h3>
-      <p>You've forgotten the file name, the tags, even the year, but you remember "that blue-toned one, someone standing by a window." Search with a single description and get results in 47 ms across a 20,000-image library.</p>
+      <p>You've forgotten the file name, the tags, even the year, but you remember "that blue-toned one, someone standing by a window." Search with a single description and get results in 48 ms across a 20,000-image library.</p>
       <p class="why"><b>Why it's rare:</b> the model runs on your own machine—no image uploads, and no cloud quota burned.</p>
     </div>
     <div class="spot">
@@ -399,14 +399,14 @@
     <table>
       <thead><tr><th>The scenario you care about</th><th style="width:120px">Measured</th><th>What it feels like</th></tr></thead>
       <tbody>
-        <tr><td>Importing 10,000 files</td><td class="num">6,154 rows/sec</td><td>Building a library is "pour it in and wait a bit," not waiting all night</td></tr>
-        <tr><td>Opening the asset list</td><td class="num">7 ms</td><td>There on click—no spinner in sight</td></tr>
-        <tr><td>Jumping to a far-off page</td><td class="num">11 ms</td><td>Later pages aren't any slower</td></tr>
+        <tr><td>Importing 10,000 files</td><td class="num">4,434 rows/sec</td><td>Building a library is "pour it in and wait a bit," not waiting all night</td></tr>
+        <tr><td>Opening the asset list</td><td class="num">6 ms</td><td>There on click—no spinner in sight</td></tr>
+        <tr><td>Jumping to a far-off page</td><td class="num">16 ms</td><td>Later pages aren't any slower</td></tr>
         <tr><td>Keyword search</td><td class="num">13 ms</td><td>Results appear as you type</td></tr>
-        <tr><td>Filtering by tag</td><td class="num">12 ms</td><td>Stacking filters doesn't stutter</td></tr>
-        <tr><td>Semantic search (20,000 images)</td><td class="num">47 ms</td><td>Describe the scene in one sentence; results within a blink</td></tr>
-        <tr><td>Live color preview (720p)</td><td class="num">23 ms</td><td>The slider follows your hand</td></tr>
-        <tr><td>Live color preview (1600px)</td><td class="num">71 ms</td><td>Color editing on large images still works, no freeze</td></tr>
+        <tr><td>Filtering by tag</td><td class="num">20 ms</td><td>Stacking filters doesn't stutter</td></tr>
+        <tr><td>Semantic search (20,000 images)</td><td class="num">48 ms</td><td>Describe the scene in one sentence; results within a blink</td></tr>
+        <tr><td>Live color preview (720p)</td><td class="num">20 ms</td><td>The slider follows your hand</td></tr>
+        <tr><td>Live color preview (1600px)</td><td class="num">73 ms</td><td>Color editing on large images still works, no freeze</td></tr>
       </tbody>
     </table>
   </div>
@@ -533,7 +533,7 @@
 </div>
 
 <div class="foot">
-  TuKu 1.2.29 · Docs updated 2026-11-19 · Scores and benchmarks come from the Review & Roadmap; measured on Windows with a 20,000-asset library.<br>
+  TuKu 1.2.30 · Docs updated 2026-11-28 · Scores and benchmarks come from the Review & Roadmap; measured on Windows with a 20,000-asset library.<br>
   Competitor scores are estimates under the same framework (based on public feature sets), not buying advice; this page covers local-only results — see sections 01 and 09 of the review for the 17-dimension view and the three long-term goals.
 </div>
 

@@ -500,6 +500,74 @@ function Gallery(props: Props) {
 
 
 
+  /**
+   * 选中项可能不在当前已加载页（跨页勾选、跨页对比）。
+   * 以前批量裁切 / 拼接 / 对比都只从 items 里过滤，跨页选中的被静默丢掉 ——
+   * 用户看到的是「按钮点了没反应」。缺的那些按 id 单独拉回来。
+   */
+  const [extraItems, setExtraItems] = useState<ImageItem[]>([]);
+  const resolvedItems = useMemo(() => {
+    if (!extraItems.length) return items;
+    const known = new Set(items.map((x) => x.id));
+    const merged = items.slice();
+    for (const it of extraItems) if (!known.has(it.id)) merged.push(it);
+    return merged;
+  }, [items, extraItems]);
+  const selectedItems = useMemo(
+    () => resolvedItems.filter((x) => selected.has(x.id)),
+    [resolvedItems, selected]
+  );
+  /** 需要额外拉取的 id 集合签名：选中项 + 对比的两张 */
+  const wantedIdsSig = useMemo(() => {
+    const ids = new Set<number>(selected);
+    if (cmpIds) for (const id of cmpIds) ids.add(id);
+    return [...ids].sort((a, b) => a - b).join(',');
+  }, [selected, cmpIds]);
+
+  useEffect(() => {
+    if (!wantedIdsSig) return;
+    const have = new Set<number>();
+    for (const it of items) have.add(it.id);
+    for (const it of extraItems) have.add(it.id);
+    const missing = wantedIdsSig
+      .split(',')
+      .map(Number)
+      .filter((id) => Number.isFinite(id) && id > 0 && !have.has(id));
+    if (!missing.length) return;
+    let alive = true;
+    api
+      .imagesByIds(missing.slice(0, 200))
+      .then((r) => {
+        if (!alive || !r.items.length) return;
+        setExtraItems((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...r.items.filter((x) => !seen.has(x.id))];
+        });
+      })
+      .catch(quiet);
+    return () => {
+      alive = false;
+    };
+  }, [wantedIdsSig, items, extraItems]);
+
+  /**
+   * 对比要求两张都在手上。按 id 补齐后仍缺（图已被删/移出当前库）就关掉并说明原因，
+   * 否则弹层一直空白，用户只会觉得「点了没反应」。
+   */
+  useEffect(() => {
+    if (!cmpIds) return;
+    const found = resolvedItems.filter((x) => cmpIds.includes(x.id)).length;
+    if (found >= 2) return;
+    const timer = window.setTimeout(() => {
+      const n = resolvedItems.filter((x) => cmpIds.includes(x.id)).length;
+      if (n >= 2) return;
+      props.onToast?.('选中的图片已不在库中，无法对比', 'error');
+      setCmpIds(null);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmpIds, resolvedItems]);
+
   // 选中集合不变时保持同一数组引用：每次渲染新建数组会让 ImageCard 的 memo 全部失效
   const dragIds = useMemo(() => (selected.size > 1 ? Array.from(selected) : null), [selected]);
   const listStart = Math.max(0, Math.min(listWin.start, Math.max(0, items.length - 1)));
@@ -1308,8 +1376,8 @@ function Gallery(props: Props) {
       {/* 批量裁切：独立的全屏裁切台（每张一个框，可选比例/横竖/尺寸/自动焦点） */}
       {bulkEdit === 'crop' && (
         <BatchCropStudio
-          items={items
-            .filter((x) => selected.has(x.id) && (x.mediaKind === 'image' || x.mediaKind === 'gif'))
+          items={selectedItems
+            .filter((x) => x.mediaKind === 'image' || x.mediaKind === 'gif')
             .map<CropItem>((x) => ({
               id: x.id,
               title: x.title,
@@ -1328,12 +1396,11 @@ function Gallery(props: Props) {
         <BulkEditDialog
           ids={[...selected]}
           preview={(() => {
-            // 取当前页里第一张选中项做预览（跨页选中时可能取不到，调色台会提示）
-            const it = items.find((x) => selected.has(x.id));
+            // 跨页选中时用按 id 拉回来的行，取不到才交给调色台提示
+            const it = selectedItems[0];
             return it ? { src: it.url, title: it.title, meta: `${it.width} × ${it.height}` } : undefined;
           })()}
-          films={items
-            .filter((x) => selected.has(x.id))
+          films={selectedItems
             .slice(0, 240)
             .map((x) => ({
               id: x.id,
@@ -1376,7 +1443,7 @@ function Gallery(props: Props) {
 
       {stitchOpen && (
         <StitchDialog
-          items={items.filter((x) => selected.has(x.id)).slice(0, 60)}
+          items={selectedItems.slice(0, 60)}
           onClose={() => setStitchOpen(false)}
           onToast={props.onToast}
         />
@@ -1384,7 +1451,7 @@ function Gallery(props: Props) {
 
       {cmpIds && (
         <CompareView
-          items={items.filter((x) => cmpIds.includes(x.id))}
+          items={resolvedItems.filter((x) => cmpIds.includes(x.id))}
           leftId={cmpIds[0]}
           rightId={cmpIds[1]}
           onClose={() => setCmpIds(null)}

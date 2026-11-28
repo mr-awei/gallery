@@ -179,9 +179,9 @@
     This is not a marketing page, but a score after reading through 147k lines of source: 17 dimensions, 8 competitors, and every conclusion traceable to a file and a function. The conclusion first — <b>as a local-only manager, it ranks first in its class (90.8 / 100)</b>; cloud & multi-device, collaboration, and cross-platform are <b>not abandoned but deferred long-term goals</b>, while multilingual support shipped in 1.2.23 (5 → 90); under the same 17-dimension rubric today's progress is <b>75.5</b> (3rd), and scoring against target values gives <b>87.1</b> (1st). All three numbers are correct — they just answer "which day".
   </p>
   <div class="chips">
-    <span class="chip">Audit date <b>2026-11-19</b></span>
-    <span class="chip">Code version <b>1.2.29</b></span>
-    <span class="chip">Size <b>594 files / 147,362 lines</b></span>
+    <span class="chip">Audit date <b>2026-11-28</b></span>
+    <span class="chip">Code version <b>1.2.30</b></span>
+    <span class="chip">Size <b>628 files / 166,592 lines</b></span>
     <span class="chip">Method <b>Code audit + measured benchmarks + 8-competitor comparison</b></span>
     <span class="chip">Companion doc <b><a href="./产品介绍.en.html">Feature overview (for end users)</a></b></span>
   </div>
@@ -269,12 +269,12 @@
   <div class="callout" style="margin-top:12px">
     <b>Reading the scale:</b> above 90 = close to the commercial ceiling in this class; 80–90 = mature and shippable, only polish left;
     70–80 = usable but clearly behind the leaders; below 60 = a structural gap that patches cannot fix.
-    This audit (2026-11-19) differs from the previous version (2026-11-16) in two substantive fixes:
+    The previous audit (2026-11-19) differs from the earlier version (2026-11-16) in two substantive fixes:
     ① the <b>collage save will-download async bug</b> is fixed (Electron sync events cannot use an async handler, which stacked the default blank dialog on top of ours) — a P1 bug removed;
     ② competitor Eagle 4.0 B22 (2026 Q4) shipped the AI Search plugin + Web API v2, lifting Eagle's AI dimension from 65 to 72 and slightly improving automation; Immich v3.4.0 (2026-11) broadened ML v2 GPU coverage; PhotoPrism enabled NVIDIA CUDA for all models in 2026-10;
     ③ <b>multilingual support shipped</b> (1.2.23): UI / tutorials / tray / backend errors / plugin metadata / docs are all bilingual, 4,681 strings, moving the multilingual dimension from 5 to 90 (+4.25 on the current 17-dimension score).
-    ④ <b>This round (1.2.29)</b> completes the capture inbox, color-label filtering, the infinite canvas and metadata CSV round-trip; these fill feature gaps without inflating dimension scores.
-    TuKu dimension scores otherwise hold: table count corrected from 40 to 36 (a factual fix, feature surface intact), local score 90.9 → 90.8.
+    ④ <b>The previous round (1.2.29 / 2026-11-19)</b> completed the capture inbox, color-label filtering, the infinite canvas and metadata CSV round-trip; these fill feature gaps without inflating dimension scores. Table count was corrected from 40 to 36 (a factual fix), local score 90.9 → 90.8.
+    ⑤ <b>This round (1.2.30 / 2026-11-28)</b> is correctness-only: a module-by-module re-read turned up 22 defects, all fixed. Two of them are P1 security issues (assets inside a locked subfolder could be listed through its parent folder; hex-form IPv6 mappings slipped past the private-address guard). The capture pipeline now falls back to the detail page to fetch the largest image available when the listing only offers a thumbnail. No new dimension capability, so <b>all four scores stay at 90.8 / 75.5 / 80.6 / 87.1</b>.
   </div>
 </section>
 
@@ -326,7 +326,7 @@
     <div class="panel">
       <h3 style="margin:0 0 8px;font-size:15px">How the scores are kept from drifting</h3>
       <ul class="plain">
-        <li><b>Every point for TuKu can be re-checked</b>: either a code location or a measured number from <span class="mono">npm run bench:quick</span> (15/15 passed on 2026-11-19).</li>
+        <li><b>Every point for TuKu can be re-checked</b>: either a code location or a measured number from <span class="mono">npm run bench:quick</span> (15/15 passed on 2026-11-28).</li>
         <li><b>Competitor scores are estimates based on public feature surfaces</b>, not official vendor data. Within a tier they do not exceed 93 unless there is reproducible measurement.</li>
         <li><b>When uncertain, score low</b>: Eagle's AI capability, for example—in public materials AI Search is a "plugin" rather than a native pipeline, so it gets 72 rather than 85.</li>
         <li>All 8 competitors are scored with the same questionnaire and the same set of anchors, avoiding "nitpicking rivals while going easy on ourselves".</li>
@@ -488,7 +488,7 @@
       <div class="dimcell"><small class="s8">82</small><div class="mini"><i style="width:82%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">80</small><div class="mini"><i style="width:80%;background:#60a5fa"></i></div></div>
-      <span class="cmt">DTO contract 47/54 in sync, 573 unit tests, 152 smoke tests, 15 benchmarks; verify runs in one command; inbox / color labels / canvas / CSV round-trip landed this round</span></div>
+      <span class="cmt">DTO contract 47/54 in sync, 607 unit tests, 152 smoke tests, 15 benchmarks; verify runs in one command; 22 re-review defects fixed this round, including two security P1s</span></div>
     <div class="dimrow"><span class="dname">Usability and accessibility</span>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s9">92</small><div class="mini"><i style="width:92%;background:#34d399"></i></div></div>
@@ -583,8 +583,8 @@
     </div>
     <div class="card">
       <h3><span class="n">09</span>There are real quality gates</h3>
-      <p>DTO contract 47/54 in sync, <b>573</b> unit tests, <b>152</b> smoke tests, <b>15</b> benchmarks, plus four typecheck configs and one lint pass (275 files); <code>npm run verify</code> runs it all in one command.</p>
-      <div class="ev">Evidence: <code>package.json</code> scripts · <code>scripts/verify*</code> · CI and release share the same pipeline (all passed on 2026-11-19)</div>
+      <p>DTO contract 47/54 in sync, <b>607</b> unit tests, <b>152</b> smoke tests, <b>15</b> benchmarks, plus four typecheck configs and one lint pass (282 files); <code>npm run verify</code> runs it all in one command.</p>
+      <div class="ev">Evidence: <code>package.json</code> scripts · <code>scripts/verify*</code> · CI and release share the same pipeline (all passed on 2026-11-28)</div>
     </div>
     <div class="card">
       <h3><span class="n">10</span>Awareness of scale is built into the implementation</h3>
@@ -693,7 +693,7 @@
     <b>Only two walls remain:</b> ① buy a code-signing certificate (decides whether it can be handed to others);
     ② real-device acceptance on mac / Linux (don't claim support without it). Everything else is polish and can wait.
     <br><br>
-    This version (1.2.29 / 2026-11-19) closes the capture inbox loop: capture / upload / paste / phone upload can land in the inbox first, be cleared in bulk from the sidebar, and be switched off in Settings. It also adds metadata CSV import, color-label filtering, the infinite canvas and by-id asset lookup. The database stays at v4 with no new tables or migrations.
+    This version (1.2.30 / 2026-11-28) adds nothing but fixes: the repository was re-read module by module and 22 defects were fixed. Two are P1 security issues (a locked subfolder's assets could be listed through its parent; hex-form IPv6 mappings bypassed the private-address guard). The rest covered cross-library writes when switching libraries mid-crawl, local imports never storing MD5 (so content dedupe never fired), thumbnail failures being swallowed as successes, and cross-page selections being silently dropped in the UI. Capture also changed its image policy: when the listing only has a thumbnail, it opens the detail page and takes the largest image available. The database stays at v4 with no new tables or migrations.
     <br><br>
     The previous version (1.2.22 / 2026-11-17) fixed the collage save bug that stacked two "Save as" dialogs:
     <span class="mono">will-download</span> is a sync event, and an <span class="mono">async</span> handler lets Chromium's default behavior show a blank dialog before our own <span class="mono">dialog.showSaveDialog</span> opens a second one. A sync handler plus an async IIFE for the follow-up work fixes it.<b>The root cause was not double-clicking (downloadDedupe already handled that) but the async declaration itself</b> — one click was enough to trigger both.
@@ -707,14 +707,14 @@
 <section id="s7">
   <div class="sec-head"><span class="sec-no">07</span><h2>Objective metrics: turning words into numbers</h2></div>
   <p class="sec-sub">
-    All numbers below come from the repo and measured <span class="mono">npm run bench:quick</span> runs on 2026-11-19. Anything not measured is omitted.
+    All numbers below come from the repo and measured <span class="mono">npm run bench:quick</span> runs on 2026-11-28. Anything not measured is omitted.
   </p>
 
   <div class="grid4">
-    <div class="tile"><div class="v">147,362</div><div class="k">lines of code / 594 files</div><div class="s">web 73,779 · server 50,625 · test 9,912</div></div>
-    <div class="tile"><div class="v">414</div><div class="k">HTTP endpoints / 34 route modules</div><div class="s">Unified error envelope + input allowlist</div></div>
+    <div class="tile"><div class="v">166,592</div><div class="k">lines of code / 628 files</div><div class="s">web 84,896 · server 52,222 · test 10,145</div></div>
+    <div class="tile"><div class="v">414</div><div class="k">HTTP endpoints / 36 route modules</div><div class="s">Unified error envelope + input allowlist</div></div>
     <div class="tile"><div class="v">36</div><div class="k">tables / 15 triggers / 30 indexes</div><div class="s">Foreign keys on, FTS5 trigram full-text index</div></div>
-    <div class="tile"><div class="v" style="font-size:17px">275 · 573 · 152 · 15</div><div class="k">lint files · unit tests · smoke · benchmarks (all passed in a real run)</div><div class="s">85 .test.mjs files · verify finishes in one command</div></div>
+    <div class="tile"><div class="v" style="font-size:17px">282 · 607 · 152 · 15</div><div class="k">lint files · unit tests · smoke · benchmarks (all passed in a real run)</div><div class="s">91 .test.mjs files · verify finishes in one command</div></div>
     <div class="tile"><div class="v">15 + 25</div><div class="k">pages + settings sections</div><div class="s">72 components · 25 dialogs · 172 tutorial entries</div></div>
     <div class="tile"><div class="v">11 + 9</div><div class="k">design-file formats / RAW 40+ / 3D</div><div class="s">video 8 · audio 8 · PDF · Office · fonts · EPUB</div></div>
     <div class="tile"><div class="v">10 + 11</div><div class="k">capture sources + MCP tools</div><div class="s">plugins with 5 permission classes, node:vm sandbox</div></div>
@@ -728,12 +728,12 @@
         <table style="min-width:0">
           <thead><tr><th>Directory</th><th>Files</th><th>Lines</th><th>Share</th></tr></thead>
           <tbody>
-            <tr><td>web/src (front end)</td><td class="num">231</td><td class="num">73,779</td><td class="num">50.1%</td></tr>
-            <tr><td>server (back end)</td><td class="num">203</td><td class="num">50,625</td><td class="num">34.4%</td></tr>
-            <tr><td>test (tests)</td><td class="num">87</td><td class="num">9,912</td><td class="num">6.7%</td></tr>
-            <tr><td>electron (desktop)</td><td class="num">34</td><td class="num">6,139</td><td class="num">4.2%</td></tr>
-            <tr><td>scripts (tooling)</td><td class="num">36</td><td class="num">5,844</td><td class="num">4.0%</td></tr>
-            <tr><td>extension (extension)</td><td class="num">3</td><td class="num">1,063</td><td class="num">0.7%</td></tr>
+            <tr><td>web/src (front end)</td><td class="num">236</td><td class="num">84,896</td><td class="num">51.0%</td></tr>
+            <tr><td>server (back end)</td><td class="num">211</td><td class="num">52,222</td><td class="num">31.3%</td></tr>
+            <tr><td>test (tests)</td><td class="num">91</td><td class="num">10,145</td><td class="num">6.1%</td></tr>
+            <tr><td>electron (desktop)</td><td class="num">38</td><td class="num">6,436</td><td class="num">3.9%</td></tr>
+            <tr><td>scripts (tooling)</td><td class="num">42</td><td class="num">11,530</td><td class="num">6.9%</td></tr>
+            <tr><td>extension (extension)</td><td class="num">10</td><td class="num">1,363</td><td class="num">0.8%</td></tr>
           </tbody>
         </table>
       </div>
@@ -741,19 +741,19 @@
     </div>
 
     <div class="panel">
-      <h3 style="margin:0 0 10px;font-size:14.8px">Measured performance (20k library · p95, 2026-11-19)</h3>
+      <h3 style="margin:0 0 10px;font-size:14.8px">Measured performance (20k library · p95, 2026-11-28)</h3>
       <div class="tbl-wrap" style="border:none">
         <table style="min-width:0">
           <thead><tr><th>Metric</th><th>Measured</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td>Bulk library ingest</td><td class="num s9">5,428 rows/s</td><td>worker pool + batched transactions</td></tr>
+            <tr><td>Bulk library ingest</td><td class="num s9">4,434 rows/s</td><td>worker pool + batched transactions</td></tr>
             <tr><td>List first page</td><td class="num s9">6 ms</td><td>keyset pagination</td></tr>
-            <tr><td>List deep page</td><td class="num s9">7 ms</td><td>No degradation with page depth</td></tr>
-            <tr><td>Keyword search q=shadow</td><td class="num s9">12 ms</td><td>FTS5 trigram</td></tr>
-            <tr><td>Favorite filter favorite=1</td><td class="num s9">5 ms</td><td>Index hit</td></tr>
-            <tr><td><span class="mono">/api/tags</span> (cached)</td><td class="num s9">2 ms</td><td>Whole tag tree in one call</td></tr>
-            <tr><td>CLIP vector search (20k · minCos=0)</td><td class="num s8">51 ms</td><td>HNSW nearest neighbors</td></tr>
-            <tr><td>Color grading preview 720p / 1600px</td><td class="num s8">19 / 73 ms</td><td>Preview matches the final output</td></tr>
+            <tr><td>List deep page</td><td class="num s9">16 ms</td><td>No degradation with page depth</td></tr>
+            <tr><td>Keyword search q=shadow</td><td class="num s9">13 ms</td><td>FTS5 trigram</td></tr>
+            <tr><td>Favorite filter favorite=1</td><td class="num s9">9 ms</td><td>Index hit</td></tr>
+            <tr><td><span class="mono">/api/tags</span> (cached)</td><td class="num s9">7 ms</td><td>Whole tag tree in one call</td></tr>
+            <tr><td>CLIP vector search (20k · minCos=0)</td><td class="num s8">48 ms</td><td>HNSW nearest neighbors</td></tr>
+            <tr><td>Color grading preview 720p / 1600px</td><td class="num s8">20 / 73 ms</td><td>Preview matches the final output</td></tr>
           </tbody>
         </table>
       </div>
@@ -959,7 +959,7 @@
 </section>
 
 <div class="foot">
-  Audit date 2026-11-19 · code version 1.2.29 · full verify (573 / 152 / 15 / 275) passed · measured bench:quick numbers are in section 07.
+  Audit date 2026-11-28 · code version 1.2.30 · full verify (607 / 152 / 15 / 282) passed · measured bench:quick numbers are in section 07.
   This file and <a href="./产品介绍.en.html">the product overview</a> are two faces of the same code — one for users, one for the code level.
 </div>
 </div>

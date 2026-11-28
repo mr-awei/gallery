@@ -1018,6 +1018,20 @@ body.sidebar-resizing iframe {
 .statusbar .spacer {
   margin-left: auto;
 }
+/* 实时性能指示：只读文本，悬停出明细；数字用等宽数字，跳动时不抖 */
+.statusbar-perf {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+.statusbar-perf .dot {
+  margin-right: 5px;
+  transition: background 0.3s ease;
+}
 
 @keyframes pulse {
   0%,

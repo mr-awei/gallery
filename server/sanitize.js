@@ -55,6 +55,46 @@ export function validateResult(it, allowedSources = null) {
 
   for (const [key, value] of Object.entries(obj)) {
     if (['url', 'source', 'referer'].includes(key)) continue;
+    /**
+     * alts = 同一条结果的备用地址（搜索引擎自己托管的缩略图），主地址 404/403 时兜底。
+     * 只收少量、且必须是合法 http(s) 地址 —— 别让一个脏数组把整条结果带坏。
+     */
+    if (key === 'alts') {
+      if (value == null) continue;
+      if (!Array.isArray(value) || value.length > 4) {
+        return { ok: false, reason: 'alts 必须是至多 4 条的地址数组', url: u };
+      }
+      if (
+        !value.every(
+          (a) => typeof a === 'string' && /^https?:\/\//i.test(a) && a.length <= MAX_FIELD_LEN && !/[\u0000-\u001f\u007f]/.test(a)
+        )
+      ) {
+        return { ok: false, reason: 'alts 含非法地址', url: u };
+      }
+      continue;
+    }
+    /**
+     * pageUrl = 这条结果的来源网页（详情页）。只在「列表页给的是小图」时才会去抓，
+     * 必须是 http(s) 且长度正常 —— 否则就是一个可被搜索结果塞进来的任意 URL。
+     */
+    if (key === 'pageUrl') {
+      if (value == null || value === '') continue;
+      if (
+        typeof value !== 'string' ||
+        !/^https?:\/\//i.test(value) ||
+        value.length > MAX_FIELD_LEN ||
+        /[\u0000-\u001f\u007f]/.test(value)
+      ) {
+        return { ok: false, reason: 'pageUrl 不是合法地址', url: u };
+      }
+      continue;
+    }
+    if (key === 'needDetail') {
+      if (value != null && typeof value !== 'boolean') {
+        return { ok: false, reason: 'needDetail 必须是布尔值', url: u };
+      }
+      continue;
+    }
     if (value === null || SAFE_TYPES.has(typeof value)) {
       if (typeof value === 'string' && value.length > MAX_FIELD_LEN) {
         return { ok: false, reason: `字段 ${key} 超长`, url: u };

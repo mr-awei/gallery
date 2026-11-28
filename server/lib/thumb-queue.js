@@ -1,6 +1,7 @@
 // @ts-check
 import { getLibraryGeneration } from '../db.js';
 import * as lib from '../library.js';
+import { tunedConcurrency } from './perf.js';
 
 /**
  * 缩略图后台补全队列。
@@ -32,6 +33,15 @@ let lastError = '';
  */
 const failures = new Map();
 
+/**
+ * 坏图退避：id → 冷却结束时间。
+ * 以前每次 /api/images/:id/thumb 404 都会 queueThumb 一次，坏文件变成「请求 → 失败 →
+ * 再请求」的死循环（日志每 50 条刷一次，CPU 也一直浪费）。失败后进 10 分钟冷却，
+ * 用户手动点重试会立即清掉冷却。
+ */
+const cooldowns = new Map();
+const FAIL_COOLDOWN_MS = 10 * 60_000;
+
 function noteFailure(id, err) {
   failed += 1;
   lastError = `#${id} ${err?.message || err}`;
@@ -41,6 +51,7 @@ function noteFailure(id, err) {
       reason: String(err?.message || err || '未知错误').slice(0, 160),
       at: new Date().toISOString(),
     });
+    cooldowns.set(Number(id), Date.now() + FAIL_COOLDOWN_MS);
   }
   // 只在前几次与每 50 次打一条：一次坏库可能是所有图都失败，逐条打会把日志刷爆
   if (failed <= 3 || failed % 50 === 0) {
@@ -64,6 +75,7 @@ export function thumbQueueStats() {
 export function retryFailedThumbs() {
   const ids = [...failures.keys()];
   failures.clear();
+  for (const id of ids) cooldowns.delete(Number(id));
   let queuedCount = 0;
   for (const id of ids) if (queueThumb(id)) queuedCount++;
   return { requested: ids.length, queued: queuedCount };
@@ -78,6 +90,7 @@ export function retryFailedThumb(id) {
   const n = Number(id);
   if (!Number.isFinite(n) || n <= 0) return { requested: 0, queued: 0 };
   const known = failures.delete(n);
+  cooldowns.delete(n);
   return { requested: known ? 1 : 0, queued: queueThumb(n) ? 1 : 0 };
 }
 
@@ -92,19 +105,30 @@ export function clearThumbFailures() {
 export function clearThumbQueue() {
   queue.length = 0;
   queued.clear();
+  // 冷却表按 id 记：切库后同一 id 已经是另一张图，沿用旧冷却会误伤
+  cooldowns.clear();
 }
 
 async function generate(id) {
   // 生成期间可能切了库：id 与 thumbs 目录都会对不上，直接放弃
   const gen = getLibraryGeneration();
   const row = lib.getImage(id);
+  // 行不存在 / 没有原图路径：这张图已经不在库里了，属于「无事可做」，不是失败
   if (!row || !row.abs_path) return '';
   if (getLibraryGeneration() !== gen) return '';
-  return lib.ensureThumb(id, row.abs_path);
+  const out = await lib.ensureThumb(id, row.abs_path);
+  // ensureThumb 内部把异常吞成 null 再正常 resolve，队列的 .catch 永远不触发：
+  // 结果是 failed/failures 恒为 0、「重试失败项」永远显示无可重试，坏图还会被每次
+  // 404 重新排队（无上限）。这里显式抛出，让失败真的被记账。
+  if (!out) throw new Error('缩略图生成失败（文件损坏或解码不了）');
+  cooldowns.delete(Number(id));
+  return out;
 }
 
 function pump() {
-  while (running < MAX_CONCURRENT && queue.length) {
+  // 同 preview-queue：并发按整机负载浮动，机器闲时多开一路、忙时收回来
+  const limit = tunedConcurrency(MAX_CONCURRENT, { min: 1, max: 4 });
+  while (running < limit && queue.length) {
     const id = queue.shift();
     queued.delete(id);
     running++;
@@ -121,6 +145,9 @@ function pump() {
 export function queueThumb(id) {
   const n = Number(id);
   if (!Number.isFinite(n) || n <= 0 || queued.has(n)) return false;
+  // 失败退避期内不再排队：否则每次 404 都重排一次，坏图会把队列刷成死循环
+  const until = cooldowns.get(n);
+  if (until && Date.now() < until) return false;
   queued.add(n);
   queue.push(n);
   pump();

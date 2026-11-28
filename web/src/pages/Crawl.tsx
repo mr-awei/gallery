@@ -1,10 +1,71 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, quiet } from '../api';
 import type { CrawlConfig, JobItem } from '../api';
 import { subscribeEvents } from '../events';
-import type { CrawlStatus, Keyword } from '../types';
+import type { CrawlFailure, CrawlStatus, Keyword, LogEntry } from '../types';
 import { IconPlay, IconStop, IconTrash } from '../components/Icons';
 import i18n from '../i18n';
+
+/* ----------------------------- 日志折叠与筛选 ----------------------------- */
+
+type LogLevel = LogEntry['level'];
+
+/** 折叠后的一行：同一「模板」的连续日志合成一条，带次数与最后一条原文 */
+interface LogRow {
+  key: string;
+  t: number;
+  level: LogLevel;
+  message: string;
+  count: number;
+}
+
+/**
+ * 把 URL、数字、尺寸这些「每次都不一样但语义相同」的片段归一成占位符再比较：
+ * 「× 丢弃（重复图片）微博图片 · https://…」几十条本来就是一回事，合成一行 ×N 才看得下去。
+ */
+function logSig(message: string) {
+  return String(message)
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .replace(/\d+(?:\.\d+)?/g, '#')
+    .slice(0, 140);
+}
+
+function collapseLogs(logs: LogEntry[]): LogRow[] {
+  const out: LogRow[] = [];
+  let lastSig = '';
+  for (const l of logs) {
+    const sig = `${l.level}|${logSig(l.message)}`;
+    const prev = out[out.length - 1];
+    if (prev && sig === lastSig) {
+      prev.count += 1;
+      prev.t = l.t;
+      prev.message = l.message;
+      continue;
+    }
+    lastSig = sig;
+    out.push({ key: String(l.id), t: l.t, level: l.level, message: l.message, count: 1 });
+  }
+  return out;
+}
+
+/** 失败原因 → 人话短标签（与后端 FAIL_SHORT 对齐；未知 key 用后端给的 reason 文本） */
+const FAIL_LABEL: Record<string, string> = {
+  dead: '地址失效',
+  denied: '源站拒绝',
+  gone: '连不上',
+  timeout: '超时',
+  server: '源站故障',
+  notImage: '不是图片',
+  oversized: '超过大小上限',
+  other: '其它',
+};
+
+const LEVEL_LABEL: Record<LogLevel, string> = {
+  info: '信息',
+  success: '成功',
+  warn: '警告',
+  error: '错误',
+};
 
 export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info' | 'error') => void }) {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
@@ -18,6 +79,11 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
   const [status, setStatus] = useState<CrawlStatus | null>(null);
   const [newKw, setNewKw] = useState('');
   const [tab, setTab] = useState<'log' | 'fail'>('log');
+  // 日志筛选与折叠：一屏几百行红字既看不出问题也盖住了有用信息
+  const [levels, setLevels] = useState<Set<LogLevel>>(new Set(['info', 'success', 'warn', 'error']));
+  const [autoScroll, setAutoScroll] = useState(true);
+  /** 失败明细按原因筛选；all = 不过滤 */
+  const [failFilter, setFailFilter] = useState<string>('all');
   const logRef = useRef<HTMLDivElement | null>(null);
 
   /**
@@ -44,6 +110,17 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
   useEffect(() => {
     loadResumable();
   }, [loadResumable]);
+
+  /**
+   * 任务从「运行中」变成「已结束」时重查一次断点续采。
+   * 以前只在挂载时查，采集失败/取消后横幅不会出现，必须切到别的页面再回来。
+   */
+  const prevRunning = useRef(false);
+  useEffect(() => {
+    const nowRunning = !!status?.running;
+    if (prevRunning.current && !nowRunning) loadResumable();
+    prevRunning.current = nowRunning;
+  }, [status?.running, loadResumable]);
 
   useEffect(() => {
     api
@@ -87,9 +164,34 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
   }, [refresh]);
 
   useEffect(() => {
+    if (!autoScroll) return;
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [status?.logs.length, tab]);
+  }, [status?.logs.length, tab, autoScroll]);
+
+  /* 折叠 + 级别过滤：先按级别筛，再折叠连续同模板的日志 */
+  const logRows = useMemo(() => {
+    const list = (status?.logs || []).filter((l) => levels.has(l.level));
+    return collapseLogs(list);
+  }, [status?.logs, levels]);
+
+  /* 失败原因分组（按 reasonKey 归类，404/超时/拒绝分开看） */
+  const failGroups = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of status?.failures || []) {
+      const key = f.reasonKey || 'other';
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [status?.failures]);
+
+  const visibleFailures = useMemo(() => {
+    const list: CrawlFailure[] = (status?.failures || []).slice().reverse();
+    if (failFilter === 'all') return list;
+    return list.filter((f) => (f.reasonKey || 'other') === failFilter);
+  }, [status?.failures, failFilter]);
+
+  const retryableCount = status?.failureSummary?.retryable ?? 0;
 
   const start = async () => {
     const list = keywords.filter((k) => picked.has(k.id)).map((k) => k.text);
@@ -116,9 +218,38 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
       await api.crawlStop();
       onToast(i18n.t('ka7ad5d41'));
       refresh();
+      // 收尾（flush 死链 / 落失败清单）是异步的：2 秒后再查一次断点续采，
+      // 让「上次采集未完成」横幅在停止后就能出现，不用切页刷新
+      window.setTimeout(loadResumable, 2000);
     } catch (err) {
       onToast(i18n.t('k8ce513f7', { p0: (err as Error).message }), 'error');
     }
+  };
+
+  /**
+   * 只重采失败项。
+   * 以前这里调的是 api.retryJob（整任务重跑）：几千张已入库的图要再搜一遍、再查重一遍，
+   * 用户点「重采失败」等来的却是整库重采。现在只重新下载失败清单里仍可重试的地址。
+   */
+  const retryFailed = async () => {
+    try {
+      const r = await api.crawlRetryFailed();
+      onToast(`已开始重采 ${r.count ?? 0} 条失败项（不再重新搜索关键词）`);
+      setTab('log');
+      refresh();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    }
+  };
+
+  const toggleLevel = (lv: LogLevel) => {
+    setLevels((prev) => {
+      const next = new Set(prev);
+      if (next.has(lv)) next.delete(lv);
+      else next.add(lv);
+      // 全关等于看不见任何日志，退回全开而不是留一块空白
+      return next.size ? next : new Set(['info', 'success', 'warn', 'error'] as LogLevel[]);
+    });
   };
 
   const addKeyword = async () => {
@@ -428,6 +559,13 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
             <div className="counter">
               <div className="k">{i18n.t('k9719fec8')}</div>
               <div className="v">{download.done}</div>
+              {/* 备用地址救回 / 详情页升级：说明「不是跳过，是换源或进详情页拿到更大的图」 */}
+              {!!stats?.fallbackUsed && (
+                <div className="counter-sub">备用地址救回 {stats.fallbackUsed}</div>
+              )}
+              {!!stats?.detailUpgraded && (
+                <div className="counter-sub">详情页取到原图 {stats.detailUpgraded}</div>
+              )}
             </div>
             <div className="counter">
               <div className="k">{i18n.t('kf8dfedcd')}</div>
@@ -447,6 +585,12 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
               >
                 {status?.failureCount ?? 0}
               </div>
+              {!!status?.failureCount && (
+                <div className="counter-sub">
+                  可重试 {retryableCount}
+                  {!!stats?.failedByReason?.dead && ` · 地址失效 ${stats.failedByReason.dead}`}
+                </div>
+              )}
             </div>
           </div>
 
@@ -458,79 +602,124 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 6, margin: '12px 0 8px', alignItems: 'center' }}>
+          <div className="crawl-log-bar">
             <button className={`chip${tab === 'log' ? ' active' : ''}`} onClick={() => setTab('log')}>
               {i18n.t('ka94180c2')}
             </button>
             <button className={`chip${tab === 'fail' ? ' active' : ''}`} onClick={() => setTab('fail')}>
               失败明细（{status?.failureCount ?? 0}）
             </button>
-            {!running && status?.failureCount && (
+            <span className="crawl-log-spacer" />
+            {!running && (status?.failureCount ?? 0) > 0 && (
               <button
                 className="btn sm"
-                style={{ marginLeft: 'auto' }}
-                onClick={async () => {
-                  // 拿当前 crawl 任务 id：如果不是当前正在跑的（已结束），需要用 jobs 列表找
-                  const jobs = await api.jobs('crawl', 10).catch(() => []);
-                  const last = jobs.find((j: JobItem) => j.status !== 'running');
-                  if (!last) return onToast(i18n.t('k6cabb785'));
-                  try {
-                    await api.retryJob(last.id);
-                    onToast(i18n.t('k4c767e26'));
-                  } catch (err) {
-                    onToast((err as Error).message, 'error');
-                  }
-                }}
-                title="用原参数重跑一次，已入库的会自动跳过，上次失败的会被重新尝试"
+                disabled={retryableCount === 0}
+                onClick={retryFailed}
+                title={
+                  retryableCount > 0
+                    ? `只重新下载失败清单里仍可重试的 ${retryableCount} 条地址，不会重新搜索关键词`
+                    : '剩余失败项都是永久失效（404/410）、源站拒绝或不是图片，重试不会成功'
+                }
               >
-                🔄 {i18n.t('k10b3b81c')} {i18n.t('kf6a3b2c1')}
+                只重采失败项{retryableCount > 0 ? `（${retryableCount}）` : ''}
               </button>
             )}
           </div>
 
           {tab === 'log' ? (
-            <div className="log-panel" ref={logRef}>
-              {status?.logs?.length ? (
-                status.logs.map((l) => (
-                  <div className={`log-line ${l.level}`} key={l.id}>
-                    <span className="time">
-                      {new Date(l.t).toLocaleTimeString('zh-CN', { hour12: false })}
-                    </span>
-                    <span>{l.message}</span>
-                  </div>
-                ))
-              ) : (
-                <div style={{ color: '#6f6f8c' }}>
-                  {i18n.t('kdc4179a6')}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="log-panel">
-              {status?.failures?.length ? (
-                status.failures
-                  .slice()
-                  .reverse()
-                  .map((f) => (
-                    <div className="log-line error" key={f.id}>
-                      <span className="time">
-                        {new Date(f.t).toLocaleTimeString('zh-CN', { hour12: false })}
-                      </span>
-                      <span>
-                        [{f.reason}] {f.source} · {f.keyword} — {f.message}
-                        {f.url && (
-                          <>
-                            {' '}
-                            <span style={{ color: '#6f6f8c' }}>{f.url.slice(0, 60)}</span>
-                          </>
-                        )}
-                      </span>
+            <>
+              <div className="log-toolbar">
+                {(['info', 'success', 'warn', 'error'] as LogLevel[]).map((lv) => (
+                  <button
+                    key={lv}
+                    className={`log-filter ${lv}${levels.has(lv) ? ' on' : ''}`}
+                    onClick={() => toggleLevel(lv)}
+                    aria-pressed={levels.has(lv)}
+                  >
+                    <span className="dot" />
+                    {LEVEL_LABEL[lv]}
+                  </button>
+                ))}
+                <span className="crawl-log-spacer" />
+                <label className="log-auto">
+                  <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
+                  自动滚动
+                </label>
+              </div>
+              <div className={`log-panel${autoScroll ? ' auto' : ''}`} ref={logRef}>
+                {logRows.length ? (
+                  logRows.map((r) => (
+                    <div className={`log-line ${r.level}`} key={r.key}>
+                      <span className="time">{new Date(r.t).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+                      <span className="msg">{r.message}</span>
+                      {r.count > 1 && (
+                        <span className="log-count" title="相同日志已折叠">
+                          ×{r.count}
+                        </span>
+                      )}
                     </div>
                   ))
-              ) : (
-                <div style={{ color: '#6f6f8c' }}>{i18n.t('k6cabb785')}</div>
-              )}
-            </div>
+                ) : (
+                  <div className="log-empty">{i18n.t('kdc4179a6')}</div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="log-toolbar fail-groups">
+                <button
+                  className={`chip${failFilter === 'all' ? ' active' : ''}`}
+                  onClick={() => setFailFilter('all')}
+                >
+                  全部 {status?.failureCount ?? 0}
+                </button>
+                {failGroups.map(([key, n]) => (
+                  <button
+                    key={key}
+                    className={`chip fail-chip ${key}${failFilter === key ? ' active' : ''}`}
+                    onClick={() => setFailFilter(failFilter === key ? 'all' : key)}
+                  >
+                    {FAIL_LABEL[key] || key} {n}
+                  </button>
+                ))}
+                {retryableCount === 0 && (status?.failureCount ?? 0) > 0 && (
+                  <span className="fail-hint">这些失败重试也不会成功（地址已失效 / 源站拒绝 / 不是图片）</span>
+                )}
+              </div>
+              <div className="log-panel fail-panel">
+                {visibleFailures.length ? (
+                  visibleFailures.map((f) => (
+                    <div className="fail-row" key={f.id}>
+                      <div className="fail-head">
+                        <span className={`fail-tag ${f.reasonKey || 'other'}`}>
+                          {f.reasonKey ? FAIL_LABEL[f.reasonKey] || f.reasonKey : f.reason}
+                        </span>
+                        <span className="fail-src">
+                          {f.source}
+                          {f.keyword ? ` · ${f.keyword}` : ''}
+                        </span>
+                        <span className="fail-time">
+                          {new Date(f.t).toLocaleTimeString('zh-CN', { hour12: false })}
+                        </span>
+                        <span className={`fail-retry ${f.retryable === false ? 'no' : 'yes'}`}>
+                          {f.retryable === false ? '不重试' : '可重试'}
+                        </span>
+                      </div>
+                      <div className="fail-msg">
+                        {f.message}
+                        {f.url && (
+                          <span className="fail-url" title={f.url}>
+                            {f.url}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="log-empty">{i18n.t('k6cabb785')}</div>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>

@@ -44,12 +44,26 @@ export function isPrivateIp(ip) {
     return false;
   }
   if (version === 6) {
-    const s = String(ip).toLowerCase();
+    // 去掉 zone id（fe80::1%eth0）—— net.isIP 认它，但下面按前缀判断会漏
+    const s = String(ip).toLowerCase().split('%')[0];
     if (s === '::1' || s === '::') return true;
-    if (s.startsWith('fe80') || s.startsWith('fc') || s.startsWith('fd')) return true;
-    // IPv4-mapped：::ffff:127.0.0.1
-    const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateIp(mapped[1]);
+    if (/^ff/.test(s)) return true; // ff00::/8 组播
+    if (/^fe[89ab]/.test(s)) return true; // fe80::/10 链路本地
+    if (/^fe[c-f]/.test(s)) return true; // fec0::/10 站点本地（已废弃，仍是内网）
+    if (/^f[cd]/.test(s)) return true; // fc00::/7 唯一本地
+    /**
+     * 内嵌 IPv4：只认了 `::ffff:127.0.0.1` 这一种写法，而 `::ffff:7f00:1`、
+     * `0:0:0:0:0:ffff:7f00:1` 是同一个地址的十六进制写法，会一路 return false
+     * 被判成安全 —— 于是 SSRF 防护被一个写法绕过。这里三种写法都还原成 IPv4 再判。
+     */
+    const dotted = s.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+    if (dotted) return isPrivateIp(dotted[1]);
+    const hexMapped = s.match(/^(?:0:0:0:0:0:ffff|::ffff):([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexMapped) {
+      const hi = parseInt(hexMapped[1], 16);
+      const lo = parseInt(hexMapped[2], 16);
+      return isPrivateIp([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.'));
+    }
     return false;
   }
   return true;
@@ -95,6 +109,16 @@ export async function assertSafeUrl(raw, opts = {}) {
   if (!addrs.length) throw new Error(`域名解析失败：${host}`);
   for (const item of addrs) {
     if (isPrivateIp(item.address)) {
+      /**
+       * 0.0.0.0 / :: 通常不是「图片在内网」，而是本机 DNS 把域名黑洞了
+       * （广告过滤、路由器 DNS 劫持、运营商污染）。这两种情况要分开说，
+       * 否则用户看到「解析到内网地址」只会一头雾水 —— 他去换 DNS 才对。
+       */
+      if (item.address === '0.0.0.0' || item.address === '::') {
+        throw new Error(
+          `DNS 把 ${host} 解析到 ${item.address}（通常是本机 DNS 拦截/广告过滤），请更换 DNS 后重试`
+        );
+      }
       throw new Error('该域名解析到本机或内网地址，已拒绝访问');
     }
   }

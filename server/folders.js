@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, getLibraryGeneration, getSettings, withTransaction } from './db.js';
-import { isFolderVisible, lockedFolders } from './lib/privacy.js';
+import { hiddenImagesClause, isFolderVisible, lockedFolders } from './lib/privacy.js';
 import { commonDirOf } from './lib/paths.js';
 
 /**
@@ -192,12 +192,20 @@ export function folderImageRows(folderId, { page = 1, pageSize = 48 } = {}) {
   }
   const sub = `SELECT f.image_id FROM image_folders f JOIN folders d ON d.id = f.folder_id WHERE d.path LIKE ?`;
   const like = folder.path + '%';
+  /**
+   * 隐私空间：前缀 LIKE 会把整棵子树都算进来，只校验「被点的这个文件夹」可见是不够的 ——
+   * 点父夹就能看到锁着的子夹里的图（加锁形同虚设）。这里并入与主列表同一套排除条件。
+   * 子查询用到 images.id，和主列表口径完全一致。
+   */
+  const hidden = hiddenImagesClause();
+  const lockSql = hidden ? ` AND ${hidden.sql}` : '';
+  const lockParams = hidden ? hidden.params : [];
   // 与主列表一致：堆叠成员只在灯箱里展开，文件夹视图也只列组主
-  const where = `id IN (${sub}) AND (stack_id = 0 OR stack_id = id)`;
-  const total = db.prepare(`SELECT COUNT(*) AS c FROM images WHERE ${where}`).get(like).c;
+  const where = `id IN (${sub}) AND (stack_id = 0 OR stack_id = id)${lockSql}`;
+  const total = db.prepare(`SELECT COUNT(*) AS c FROM images WHERE ${where}`).get(like, ...lockParams).c;
   const rows = db
     .prepare(`SELECT * FROM images WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
-    .all(like, pageSize, (page - 1) * pageSize);
+    .all(like, ...lockParams, pageSize, (page - 1) * pageSize);
   return { rows, total, hasMore: page * pageSize < total };
 }
 

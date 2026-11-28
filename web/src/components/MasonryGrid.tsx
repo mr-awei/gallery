@@ -29,6 +29,26 @@ import i18n from '../i18n';
 /** 视口外预渲染余量（px）：覆盖竖版长卡片，避免滚动边缘闪现 */
 const OVERSCAN = 900;
 
+/**
+ * 可见索引集合（含预渲染余量）。
+ *
+ * 抽成模块函数是因为它现在有两个调用方：真正渲染的 useMemo，和「滚动时判断可见集合
+ * 有没有变」的签名计算。两处必须是同一口径 —— 否则会出现「签名说没变、实际该更新」，
+ * 滚动后网格停在旧位置。
+ */
+function visibleIndices(layout: MasonryLayout, scrollTop: number, viewH: number, docTop: number): number[] {
+  if (!layout.count) return [];
+  // 视口高度/文档偏移还没测到（切页、窗口恢复瞬间）时，先渲染前一批卡片，
+  // 绝不让「有数据却一片空白」出现
+  if (!viewH) return firstIndices(layout, 24);
+  const out = visibleRange(layout, docTop + scrollTop - OVERSCAN, docTop + scrollTop + viewH + OVERSCAN);
+  // 偏移测量失效（把所有卡片排除）时兜底：按滚动量就近取一批，
+  // 不再无条件回到文档顶部（那会让已滚到下方的用户看到一片空白）
+  if (out.length) return out;
+  const near = visibleRange(layout, scrollTop - OVERSCAN, scrollTop + (viewH || 800) + OVERSCAN);
+  return near.length ? near : firstIndices(layout, 24);
+}
+
 interface Props {
   items: ImageItem[];
   renderItem: (item: ImageItem) => React.ReactNode;
@@ -68,7 +88,15 @@ export default function MasonryGrid({
   const [viewH, setViewH] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight));
   const scrollElRef = useRef<HTMLElement | null>(null);
   const docTopRef = useRef(0);
+  /**
+   * 网格顶部在滚动容器里的偏移。ref 供事件回调零成本读取，state 只用来让
+   * 可见区间重算 —— 页头/横幅高度变化后如果只改 ref，虚拟窗口还按旧偏移裁，
+   * 要等用户再滚一下才自愈。
+   */
+  const [docTop, setDocTop] = useState(0);
   const rafRef = useRef(0);
+  /** 上次渲染对应的「可见索引签名」：滚动一像素没必要让整个网格重新 diff */
+  const rangeSigRef = useRef('');
   /** roving tabindex 的「当前活动格」；-1 表示还没进过网格 */
   const [activeIdx, setActiveIdx] = useState(-1);
 
@@ -101,6 +129,10 @@ export default function MasonryGrid({
     } else {
       docTopRef.current = rect.top + window.scrollY;
     }
+    // 容器位置/尺寸刚变过：可见区间必须重新算一次，别让「签名没变」把更新吞掉
+    rangeSigRef.current = '';
+    // 把偏移同步进 state 触发 visible 重算（值没变时 React 会跳过，不会抖动）
+    setDocTop((prev) => (prev === docTopRef.current ? prev : docTopRef.current));
   }, []);
 
   // 容器宽度变化时重建布局（ResizeObserver，比 window resize 更精确地覆盖弹窗宽度动画）
@@ -144,18 +176,33 @@ export default function MasonryGrid({
     return () => window.clearTimeout(t);
   }, [layoutSig, layoutKey, measure]);
 
+  const viewHRef = useRef(viewH);
+  viewHRef.current = viewH;
+
   useEffect(() => {
     const onScroll = () => {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(() => {
         const scroller = scrollElRef.current;
-        if (scroller) {
-          setScrollTop(scroller.scrollTop);
-          setViewH(scroller.clientHeight);
-        } else {
-          setScrollTop(window.scrollY);
-          setViewH(window.innerHeight);
+        const top = scroller ? scroller.scrollTop : window.scrollY;
+        const vh = scroller ? scroller.clientHeight : window.innerHeight;
+        /**
+         * 可见集合没变就不 setState。
+         * 以前滚动每帧都更新 scrollTop，于是每帧都要重渲染整块网格（visible.map 重建
+         * 几十个元素 + 逐帧 diff）；万级图库滚动掉帧主要就花在这里。可见卡片只在跨过
+         * 一行时变化，按「数量 + 首 + 尾」判断足够（visibleRange 结果按索引升序）。
+         */
+        const L = layoutRef.current;
+        let sig = '';
+        if (L && L.count) {
+          const arr = visibleIndices(L, top, vh, docTopRef.current);
+          sig = arr.length ? `${arr.length}:${arr[0]}:${arr[arr.length - 1]}` : '';
         }
+        const vhChanged = Math.abs(vh - viewHRef.current) > 2;
+        if (!vhChanged && sig === rangeSigRef.current) return;
+        rangeSigRef.current = sig;
+        setScrollTop(top);
+        setViewH(vh);
       });
     };
     /**
@@ -218,20 +265,11 @@ export default function MasonryGrid({
   }, [layoutSig, effWidth, mode, colWidth]);
 
   /** 可见区间（含 OVERSCAN）：走底边分桶索引，只碰与视口相交的桶 */
-  const visible = useMemo(() => {
-    if (!layout.count) return [] as number[];
-    // 视口高度/文档偏移还没测到（切页、窗口恢复瞬间）时，先渲染前一批卡片，
-    // 绝不让「有数据却一片空白」出现
-    if (!viewH) return firstIndices(layout, 24);
-    const top = docTopRef.current + scrollTop - OVERSCAN;
-    const bottom = docTopRef.current + scrollTop + viewH + OVERSCAN;
-    const out = visibleRange(layout, top, bottom);
-    // 偏移测量失效（把所有卡片排除）时兜底：按滚动量就近取一批，
-    // 不再无条件回到文档顶部（那会让已滚到下方的用户看到一片空白）
-    if (out.length) return out;
-    const near = visibleRange(layout, scrollTop - OVERSCAN, scrollTop + (viewH || 800) + OVERSCAN);
-    return near.length ? near : firstIndices(layout, 24);
-  }, [layout, scrollTop, viewH]);
+  const visible = useMemo(
+    () => visibleIndices(layout, scrollTop, viewH, docTop),
+    // docTop 必须进依赖：页头/顶部横幅高度变化后，窗口化区间要跟着挪
+    [layout, scrollTop, viewH, docTop]
+  );
 
   /**
    * 把焦点移到第 idx 张卡。目标可能因虚拟化尚未挂载，

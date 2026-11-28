@@ -4,7 +4,7 @@
  */
 import { request, withToken } from './core';
 import type { CrawlConfig } from './types';
-import type { AiPreset, AiProviderInfo, AiStatus, CrawlStatus, NetworkConfig, FeedbackItem, HardwareReport, ImageItem, KbRule, KbStats, Keyword, Settings, SystemInfo, WallpaperResult, PluginInfo, PluginInstallResult, PluginMarketView, PluginRunResult, LanSelfCheck, LanShare, LanShareInput, LanStatus } from '../types';
+import type { AiPreset, AiProviderInfo, AiStatus, CrawlStatus, NetworkConfig, FeedbackItem, HardwareReport, ImageItem, KbRule, KbStats, Keyword, PerfSnapshot, Settings, SystemInfo, WallpaperResult, PluginInfo, PluginInstallResult, PluginMarketView, PluginRunResult, LanSelfCheck, LanShare, LanShareInput, LanStatus } from '../types';
 
 export const integrationsAPI = {
   // 插件 / 脚本宿主
@@ -81,6 +81,9 @@ export const integrationsAPI = {
       body: JSON.stringify(payload),
     }),
   crawlStop: () => request<{ ok: boolean }>('/api/crawl/stop', { method: 'POST' }),
+  /** 只重采上一轮仍可重试的失败地址（不会重新搜索，也不会整任务重跑） */
+  crawlRetryFailed: () =>
+    request<{ ok: boolean; jobId?: number; count?: number }>('/api/crawl/retry-failed', { method: 'POST' }),
   network: () => request<NetworkConfig>('/api/network'),
   saveNetwork: (patch: Partial<NetworkConfig>) =>
     request<NetworkConfig>('/api/network', { method: 'PUT', body: JSON.stringify(patch) }),
@@ -127,6 +130,8 @@ export const integrationsAPI = {
   systemInfo: () => request<SystemInfo>('/api/system/info'),
   /** 本机硬件 + 大模型功能的最低配置判定（refresh=true 强制重探，否则服务端 30s 缓存） */
   hardware: (refresh = false) => request<HardwareReport>(`/api/hardware${refresh ? '?refresh=1' : ''}`),
+  /** 实时性能快照：CPU / 内存 / 事件循环延迟 / 后台队列（设置页每 2 秒拉一次） */
+  perfLive: () => request<PerfSnapshot>('/api/perf/live'),
   /** 浏览器扩展：目录 / 版本 / 固定 ID（装不上时用来核对） */
   extensionInfo: () =>
     request<{ ok: boolean; dir: string; version: string; name: string; id: string; exists: boolean }>(

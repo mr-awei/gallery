@@ -457,32 +457,77 @@ export function attachInheritedTags(items) {
   if (!items || !items.length) return items;
   try {
     const ids = items.map((i) => i.id);
-    // 祖先文件夹的标签也算继承（Eagle 的语义是整条路径生效），所以按 path 前缀把
-    // 每一级祖先都 join 进来；只取直接父夹会漏掉「父夹打标签、子夹里看图」的常见情况
+    // 1) 每张图实际所在的文件夹路径（一图多夹时会有多条）
     const rows = db
       .prepare(
-        `SELECT f.image_id AS id, d2.tags AS tags
+        `SELECT f.image_id AS id, d.path AS path
            FROM image_folders f
            JOIN folders d ON d.id = f.folder_id
-           JOIN folders d2 ON d2.path <> '' AND d.path LIKE d2.path || '%'
-          WHERE f.image_id IN (${ids.map(() => '?').join(',')}) AND d2.tags <> ''`
+          WHERE f.image_id IN (${ids.map(() => '?').join(',')})`
       )
       .all(...ids);
     if (!rows.length) {
       for (const it of items) it.inheritedTags = [];
       return items;
     }
-    const map = new Map();
+    /**
+     * 2) 祖先路径由路径本身算出来（'/1/' → '/1/'、'/1/5/'、…），再按 path IN (…) 精确查。
+     *    以前是 `d.path LIKE d2.path || '%'`：模式由两列拼出来，idx_folders_path 完全用不上，
+     *    百万级库每次列表请求都在做全表 × 全表的前缀比对。
+     */
+    const ancestorsOf = (p) => {
+      const parts = String(p || '').split('/').filter(Boolean);
+      const out = [];
+      let acc = '';
+      for (const part of parts) {
+        acc += `/${part}`;
+        out.push(`${acc}/`);
+      }
+      return out;
+    };
+    const imagePaths = new Map();
+    const pathSet = new Set();
     for (const r of rows) {
-      const set = map.get(r.id) || new Set();
-      for (const t of String(r.tags).split(',')) if (t.trim()) set.add(t.trim());
-      map.set(r.id, set);
+      const list = ancestorsOf(r.path);
+      const set = imagePaths.get(r.id) || new Set();
+      for (const p of list) {
+        set.add(p);
+        pathSet.add(p);
+      }
+      imagePaths.set(r.id, set);
+    }
+    const paths = [...pathSet];
+    /** path → tags 原文 */
+    const tagsByPath = new Map();
+    // 分片查询：一页 120 张 × 深度 6 ≈ 700 个路径，仍在变量上限内；留足余量再切
+    for (let i = 0; i < paths.length; i += 800) {
+      const part = paths.slice(i, i + 800);
+      const found = db
+        .prepare(`SELECT path, tags FROM folders WHERE tags <> '' AND path IN (${part.map(() => '?').join(',')})`)
+        .all(...part);
+      for (const r of found) tagsByPath.set(r.path, r.tags);
+    }
+    if (!tagsByPath.size) {
+      for (const it of items) it.inheritedTags = [];
+      return items;
+    }
+    const map = new Map();
+    for (const [id, own] of imagePaths) {
+      const set = new Set();
+      for (const p of own) {
+        const tags = tagsByPath.get(p);
+        if (!tags) continue;
+        for (const t of String(tags).split(',')) if (t.trim()) set.add(t.trim());
+      }
+      if (set.size) map.set(id, set);
     }
     for (const it of items) {
       const own = new Set(Array.isArray(it.tags) ? it.tags : []);
       it.inheritedTags = [...(map.get(it.id) || [])].filter((t) => !own.has(t));
     }
-  } catch {
+  } catch (err) {
+    // 以前静默把 inheritedTags 置空：标签「莫名消失」时日志里一点线索都没有
+    console.warn('[query] 继承标签计算失败：', err instanceof Error ? err.message : err);
     for (const it of items) it.inheritedTags = [];
   }
   return items;
