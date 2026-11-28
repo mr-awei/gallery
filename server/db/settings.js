@@ -212,7 +212,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'light',
   // 画质增强：低于标准的图片自动收录，可一键增强至标准以上
   enhance: {
-    standard: '2k', // 目标画质（默认 2K）：1080p|2k|2k+|3k|3k+|4k|4k+|5k|5k+|6k|6k+|7k|7k+|8k|8k+|custom
+    standard: '2k', // 目标画质（默认 2K）：2k|2k+|3k|3k+|4k|4k+|5k|5k+|6k|6k+|7k|7k+|8k|8k+|custom
     customWidth: 1920, // standard='custom' 时生效
     customHeight: 1080,
     model: 'sharp-standard', // 默认增强模型（见 server/enhance.js 内置模型）

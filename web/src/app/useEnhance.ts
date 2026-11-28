@@ -28,14 +28,18 @@ export function useEnhance({ patchItem, refreshStats, showToast }: Options) {
       .catch(quiet);
   }, []);
 
-  /** 大图预览中直接增强：按默认模型放大到标准以上并覆盖原文件 */
+  /** 大图预览中直接增强：按指定目标画质（默认取设置）放大并覆盖原文件 */
   const enhanceOne = useCallback(
-    async (item: ImageItem) => {
+    async (item: ImageItem, standard?: string) => {
       // 默认模型可能被设成 AI 档：开跑前过一遍硬件门槛，不够就先把原因摊开
       if (!(await ensureHardware(hardwareFeatureForModel(enhanceModel || 'sharp-standard')))) return;
       setEnhancingId(item.id);
       try {
-        const { item: updated, noop } = await api.enhanceImage(item.id, enhanceModel || 'sharp-standard');
+        const { item: updated, noop } = await api.enhanceImage(
+          item.id,
+          enhanceModel || 'sharp-standard',
+          standard
+        );
         patchItem(updated);
         // 已达标时服务端不会改动文件（noop），不能谎报「已增强至 W×H」
         showToast(

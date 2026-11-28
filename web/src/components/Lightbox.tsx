@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AdjustParams, EditSaveOptions, ImageItem } from '../types';
+import type { AdjustParams, EditSaveOptions, EnhanceStandard, ImageItem } from '../types';
 import { ADJUST_DEFAULTS, isAdjustDefault } from '../types';
 import { api, BASE, copyImageToClipboard, copyText, isDesktop, pickFolder, BUCKET_LABELS, SOURCE_LABELS, formatDate, formatSize, quiet, revealFile } from '../api';
 import { buildASE, buildPngSheet, downloadBlob } from '../lib/palette';
@@ -118,7 +118,7 @@ interface Props {
   onReplaceItem: (item: ImageItem) => void;
   /** 标注数量变化，父级更新图库卡片的角标 */
   onAnnotCount?: (id: number, n: number) => void;
-  onEnhance: (item: ImageItem) => void;
+  onEnhance: (item: ImageItem, standard?: string) => void;
   enhancing?: boolean;
   /** 标记已看后回传，父级同步列表状态（未看过角标会消失） */
   onViewed?: (item: ImageItem) => void;
@@ -250,6 +250,10 @@ export default function Lightbox({
   const [tczOpen, setTczOpen] = useState(false); // 自定义工具栏面板
   const [wmOpen, setWmOpen] = useState(false); // 水印 / 相框工作台
   const [rotOpen, setRotOpen] = useState(false); // 旋转方向菜单（左转 / 右转）
+  // 画质增强：大图里点一下先选目标画质，未到 8K+ 都允许继续往上增强
+  const [enhanceOpen, setEnhanceOpen] = useState(false);
+  const [enhanceStandards, setEnhanceStandards] = useState<EnhanceStandard[]>([]);
+  const [enhanceTarget, setEnhanceTarget] = useState('');
   // 底部详情：默认只留一行摘要，要看完整字段再展开；选择记在本地，下次还按上次的样子
   const [infoOpen, setInfoOpen] = useState(() => localStorage.getItem('tuku:lb-info') === '1');
   // 素材工具箱（检查器 / OCR / 来源 / 版本 / 多区域裁切）；点开后只加载当前页签的数据
@@ -1054,6 +1058,23 @@ export default function Lightbox({
   const to = Math.min(items.length, from + THUMB_WINDOW);
   const strip = items.slice(from, to);
 
+  // 已到 8K+ 才真正没有更高目标；其余情况都让用户自己选增强到哪一档
+  const enhanceMaxed = !!isImage && (item.width || 0) >= 8192 && (item.height || 0) >= 4608;
+  const openEnhanceDialog = () => {
+    if (!isImage || enhancing || rotating || enhanceMaxed) return;
+    api
+      .enhanceStandards()
+      .then((s) => {
+        const usable = s.standards
+          .filter((st) => st.key !== 'custom' && (item.width || 0) < Number(st.width) && (item.height || 0) < Number(st.height))
+          .sort((a, b) => Number(a.width) - Number(b.width));
+        setEnhanceStandards(usable);
+        setEnhanceTarget(usable[0]?.key || '8k+');
+        setEnhanceOpen(true);
+      })
+      .catch((err) => onChangeToast?.((err as Error).message));
+  };
+
   /**
    * 「更多」菜单的条目清单。
    * 之前这些按钮是硬编码在 JSX 里的，用户想把常用的挪到顶栏只能提需求；
@@ -1074,10 +1095,10 @@ export default function Lightbox({
       key: 'enhance',
       label: enhancing ? i18n.t('k15b69940') : i18n.t('kfd5e4c21'),
       icon: <IconWand />,
-      title: i18n.t('k7c8097d5'),
-      disabled: !isImage || !!rotating || !!enhancing,
+      title: enhanceMaxed ? i18n.t('k21418af7') : i18n.t('k650731de'),
+      disabled: !isImage || !!rotating || !!enhancing || enhanceMaxed,
       group: 'edit',
-      run: () => onEnhance(item),
+      run: () => openEnhanceDialog(),
     },
     {
       key: 'edit-ops',
@@ -1955,6 +1976,58 @@ export default function Lightbox({
       />
 
       {exportOpen && <ExportDialog item={item} onClose={() => setExportOpen(false)} onToast={(m) => onChangeToast?.(m)} />}
+
+      {enhanceOpen && (
+        <div className="modal-backdrop" onClick={() => setEnhanceOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <b><IconWand /> {i18n.t('k650731de')}</b>
+              <button className="btn ghost sm" onClick={() => setEnhanceOpen(false)}>
+                <IconClose />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'block' }}>
+              <div className="hint" style={{ marginBottom: 10 }}>
+                {i18n.t('k3089d772', { p0: item.width, p1: item.height })}
+              </div>
+              <div className="field">
+                <label>{i18n.t('kac78e34e')}</label>
+                <select
+                  className="select"
+                  style={{ width: '100%' }}
+                  value={enhanceTarget}
+                  onChange={(e) => setEnhanceTarget(e.target.value)}
+                >
+                  {enhanceStandards.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="hint" style={{ marginTop: 8 }}>
+                {i18n.t('kc0aa8acf')}
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setEnhanceOpen(false)}>
+                {i18n.t('k7c3f1a5c')}
+              </button>
+              <button
+                className="btn primary"
+                disabled={!enhanceTarget}
+                onClick={() => {
+                  const chosen = enhanceTarget;
+                  setEnhanceOpen(false);
+                  onEnhance(item, chosen);
+                }}
+              >
+                {i18n.t('k4d7006d8')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {opsOpen && (
         <EditOpsPanel

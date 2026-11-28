@@ -23,11 +23,14 @@ import {
   appVersion,
   clearDeviceState,
   clearGpuProbe,
+  crashText,
   defaultUserRoot,
   gpuForcedOff,
   gpuProbeCrashed,
+  isNativeCrashCode,
   readDeviceState,
   statePath,
+  shouldRetryGpuAfterUpgrade,
   writeDeviceState,
   writeGpuProbe,
 } from './device-state.js';
@@ -71,8 +74,18 @@ function resolvePersistedState() {
     if (st?.gpuDisabled === false) clearDeviceState(userRoot); // 正常记录，不需要留着
     return;
   }
+  /**
+   * 原生崩溃过的机器不再因为「程序升级」自动重试显卡：
+   * 上一次版本变化触发的重试直接把服务进程打死（0xC0000005），这类崩溃跟版本无关，
+   * 每次升级再崩一次只会让用户以为更新把软件弄坏了。要恢复由用户手动删除状态文件。
+   */
+  if (st.code && isNativeCrashCode(st.code)) {
+    blockedReason = `显卡后端曾原生崩溃（${crashText(st.code)}），已保持 CPU`;
+    gpuDisabled = true;
+    return;
+  }
   const version = appVersion();
-  if (st.version && version && st.version !== version) {
+  if (shouldRetryGpuAfterUpgrade(st, version)) {
     console.info(`[gpu] 版本已从 ${st.version} 变到 ${version}，重新尝试显卡后端`);
     clearDeviceState(userRoot);
     return;

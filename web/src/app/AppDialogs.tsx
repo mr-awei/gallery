@@ -71,7 +71,7 @@ type Props = {
   saveTags: (item: ImageItem, tagList: string[]) => Promise<void>;
   requestDelete: (item: ImageItem) => void;
   setWallpaper: (item: ImageItem, style?: string) => Promise<void>;
-  enhanceOne: (item: ImageItem) => Promise<void>;
+  enhanceOne: (item: ImageItem, standard?: string) => Promise<void>;
   patchItem: (updated: ImageItem) => void;
   download: (item: ImageItem) => void;
   setAnnotationCounts: Dispatch<SetStateAction<Record<string, number>>>;

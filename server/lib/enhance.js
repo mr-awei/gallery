@@ -132,7 +132,7 @@ async function enhanceImageInner(id, modelId, opts = {}) {
 
   const settings = getSettings();
   const target = getStandardResolution(
-    opts.standard || settings.enhance?.standard || '1080p',
+    opts.standard || settings.enhance?.standard || '2k',
     settings.enhance || {}
   );
 

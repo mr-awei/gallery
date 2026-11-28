@@ -15,6 +15,7 @@ import {
   gpuProbeCrashed,
   isNativeCrashCode,
   readDeviceState,
+  shouldRetryGpuAfterUpgrade,
   statePath,
   writeDeviceState,
   writeGpuProbe,
@@ -113,8 +114,17 @@ test('文件损坏不会永久禁用显卡（读回 null）', () => {
   clearDeviceState(tmp);
 });
 
-test('版本号可用于升级后重试显卡', () => {
+test('版本号可用于升级后重试显卡，但原生崩溃过的不再自动重试', () => {
   assert.match(appVersion(), /^\d+\.\d+\.\d+/);
+  assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1' }, '1.2.2'), true);
+  assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1', reason: '驱动太老' }, '1.2.2'), true);
+  assert.equal(
+    shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1', code: 3221225477 }, '1.2.2'),
+    false,
+    '0xC0000005 原生崩溃与版本无关，每次升级再试都会再崩一次'
+  );
+  assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: false, version: '1.2.1' }, '1.2.2'), false);
+  assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1' }, '1.2.1'), false);
 });
 
 test('默认用户目录只认环境变量，不依赖 server/config.js', () => {

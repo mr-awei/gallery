@@ -2,7 +2,7 @@
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.32-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.33-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
@@ -45,7 +45,7 @@
 | 🖼️ 图库与瀑布流 | 本地文件夹增量扫描、缩略图分桶缓存、虚拟滚动、按尺寸/颜色/来源/评分筛选 | 🟩 |
 | 🕳 多源采集 | 必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 豆瓣 / 贴吧，边搜边下、死链记忆、主备地址自动切换 | 🟧 |
 | 🔍 以图搜图与语义检索 | pHash + CLIP 双通道查重，支持自然语言搜图 | 🟦 |
-| 🪄 画质增强 | 目标画质 **1080P → 2K → 8K+**（含 `+` 档），高画质**多轮渐进放大**避免一次性插值失真；内置插值 / Real-ESRGAN / CUGAN / Swin2SR | 🟦 |
+| 🪄 画质增强 | 目标画质 **2K → 8K+**（含 `+` 档），高画质**多轮渐进放大**避免一次性插值失真；内置插值 / Real-ESRGAN / CUGAN / Swin2SR | 🟦 |
 | 🖌 水印与相框 | 23 种水印样式 / 20 种相框，EXIF 字段、本机字体、时间地点三级选择 | 🟩 |
 | 👤 人物 | SCRFD + ArcFace 本地检测/聚类，人物封面、改名、合并 | 🟦 |
 | 📅 时间线 | 按拍摄时间聚合、月份导航、缺失时间重建 | 🟩 |

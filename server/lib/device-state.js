@@ -73,6 +73,20 @@ export function crashText(code) {
   return hint ? `${hex}（${hint}）` : hex;
 }
 
+/**
+ * 升级后是否值得再试一次显卡。
+ * 原生崩溃（0xC0000xxx）不在此列：那种崩溃跟版本无关，再试只会让每次升级都先崩一次。
+ * @param {DeviceState | Record<string, unknown> | null | undefined} st
+ * @param {string} version
+ */
+export function shouldRetryGpuAfterUpgrade(st, version) {
+  if (!st || typeof st !== 'object') return false;
+  const s = /** @type {DeviceState} */ (st);
+  if (!s.gpuDisabled) return false;
+  if (s.code && isNativeCrashCode(s.code)) return false;
+  return !!s.version && !!version && s.version !== version;
+}
+
 /** 环境变量强制走 CPU（排查用，也用于崩溃后本次会话的降级重启） */
 export function gpuForcedOff(env = process.env) {
   return /^(1|true|on|yes)$/i.test(String(env.TUKU_FORCE_CPU || '').trim());

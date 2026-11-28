@@ -124,6 +124,9 @@ const REMOTE_PRESETS: {
   };
 
 export default function EnhanceSection({ settings, patch, onToast }: Props) {
+  // 老配置里可能还留着已移除的 480p/720p/1080p：UI 上统一按 2K 显示，服务端也会回落 2K
+  const standardKeys = ['2k', '2k+', '3k', '3k+', '4k', '4k+', '5k', '5k+', '6k', '6k+', '7k', '7k+', '8k', '8k+', 'custom'];
+  const standardValue = standardKeys.includes(settings.enhance?.standard || '') ? settings.enhance.standard : '2k';
   const [enhanceModels, setEnhanceModels] = useState<{
     builtin: EnhanceModel[];
     remote: EnhanceRemoteService[];
@@ -243,10 +246,9 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
       <Select
         className="select"
         style={{ width: '100%' }}
-        value={settings.enhance?.standard || '1080p'}
+        value={standardValue}
         onChange={(v) => patch({ enhance: { ...settings.enhance, standard: v } })}
       >
-        <option value="1080p">1080P（1920×1080）</option>
         <option value="2k">2K（2560×1440）</option>
         <option value="2k+">2K+（2880×1620）</option>
         <option value="3k">3K（3072×1728）</option>

@@ -7,7 +7,6 @@
  */
 
 export const ENHANCE_STANDARDS = {
-  '1080p': { width: 1920, height: 1080, label: '1080P（1920×1080）' },
   '2k': { width: 2560, height: 1440, label: '2K（2560×1440）' },
   '2k+': { width: 2880, height: 1620, label: '2K+（2880×1620）' },
   '3k': { width: 3072, height: 1728, label: '3K（3072×1728）' },

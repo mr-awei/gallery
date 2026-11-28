@@ -5023,5 +5023,9 @@
   "kc0aa8acf": "4K/8K+ is enhanced in multiple passes to reduce distortion from a single large upscale; it takes longer",
   "kee6d1206": "Hotfix #{{p0}} applied automatically in the background{{p1}}",
   "kc5a440c1": "Hotfix packages replace files automatically in the background, with a notification when done. No manual install or restart needed.",
-  "k832b8ef7": "Automatic (background)"
+  "k832b8ef7": "Automatic (background)",
+  "k650731de": "Choose target quality",
+  "k3089d772": "Current {{p0}}×{{p1}}",
+  "k4d7006d8": "Enhance",
+  "k21418af7": "Already at maximum quality 8K+"
 }
