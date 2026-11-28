@@ -72,6 +72,30 @@ export function register(app, ctx) {
     })
   );
 
+  /* 非破坏编辑：撤销最后一步（原图一个字节都没动过，摘掉记录即可）。
+     Ctrl+Z 在灯箱里要撤的就是「当前这张图」的最后一步 —— 以前它够不到非破坏操作链，
+     只会去回滚全库里最近一次**物理写回**（通常是另一张图），用户完全不知道发生了什么。 */
+  app.post(
+    '/api/images/:id/edits/undo',
+    asyncRoute(async (req, res) => {
+      const id = Number(req.params.id);
+      const row = getImage(id);
+      if (!row) return res.status(404).json({ error: '图片不存在' });
+      const ops = nd.listOps(id);
+      const last = ops[ops.length - 1];
+      if (!last) return res.json({ ok: true, undone: 0, item: toDTO(row) });
+      nd.dropOp(id, last.id);
+      // 记一条可重做的操作：复用 'nd-clear' 的恢复执行器（把这一步原样补回去）
+      const label = last.kind === 'crop' ? '裁切' : last.kind === 'rotate' ? '旋转' : '调色';
+      logOp({
+        op: 'nd-clear',
+        summary: `撤销非破坏${label}：${String(row.title || `#${id}`).slice(0, 40)}`,
+        payload: { id, ops: [{ kind: last.kind, params: last.params }] },
+      });
+      res.json({ ok: true, undone: 1, item: toDTO(getImage(id)) });
+    })
+  );
+
   /* 自动检测图像焦点：给定目标比例，返回最该保留的归一化框（批量裁切台用） */
   app.get(
     '/api/images/:id/focus',

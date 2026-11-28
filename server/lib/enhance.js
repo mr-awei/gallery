@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { db, getSettings } from '../db.js';
+import { db, getLibraryGeneration, getSettings } from '../db.js';
+import { md5Buffer } from './hash.js';
+import * as nd from './nondestructive.js';
 import { httpFetch } from '../http.js';
 import { invalidateQuality } from '../quality.js';
 import { removeThumbFiles } from '../thumbs.js';
@@ -385,17 +387,30 @@ function bumpFsMtime(row) {
 
 /** 把 Buffer 写回原文件，复用增强后的元数据更新逻辑 */
 async function writeEnhancedBuffer(id, row, data, info) {
+  // 切库校验：解码 + 增强可能耗时数秒，db 已指向新库时按 id UPDATE 会改到同号的另一张图
+  const gen = getLibraryGeneration();
   // 覆盖前留原件，支持撤销（增强同样不可逆）
   await pushEditBackup(row, 'enhance');
+  if (gen !== getLibraryGeneration()) throw new Error('资源库已切换，本次增强已中止（原图未被修改）');
   await writeFileAtomic(row.abs_path, data);
   const newHash = await computePHash(data).catch(() => '');
+  if (gen !== getLibraryGeneration()) {
+    throw new Error('资源库已切换：原图已写回，但元数据未更新（重新扫描该库即可修复）');
+  }
+  // md5 随内容更新（importer 外部改名/移动的重定位要校验它）
   db.prepare(
-    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ? WHERE id = ?'
-  ).run(info.width, info.height, data.length, newHash, bumpFsMtime(row), id);
+    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ?, md5 = ? WHERE id = ?'
+  ).run(info.width, info.height, data.length, newHash, bumpFsMtime(row), md5Buffer(data), id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, row.abs_path); // 内容已改变，重建深度特征
   invalidateQuality(id); // 清晰度缓存同步失效，下次分组时重算
   await removeThumbFiles(id, row.thumb);
+  // 非破坏派生图按旧原图渲染，物理写回后作废
+  try {
+    nd.removeDerived(id);
+  } catch {
+    /* 清不掉不影响本次写回 */
+  }
   return toDTO(getImage(id));
 }
 

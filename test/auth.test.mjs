@@ -15,9 +15,10 @@ const { hasValidToken, apiAuth } = await import('../server/auth.js');
 const req = (patch = {}) => ({
   path: '/api/images',
   method: 'GET',
-  headers: {},
   query: {},
   ...patch,
+  // 默认带上本机 Host；patch.headers 合并而非整体覆盖
+  headers: { host: '127.0.0.1:3001', ...(patch.headers || {}) },
 });
 
 /** 极简 res 桩：记录状态码与 body */
@@ -116,6 +117,29 @@ test('OPTIONS 预检直接放行', () => {
     called = true;
   });
   assert.equal(called, true);
+});
+
+test('同源但 Host 指向外部域名也拒绝（DNS rebinding / 自填 Host 头）', () => {
+  // 攻击者页面用 fetch 指向用户本机端口时可自填 Host，仅靠 sec-fetch-site 不够
+  const rebind = req({
+    headers: { host: 'attacker.example.com:3001', 'sec-fetch-site': 'same-origin' },
+  });
+  const s1 = makeRes();
+  let called = false;
+  apiAuth(rebind, s1.res, () => {
+    called = true;
+  });
+  assert.equal(called, false);
+  assert.equal(s1.out.status, 401);
+
+  // 连 Host 头都没有的畸形请求同样不放行
+  const s2 = makeRes();
+  let called2 = false;
+  apiAuth({ ...req(), headers: { 'sec-fetch-site': 'same-origin' } }, s2.res, () => {
+    called2 = true;
+  });
+  assert.equal(called2, false);
+  assert.equal(s2.out.status, 401);
 });
 
 test('浏览器扩展采集端点只放行白名单里的扩展 ID', () => {

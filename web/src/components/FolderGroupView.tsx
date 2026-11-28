@@ -19,7 +19,7 @@ import {
   type DragEvent,
 } from 'react';
 import { api } from '../api';
-import { IMAGE_MIME } from '../lib/dnd';
+import { IMAGE_MIME, idsFromDataTransfer } from '../lib/dnd';
 import type { FolderNode, ImageItem } from '../types';
 import i18n from '../i18n';
 
@@ -100,12 +100,6 @@ function FolderGroup({
     return () => io.disconnect();
   }, [open, preview, loading, failed, onNeedPreview]);
 
-  const parseIds = (raw: string): number[] =>
-    raw
-      .split(',')
-      .map((s) => Number(s))
-      .filter((n) => Number.isFinite(n) && n > 0);
-
   return (
     <div
       ref={ref}
@@ -113,7 +107,7 @@ function FolderGroup({
       style={folder.color ? ({ '--fg': folder.color } as CSSProperties) : undefined}
       data-folder-id={folder.id}
       onDragOver={(e: DragEvent<HTMLDivElement>) => {
-        if (!onDropImages || !e.dataTransfer.types.includes(IMAGE_MIME)) return;
+        if (!onDropImages || !(e.dataTransfer.types.includes(IMAGE_MIME) || e.dataTransfer.types.includes('Files'))) return;
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'move';
@@ -123,7 +117,7 @@ function FolderGroup({
       onDrop={(e: DragEvent<HTMLDivElement>) => {
         setOver(false);
         if (!onDropImages) return;
-        const ids = parseIds(e.dataTransfer.getData(IMAGE_MIME));
+        const ids = idsFromDataTransfer(e.dataTransfer);
         if (!ids.length) return;
         e.preventDefault();
         e.stopPropagation();

@@ -22,7 +22,8 @@ import { ingestMedia, isMediaPath } from './media.js';
 import { qrSvg } from './qr.js';
 import { lanIconPng } from './lan-icon.js';
 import { existingPreviewPath, existingThumbPath, ensurePreview, mtimeOf } from '../thumbs.js';
-import { hiddenImagesClause } from './privacy.js';
+import { hiddenFolderPaths, hiddenImagesClause } from './privacy.js';
+import { isActiveLibraryLocked } from './library-lock.js';
 import { ensureFolderByRelDir, linkImageToFolder } from '../folders.js';
 import * as nd from './nondestructive.js';
 
@@ -669,7 +670,16 @@ export function buildLanApp(tokenOrGetter) {
     // PWA 外壳是纯静态字节：manifest / SW / 图标 / 离线页不含任何库数据或令牌，
     // 浏览器请求它们时也无法带自定义头，因此只放行这五个路径的 GET。
     if (PWA_PUBLIC_PATHS.has(req.path) && req.method === 'GET') return next();
-    const got = String(req.headers['x-lan-token'] || req.query?.token || '');
+    /**
+     * 资源库密码锁：局域网端口是另一个完整入口（0.0.0.0），不能绕过
+     * 「锁着的库别人看不到内容」这个承诺。与主服务的 libraryLockGate 同语义。
+     */
+    if (isActiveLibraryLocked()) {
+      return res.status(423).json({ error: '这个资源库已加锁：请先在电脑上解锁', code: 'library_locked' });
+    }
+    // `?token=` 只允许 GET/HEAD：写操作的令牌不能出现在 URL 里（会进代理日志、Referer 与历史）
+    const queryToken = req.method === 'GET' || req.method === 'HEAD' ? String(req.query?.token || '') : '';
+    const got = String(req.headers['x-lan-token'] || queryToken || '');
     if (tokenMatches(got, currentToken())) {
       req.lanScope = 'full';
       req.lanShare = null;
@@ -802,7 +812,8 @@ export function buildLanApp(tokenOrGetter) {
     if (!Number.isFinite(id)) return res.status(400).json({ error: '素材 id 无效' });
     // 只读链接不能靠猜 id 拿到范围外的缩略图：列表和单图必须用同一道闸
     if (!shareAllowsImage(req.lanShare, id)) return res.status(403).json({ error: '该素材不在此分享链接范围内' });
-    const row = lib.getImage(id);
+    // 隐私夹里的图对局域网同样不可见（分享范围与隐私锁是两道独立的闸）
+    const row = lib.getVisibleImage(id);
     if (!row) return res.status(404).json({ error: '素材不存在' });
     // 有非破坏操作链：分享出去也要看到成品构图，不能给原图缩略图
     if (Number(row.edit_ops_count) > 0) {
@@ -852,7 +863,7 @@ export function buildLanApp(tokenOrGetter) {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: '素材 id 无效' });
     if (!shareAllowsImage(req.lanShare, id)) return res.status(403).json({ error: '该素材不在此分享链接范围内' });
-    const row = lib.getImage(id);
+    const row = lib.getVisibleImage(id);
     if (!row || !fs.existsSync(row.abs_path)) return res.status(404).json({ error: '素材不存在' });
     if (Number(row.edit_ops_count) > 0) {
       const ndPreview = await nd.ensureDerived(row, 'preview');
@@ -879,7 +890,7 @@ export function buildLanApp(tokenOrGetter) {
     if (req.lanShare && req.lanShare.allowDownload === false) {
       return res.status(403).json({ error: '这个分享链接不允许下载原图' });
     }
-    const row = lib.getImage(id);
+    const row = lib.getVisibleImage(id);
     if (!row || !fs.existsSync(row.abs_path)) return res.status(404).json({ error: '素材不存在' });
     const src =
       Number(row.edit_ops_count) > 0 ? (await nd.ensureDerived(row, 'full')) || row.abs_path : row.abs_path;
@@ -895,9 +906,46 @@ export function buildLanApp(tokenOrGetter) {
    * 手机端可选的目标文件夹：只回 id + 展示路径（不含磁盘绝对路径）。
    * 上限 800 个，够用且不至于让手机上拉一个几 MB 的 JSON。
    */
-  app.get('/api/lan/folders', (_req, res) => {
+  app.get('/api/lan/folders', (req, res) => {
     try {
-      const rows = db.prepare('SELECT id, name, parent_id FROM folders ORDER BY name').all();
+      /**
+       * 只读分享的范围必须管到这里：只分享 3 张图的链接不该把整棵文件夹树
+       * （连同隐私夹的名字）一起交出去。隐私夹本身也一律不出现在清单里。
+       */
+      const share = req.lanShare || null;
+      let rows;
+      if (share && share.scope === 'selection') {
+        const ids = (share.ids || []).map(Number);
+        rows = ids.length
+          ? db
+              .prepare(
+                `SELECT DISTINCT d.id AS id, d.name AS name, d.parent_id AS parent_id
+                   FROM image_folders f JOIN folders d ON d.id = f.folder_id
+                  WHERE f.image_id IN (${ids.map(() => '?').join(',')})`
+              )
+              .all(...ids)
+          : [];
+      } else if (share && share.scope === 'folder') {
+        rows = db
+          .prepare(
+            `SELECT id, name, parent_id FROM folders
+              WHERE id = ? OR path LIKE (SELECT path || '%' FROM folders WHERE id = ?)`
+          )
+          .all(Number(share.folderId), Number(share.folderId));
+      } else {
+        rows = db.prepare('SELECT id, name, parent_id FROM folders ORDER BY name').all();
+      }
+      const hiddenPaths = hiddenFolderPaths();
+      if (hiddenPaths.length) {
+        const hiddenIds = new Set(
+          db
+            .prepare('SELECT id, path FROM folders')
+            .all()
+            .filter((f) => hiddenPaths.some((p) => String(f.path).startsWith(p)))
+            .map((f) => f.id)
+        );
+        rows = rows.filter((r) => !hiddenIds.has(r.id));
+      }
       const byId = new Map(rows.map((r) => [r.id, r]));
       const labelOf = (r) => {
         const parts = [];

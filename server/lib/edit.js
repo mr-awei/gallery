@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import { assertWritableDir } from './safe-path.js';
 import path from 'node:path';
 import sharp from 'sharp';
-import { db } from '../db.js';
+import { db, getLibraryGeneration } from '../db.js';
+import { md5Buffer } from './hash.js';
 import { computePHash } from '../phash.js';
 import { computeSubjectPHash } from './subject.js';
 import * as clip from '../clip.js';
@@ -829,8 +830,15 @@ export async function persistEdit(id, row, data, info, opts, tag) {
   }
 
   const absPath = row.abs_path;
+  /**
+   * 切库校验：getImage 到这次写库之间隔着 sharp 解码、主体哈希、CLIP 重建（几百毫秒~数秒），
+   * 期间切库的话 db 已指向新库，按 id UPDATE 会改到新库里号码相同的另一张图。
+   * 批量任务有独立守卫，单张这条路径以前没有。
+   */
+  const gen = getLibraryGeneration();
   // 覆盖前留一份原件，配合「撤销」——覆盖写回不可逆，误点一次就是永久损失
   await pushEditBackup(row, tag);
+  if (gen !== getLibraryGeneration()) throw new Error('资源库已切换，本次编辑已中止（原图未被修改）');
   await writeFileAtomic(absPath, data);
   const newHash = await computePHash(data).catch(() => '');
   // 内容已变：主体哈希重算（失败记 SKIP，等同「不可抠图」，分组自动退回全图哈希）
@@ -851,13 +859,26 @@ export async function persistEdit(id, row, data, info, opts, tag) {
   } catch {
     /* 取不到就用递增兜底值 */
   }
+  // 主体哈希同样是一次 await：写库前最后复核一次库代数
+  if (gen !== getLibraryGeneration()) {
+    throw new Error('资源库已切换：原图已写回，但元数据未更新（重新扫描该库即可修复）');
+  }
+  // md5 跟着内容更新：importer 的「外部改名/移动」重定位靠它校验内容
+  const newMd5 = md5Buffer(data);
   db.prepare(
-    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, obj_phash = ?, fs_mtime = ? WHERE id = ?'
-  ).run(info.width, info.height, data.length, newHash, objHash, fsMtime, id);
+    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, obj_phash = ?, fs_mtime = ?, md5 = ? WHERE id = ?'
+  ).run(info.width, info.height, data.length, newHash, objHash, fsMtime, newMd5, id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, absPath); // 内容已改变，重建深度特征
   invalidateQuality(id);
   await removeThumbFiles(id, row.thumb); // 旧缩略图过期，按需重生成
+  // 非破坏派生图（-nd-*.jpg）是从**旧**原图渲染的，物理写回后必须一并作废，
+  // 否则缩略图/预览/下载仍发旧缓存，用户点完「保存」看不到任何变化
+  try {
+    nd.removeDerived(id);
+  } catch {
+    /* 清不掉不影响本次写回结果，派生图会在下次操作链变更时重建 */
+  }
   return { item: toDTO(getImage(id)), savedPath: absPath, copied: false };
 }
 
@@ -942,16 +963,18 @@ async function cropInner(id, row, opts) {
   let focusMode = '';
   const norm = opts.rect || null;
   if (norm && Number(norm.w) > 0 && Number(norm.h) > 0) {
-    // 前端框选：归一化 → 像素，夹紧到图内，至少 8px
-    const left = Math.round(clamp(Number(norm.x), 0, 0.999) * W);
-    const top = Math.round(clamp(Number(norm.y), 0, 0.999) * H);
-    const width = Math.round(clamp(Number(norm.w), 0.001, 1) * W);
-    const height = Math.round(clamp(Number(norm.h), 0.001, 1) * H);
+    // 前端框选：归一化 → 像素，夹紧到图内，至少 8px。
+    // 坐标必须按**摆正后**的 vW/vH 换算：pipeline 先 .rotate() 再 .extract()，
+    // 用未摆正的 W/H 会让手机竖拍图（orientation 5~8）整体偏右偏下、宽高比也错。
+    const left = Math.round(clamp(Number(norm.x), 0, 0.999) * vW);
+    const top = Math.round(clamp(Number(norm.y), 0, 0.999) * vH);
+    const width = Math.round(clamp(Number(norm.w), 0.001, 1) * vW);
+    const height = Math.round(clamp(Number(norm.h), 0.001, 1) * vH);
     rect = {
-      left: Math.min(left, W - 1),
-      top: Math.min(top, H - 1),
-      width: Math.max(8, Math.min(width, W - left)),
-      height: Math.max(8, Math.min(height, H - top)),
+      left: Math.min(left, vW - 1),
+      top: Math.min(top, vH - 1),
+      width: Math.max(8, Math.min(width, vW - left)),
+      height: Math.max(8, Math.min(height, vH - top)),
     };
   } else {
     const ratio = parseRatio(opts.ratio);

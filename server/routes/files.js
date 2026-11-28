@@ -76,7 +76,8 @@ export function register(app, ctx) {
     '/api/images/:id/thumb',
     asyncRoute(async (req, res) => {
       const id = Number(req.params.id);
-      const row = lib.getImage(id);
+      // 隐私夹里的图对按 id 的取文件接口同样不可见（否则知道 id 就能绕过锁）
+      const row = lib.getVisibleImage(id);
       if (!row) return res.status(404).end('not found');
       // 有非破坏操作链：缩略图也从套用后的画面出，否则卡片上看到的还是原图构图
       if (Number(row.edit_ops_count) > 0) {
@@ -202,7 +203,7 @@ export function register(app, ctx) {
     '/api/images/:id/preview',
     asyncRoute(async (req, res) => {
       const id = Number(req.params.id);
-      const row = lib.getImage(id);
+      const row = lib.getVisibleImage(id);
       if (!row || !fs.existsSync(row.abs_path)) return res.status(404).end('not found');
       // 带 ?v=（文件指纹）的请求可以放心长缓存：增强/旋转写回后指纹变，URL 也就变了。
       // 不带版本的保持 no-cache + ETag，避免外部直连拿到旧图。
@@ -250,7 +251,7 @@ export function register(app, ctx) {
   app.get(
     '/api/images/:id/file',
     asyncRoute(async (req, res) => {
-      const row = lib.getImage(Number(req.params.id));
+      const row = lib.getVisibleImage(Number(req.params.id));
       if (!row || !fs.existsSync(row.abs_path)) return res.status(404).end('not found');
       res.set('Cache-Control', 'public, max-age=604800');
       // PDF / Office 预览用 <iframe> 内嵌同源文件，全局的 X-Frame-Options: DENY 会把它们挡成“拒绝连接”。
@@ -265,7 +266,7 @@ export function register(app, ctx) {
   app.get(
     '/api/images/:id/download',
     asyncRoute(async (req, res) => {
-      const row = lib.getImage(Number(req.params.id));
+      const row = lib.getVisibleImage(Number(req.params.id));
       if (!row || !fs.existsSync(row.abs_path)) return res.status(404).end('not found');
       // 非破坏编辑：下载套用操作链后的成品（文件名里的尺寸也跟着换，否则和实际不符）
       const src = Number(row.edit_ops_count) > 0 ? (await nd.ensureDerived(row, 'full')) || row.abs_path : row.abs_path;
@@ -293,7 +294,7 @@ export function register(app, ctx) {
     // 先截断再查库：请求体可能塞入几十万个 id，不能在 500 张上限生效前做几十万次 SQL + stat
     const rows = ids
       .slice(0, MAX_ZIP_ITEMS)
-      .map((id) => lib.getImage(id))
+      .map((id) => lib.getVisibleImage(id))
       .filter((r) => r && fs.existsSync(r.abs_path));
     if (!rows.length) {
       res.status(400).json({ error: '没有可下载的图片' });

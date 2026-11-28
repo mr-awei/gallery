@@ -13,7 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { getImage } from '../library.js';
-import { encode, persistEdit } from './edit.js';
+import { bakeOps, encode, persistEdit } from './edit.js';
+import * as nd from './nondestructive.js';
 
 export const INPAINT_MAX_EDGE = 1200;
 export const MASK_MAX_BYTES = 8 * 1024 * 1024;
@@ -138,6 +139,12 @@ export async function inpaintImage(id, opts = {}) {
   if (!fs.existsSync(row.abs_path)) throw new Error('本地文件不存在');
   const maskBuf = parseMaskDataUrl(opts.mask);
   if (!maskBuf) throw new Error('蒙版不是合法的 PNG：请重新涂出要擦除的区域');
+
+  /**
+   * 蒙版是在「当前画面」（套用操作链后的预览）上涂的，像素却要打到原图上：
+   * 不先烘平操作链，擦除位置就会整体错位。裁切/调色一直有这一步，这里以前漏了。
+   */
+  if (opts.saveMode !== 'copy' && nd.opsVersion(id) > 0) await bakeOps(id);
 
   const { data: rgba, info } = await sharp(row.abs_path, { failOn: 'none', animated: false })
     .rotate()

@@ -1,6 +1,6 @@
 # 图库 TuKu
 
-[![版本](https://img.shields.io/badge/version-1.2.30-2563eb.svg)](https://github.com/mr-awei/gallery/releases/latest)
+[![版本](https://img.shields.io/badge/version-1.2.31-2563eb.svg)](https://github.com/mr-awei/gallery/releases/latest)
 [![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-5b6472.svg)](#1-它是什么)
 [![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f.svg)](#4-架构与数据流)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933.svg)](#11-从源码运行)
@@ -20,7 +20,7 @@
 | 指标 | 数值 | 说明 |
 | --- | --- | --- |
 | 设计规模 | 百万级 | worker 池 + 批量事务 + 单次解码 + 增量扫描 |
-| 验证覆盖 | 单测 607 · 冒烟 152/152 · 基准 15/15 · 四闸类型 | `npm run verify` 一条命令跑完，CI 同款 |
+| 验证覆盖 | 单测 608 · 冒烟 152/152 · 基准 15/15 · 四闸类型 | `npm run verify` 一条命令跑完，CI 同款 |
 | 已知缺口 | P1 2 · P2 1 · P3 1（另 7 条已修） | 逐条列在文档 06 节，含代码位置 / 影响 / 成本 |
 | 竞品对标 | 单机 90.8 / 远期 87.1 | 13 维第 1（8 竞品）；17 维按目标值 87.1 第 1、按当前进度 75.5 第 3；Eagle 为 83.5 / 72.5 |
 | 类型检查 | electron + server + routes + server-lib 全覆盖 | 逐文件 `@ts-check`，由 lint 强制守门 |
@@ -341,7 +341,7 @@ flowchart TB
 | 桌面与系统集成 | 7 | 93 | 80 | 30 | 热键 / 托盘 / 动态壁纸 / 拖出，最大优势 |
 | 性能与规模 | 9 | 88 | 88 | 85 | API p95 个位数毫秒，DOM 与布局计算都不随库增长；百万级未验收 |
 | 数据安全与可恢复 | 8 | 90 | 80 | 85 | 备份校验 + 双栈撤销 + 外键 + 完整性自检 |
-| 稳定性与工程质量 | 7 | 89 | 82 | 85 | 契约 47/54 + 607 单测 + 152 冒烟；本轮修掉 22 项复查缺陷 |
+| 稳定性与工程质量 | 7 | 89 | 82 | 85 | 契约 47/54 + 608 单测 + 152 冒烟；连续两轮只修不加，共 40 项复查缺陷全修 |
 | 易用性与界面 | 5 | 85 | 92 | 75 | 25 个弹窗统一焦点陷阱与 aria；主网格 roving tabindex + 方向键已补 |
 | 文档与交付 | 3 | 85 | 85 | 75 | 172 条内置教程 + `/api/docs` 自动生成，但安装包仍未签名 |
 
@@ -480,7 +480,7 @@ web/src/           React 前端
 plugins/           4 个随包官方插件（plugin.json + ESM 入口）+ _market 索引
 extension/         浏览器扩展（随安装包以 extraResources 分发）
 assets/samples/    示例素材（随安装包分发到 samples/）
-test/              单测（node:test，469 例）
+test/              单测（node:test，608 例）
 scripts/           冒烟、基准、发布、维护脚本；lint.mjs 负责类型闸守门
 docs/              评测与路线图.html（评分 / 缺点 / 交付顺序）、产品介绍.html（面向用户的功能介绍）
 ```
@@ -492,7 +492,7 @@ docs/              评测与路线图.html（评分 / 缺点 / 交付顺序）�
 | `npm run build` | 构建前端到 `dist/web` |
 | `npm run typecheck` | 四段 tsconfig 全量类型检查（Web / Node / 纯函数库 / server-lib） |
 | `npm run lint` | ESLint + 自定义语法检查 + 类型闸 pragma 校验 |
-| `npm run unit` | Node 原生 test runner，607 例 |
+| `npm run unit` | Node 原生 test runner，608 例 |
 | `npm run smoke` | 接口冒烟（会起临时服务），152 项 |
 | `npm run bench` | 性能基准：临时库灌 20 万行，打真实接口取 p50 / p95；另含调色预览与 CLIP |
 | `npm run bench:quick` | 2 万行快速版（约 7 秒，已接入 `verify`） |
@@ -513,7 +513,7 @@ docs/              评测与路线图.html（评分 / 缺点 / 交付顺序）�
 | --- | --- | --- |
 | 静态检查 | `npm run lint` | 282 个文件，0 错误 / 0 告警；`electron/**`、`server/lib/**`、`server/routes/**` 缺 `@ts-check` 直接失败 |
 | 类型 | `npm run typecheck` | Web / Node / 纯函数库 / server-lib 四套 tsconfig 通过 |
-| 单测 | `npm run unit` | 607/607（鉴权、颜色搜索、CLIP 索引、HNSW 召回、人脸几何、RAW/PSD、模型清单、插件市场、名称模板、LAN、回收站、相似检索、非破坏几何、外键级联、接口文档、夜间时段、瀑布流布局、详情页取图、出站地址校验等） |
+| 单测 | `npm run unit` | 608/608（鉴权、颜色搜索、CLIP 索引、HNSW 召回、人脸几何、RAW/PSD、模型清单、插件市场、名称模板、LAN、回收站、相似检索、非破坏几何、外键级联、接口文档、夜间时段、瀑布流布局、详情页取图、出站地址校验等） |
 | 冒烟 | `npm run smoke` | 152/152（含收件箱、颜色旗标、无限画布数据、CSV 导回与撤销） |
 | 基准 | `npm run bench:quick` | 15/15 达标 |
 | 人工清单 | `npm run verify:manual` | 11 个脚本登记齐全，实跑 1 个无头脚本 |

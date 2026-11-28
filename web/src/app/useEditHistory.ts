@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { api } from '../api';
 import type { LightboxState } from '../hooks/useLightbox';
@@ -24,6 +24,8 @@ type Options = {
   refreshStats: () => void;
   reloadTags: () => void;
   showToast: Toast;
+  /** 当前正看着的那张图（灯箱当前项）：Ctrl+Z 要撤的是它，不是全库最近一次编辑 */
+  focusedId?: number;
 };
 
 /**
@@ -33,7 +35,7 @@ type Options = {
  * 撤销栈的 Ctrl+Z / Ctrl+Shift+Z 监听（effect）也在这里，位于 job 事件订阅之后 ——
  * 与拆分前一致。
  */
-export function useEditHistory({ setItems, setLb, load, refreshStats, reloadTags, showToast }: Options) {
+export function useEditHistory({ setItems, setLb, load, refreshStats, reloadTags, showToast, focusedId }: Options) {
   const patchItem = useCallback(
     (updated: ImageItem) => {
       setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
@@ -73,9 +75,35 @@ export function useEditHistory({ setItems, setLb, load, refreshStats, reloadTags
    * 现在服务端每次写回前都会留一份备份（edit_history），这里一键还原。
    * 撤销是可逆的：撤掉的这一步进重做栈，反复误操作可以连着退好几步。
    */
+  const pendingUndo = useRef(false);
   const undoEdit = useCallback(async () => {
+    // 一次 Ctrl+Z 只撤一步：以前全局有两处 keydown 监听，连撤两步还没提示
+    if (pendingUndo.current) return;
+    pendingUndo.current = true;
     try {
-      const st = await api.lastUndo();
+      /**
+       * 顺序很关键：
+       * 1) 当前这张图有非破坏编辑 → 撤它的最后一步（原图没动过，摘掉记录即可）。
+       *    以前这条链路完全够不到 Ctrl+Z，结果是「撤的是另一张图的物理写回」，
+       *    用户以为撤掉了自己刚做的裁切。
+       * 2) 否则按「当前这张图」的物理编辑撤销（灯箱里只动这张图）；
+       * 3) 没有聚焦图（在图库列表里）才退回全库最近一次编辑。
+       */
+      const targetId = Number(focusedId) || 0;
+      if (targetId) {
+        try {
+          const ops = await api.editOps(targetId);
+          if (ops && ops.editOps > 0) {
+            const r = await api.undoEditOp(targetId);
+            if (r.item) patchItem(r.item);
+            showToast(i18n.t('k069f0b3f', { p0: i18n.t('k096cbe88'), p1: '', p2: '' }));
+            return;
+          }
+        } catch {
+          /* 拿不到操作链就走下面的物理撤销 */
+        }
+      }
+      const st = await api.lastUndo(targetId || undefined);
       if (!st.canUndo || !st.last) {
         showToast(i18n.t('kd9e078d5'));
         return;
@@ -91,8 +119,10 @@ export function useEditHistory({ setItems, setLb, load, refreshStats, reloadTags
       refreshStats();
     } catch (err) {
       showToast(i18n.t('k5b0be54d', { p0: (err as Error).message }));
+    } finally {
+      pendingUndo.current = false;
     }
-  }, [load, patchItem, refreshStats, showToast]);
+  }, [focusedId, load, patchItem, refreshStats, showToast]);
 
   /** 重做刚撤销的一步（服务端保留 redo 栈，不是「撤销就没了」） */
   const redoEdit = useCallback(async () => {

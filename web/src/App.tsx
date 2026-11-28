@@ -217,6 +217,8 @@ export default function App() {
   // effect 23：单张替换 + 编辑撤销/重做（含 Ctrl+Z / Ctrl+Shift+Z 监听）
   const { patchItem, dropTagOnImage, undoEdit } = useEditHistory({
     setItems, setLb, load, refreshStats, reloadTags, showToast,
+    // Ctrl+Z 撤的是「正看着的这张图」：不给这个 id，它会去回滚全库最近一次编辑
+    focusedId: lb?.items[lb.index]?.id,
   });
 
   const { stackSelection, stackDropOnImage, ungroupStackAt } = useStacks({
@@ -250,7 +252,7 @@ export default function App() {
   const { hoverIdRef } = useAppKeyBindings({
     showToast, palette: ui.palette, setPalette, lb, setLb, setView, items, total, selected, setSelected,
     helpOpen: dialogs.helpOpen, setHelpOpen: dialogs.setHelpOpen,
-    setQuickClassifyIds: dialogs.setQuickClassifyIds, bulk, openItem, selectAllMatching, undoEdit,
+    setQuickClassifyIds: dialogs.setQuickClassifyIds, bulk, openItem, selectAllMatching, view,
   });
 
   // effect 25：读取默认增强模型（大图预览里的「画质增强」用它）

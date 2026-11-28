@@ -169,12 +169,20 @@ test('只读分享令牌：能浏览、不能上传、可撤销、带过期时�
   assert.equal(listJson.ok, true);
   assert.ok(Array.isArray(listJson.items));
 
-  // 上传必须被拒绝
+  // 上传必须被拒绝。
+  // 两道闸各有各的说法：写操作根本不接受 `?token=`（会进代理日志 / Referer / 浏览器历史），
+  // 所以带 query 令牌的 POST 是 401；走请求头的令牌仍由 scope 拦成 403。
   const up = await fetch(`${base}/api/lan/upload?filename=x.jpg&token=${encodeURIComponent(share.token)}`, {
     method: 'POST',
     body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
   });
-  assert.equal(up.status, 403, '只读令牌不能上传');
+  assert.equal(up.status, 401, '写操作不接受 query 令牌');
+  const upHeader = await fetch(`${base}/api/lan/upload?filename=x.jpg`, {
+    method: 'POST',
+    headers: { 'x-lan-token': share.token },
+    body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+  });
+  assert.equal(upHeader.status, 403, '只读令牌不能上传');
 
   // 撤销后立即失效
   assert.equal(revokeShareTokens(), 1);

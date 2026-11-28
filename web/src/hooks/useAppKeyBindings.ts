@@ -31,7 +31,7 @@ export function useAppKeyBindings({
   bulk,
   openItem,
   selectAllMatching,
-  undoEdit,
+  view,
 }: {
   showToast: Toast;
   palette: 'command' | 'filter' | null;
@@ -49,7 +49,8 @@ export function useAppKeyBindings({
   bulk: (action: string, tag?: string) => Promise<void>;
   openItem: (item: ImageItem, pool?: ImageItem[], full?: boolean) => void;
   selectAllMatching: () => Promise<void>;
-  undoEdit: () => Promise<void>;
+  /** 当前顶层视图：只有图库/收藏这两个网格视图才认 Delete / Ctrl+A */
+  view: View;
 }) {
   /* 全局快捷键表：默认值 + 用户在设置里改过的键位（改完立即生效，无需重启） */
   const { keymap } = useKeymap();
@@ -126,6 +127,12 @@ export function useAppKeyBindings({
       if (lb) return; // 大图内自己的快捷键优先，别在这里抢
       // 全屏工作台（批量裁切 / 调色台）里按键归它自己：否则 Delete 会把背后的选中项删掉
       if (document.querySelector('.crop-studio, .cr-room')) return;
+      /**
+       * 只有图库/收藏这两个网格视图才认 Delete / Ctrl+A。
+       * 选中集是「图库的」，切到画布/时间线/设置后它还留着（queryKey 没变就不会清空），
+       * 在画布上按 Delete 删节点时，背后那批图会被一起丢进回收站 —— 所以这里必须看视图。
+       */
+      const gridActive = view === 'gallery' || view === 'favorites';
       // 空格快速预览（Eagle 的手感）：鼠标停在谁身上就预览谁；没悬停时用选中项 / 第一张。
       // 卡片自身聚焦时空格是「勾选」，让位给它，避免一次按键干两件事。
       if (matchesBinding(e, keymap.quickPreview)) {
@@ -158,21 +165,17 @@ export function useAppKeyBindings({
         if (selected.size) setSelected(new Set());
         return;
       }
-      if ((matchesBinding(e, keymap.delete) || e.key === 'Backspace') && selected.size) {
+      if ((matchesBinding(e, keymap.delete) || e.key === 'Backspace') && selected.size && gridActive) {
         e.preventDefault();
         void bulk('delete');
         return;
       }
-      if (matchesBinding(e, keymap.selectAll) && (items.length || total)) {
+      if (matchesBinding(e, keymap.selectAll) && (items.length || total) && gridActive) {
         e.preventDefault();
         void selectAllMatching();
         return;
       }
-      // 撤销最近一次覆盖写回的编辑（调色台 / 裁切台内部另有自己的撤销）
-      if (matchesBinding(e, keymap.undo)) {
-        e.preventDefault();
-        void undoEdit();
-      }
+      // 撤销归 useEditHistory 的监听负责：以前这里也接了一份，一次 Ctrl+Z 会连撤两步
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -194,7 +197,7 @@ export function useAppKeyBindings({
     setView,
     showToast,
     total,
-    undoEdit,
+    view,
   ]);
 
   return { hoverIdRef };

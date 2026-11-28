@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { db, getSettings, withTransaction } from '../db.js';
+import { db, getLibraryGeneration, getSettings, withTransaction } from '../db.js';
 import * as clip from '../clip.js';
 import { invalidateQuality } from '../quality.js';
 import {
@@ -17,12 +17,31 @@ import {
 } from '../library.js';
 import { kindOfPath } from './media-kind.js';
 
-/** 删除前把整行 images 快照塞进回收站：恢复时才能还原全部列（见 restoreFromTrash） */
+/**
+ * 删除前把整行 images 快照塞进回收站：恢复时才能还原全部列（见 restoreFromTrash）。
+ *
+ * image_folders / item_tags 是 ON DELETE CASCADE（item_tags 由 tags 列的触发器重建，
+ * 所以只要 tags 在就会自己长回来）；文件夹归属不在 images 行里，必须单独存一份，
+ * 否则「删除 → 一键恢复」之后图回到库却从所有文件夹里消失。
+ */
 function snapshotOf(row) {
   try {
-    return JSON.stringify(row || {});
+    let folders = [];
+    try {
+      folders = db
+        .prepare('SELECT folder_id FROM image_folders WHERE image_id = ?')
+        .all(Number(row?.id))
+        .map((r) => r.folder_id);
+    } catch {
+      /* 旧库没有 image_folders 表：按无归属处理 */
+    }
+    return JSON.stringify({ ...(row || {}), __folders: folders });
   } catch {
-    return '';
+    try {
+      return JSON.stringify(row || {});
+    } catch {
+      return '';
+    }
   }
 }
 
@@ -242,7 +261,20 @@ export async function restoreFromTrash(id) {
   if (!fs.existsSync(row.trash_path)) throw new Error('回收站里的文件已丢失');
   let target = row.origin_path;
   if (fs.existsSync(target)) {
-    target = target.replace(/(\.\w+)$/, `_恢复${Date.now().toString(36)}$1`);
+    /**
+     * 目标被占用时改名让位。以前用 `/(\.\w+)$/` 拼后缀：没有扩展名的素材（部分字体 /
+     * 3D / 无后缀资源）匹配不上，target 仍是原路径，Windows 的 rename 会直接
+     * **覆盖**占用者 —— 又一次不可恢复的误删。这里改成循环探到不存在的名字。
+     */
+    const dir = path.dirname(target);
+    const base = path.basename(target);
+    const ext = path.extname(base);
+    const stem = ext ? base.slice(0, -ext.length) : base;
+    let n = 1;
+    do {
+      target = path.join(dir, `${stem}_恢复${n}${ext}`);
+      n += 1;
+    } while (fs.existsSync(target));
   }
   await renameWithRetry(row.trash_path, target);
   let newId;
@@ -282,8 +314,23 @@ export async function restoreFromTrash(id) {
           `INSERT INTO images(${cols.join(', ')}) VALUES (${cols.map(() => '?').join(',')})`
         )
         .run(...cols.map((k) => next[k]));
+      const restoredId = Number(info.lastInsertRowid);
+      // 文件夹归属按快照补回：image_folders 是 CASCADE，删图时已经清空，
+      // 不补的话「恢复」只把图放回库，用户会发现它从所有文件夹里消失了。
+      const folderIds = Array.isArray(snap.__folders) ? snap.__folders : [];
+      if (folderIds.length && tableCols.size) {
+        const insFolder = db.prepare(
+          'INSERT OR IGNORE INTO image_folders(image_id, folder_id) VALUES (?, ?)'
+        );
+        const folderAlive = db.prepare('SELECT 1 AS x FROM folders WHERE id = ?');
+        for (const fid of folderIds) {
+          const n = Number(fid);
+          // 文件夹可能已被删掉：只补回还存在的
+          if (Number.isFinite(n) && folderAlive.get(n)) insFolder.run(restoredId, n);
+        }
+      }
       db.prepare('DELETE FROM trash WHERE id = ?').run(id);
-      return Number(info.lastInsertRowid);
+      return restoredId;
     });
   } catch (err) {
     // 记录没写成：把文件放回回收站，保持记录与文件仍然一致
@@ -376,6 +423,12 @@ export async function clearLibrary() {
   const cleared = [];
   const failed = [];
   const now = new Date().toISOString();
+  /** 清空是跨大量 await 的长任务：切库后按旧 id 删行会删到新库的同号图 */
+  const gen = getLibraryGeneration();
+  /** 已搬进回收站的文件：中途切库要能搬回去 */
+  const moved = [];
+  /** 回收站行先攒着，最后和 images 删除放进同一个事务（避免「文件走了、行还在」） */
+  const pendingTrash = [];
 
   const exists = (p) =>
     fsp
@@ -383,8 +436,15 @@ export async function clearLibrary() {
       .then(() => true)
       .catch(() => false);
 
+  /** 切库时把已搬走的文件全部放回原位，然后中止 */
+  async function abortForSwitch() {
+    for (const m of moved) await fsp.rename(m.to, m.from).catch(() => {});
+    throw new Error('资源库在清空过程中被切换，本次清空已取消（已搬走的文件已放回原位）');
+  }
+
   // 异步搬文件：以前同步 rename 遍历全库，大库清空时整个服务（含界面请求）都卡住
   for (const row of rows) {
+    if (gen !== getLibraryGeneration()) await abortForSwitch();
     const managed = isManagedPath(row.abs_path, settings) && (await exists(row.abs_path));
     if (managed) {
       const base = path.basename(row.abs_path);
@@ -393,24 +453,8 @@ export async function clearLibrary() {
       if (await exists(target)) target = path.join(trashDir, `${Date.now().toString(36)}_${base}`);
       try {
         await fsp.rename(row.abs_path, target);
-        insert.run(
-          row.id,
-          row.title,
-          row.abs_path,
-          target,
-          row.source,
-          row.keyword,
-          row.width,
-          row.height,
-          row.size_bytes,
-          row.mime,
-          row.phash,
-          row.tags,
-          row.favorite,
-          '清空图库',
-          now,
-          snapshotOf(row)
-        );
+        moved.push({ from: row.abs_path, to: target });
+        pendingTrash.push({ row, target });
       } catch (err) {
         console.error('[trash] 清空图库时移动失败', row.abs_path, err.message);
         failed.push({ id: row.id, path: row.abs_path, error: err.message });
@@ -420,8 +464,32 @@ export async function clearLibrary() {
     cleared.push(row);
   }
 
-  // 只删除确认已搬进回收站的记录，且一次性事务提交
+  if (gen !== getLibraryGeneration()) await abortForSwitch();
+
+  // 回收站行与 images 删除同一事务：以前 insert 逐行自动提交，进程在两者之间退出
+  // 就会留下「文件已进回收站、图库里还看得见」的半删除态，而 trash 目录被扫描排除，
+  // 这条记录永远修不回来。
   withTransaction(() => {
+    for (const { row, target } of pendingTrash) {
+      insert.run(
+        row.id,
+        row.title,
+        row.abs_path,
+        target,
+        row.source,
+        row.keyword,
+        row.width,
+        row.height,
+        row.size_bytes,
+        row.mime,
+        row.phash,
+        row.tags,
+        row.favorite,
+        '清空图库',
+        now,
+        snapshotOf(row)
+      );
+    }
     for (const row of cleared) del.run(row.id);
   });
 

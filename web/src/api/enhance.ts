@@ -98,6 +98,11 @@ export const enhanceAPI = {
     request<{ ok: boolean; cleared: number; item: ImageItem }>(`/api/images/${id}/edits/clear`, {
       method: 'POST',
     }),
+  /** 撤销非破坏操作链的最后一步（Ctrl+Z 在灯箱里用：撤的是「当前这张图」） */
+  undoEditOp: (id: number) =>
+    request<{ ok: boolean; undone: number; item: ImageItem }>(`/api/images/${id}/edits/undo`, {
+      method: 'POST',
+    }),
   // 裁切：ratio 预设（'1:1'/'16:9'…）会先做焦点检测再裁；'free'/'orig' 需带归一化框 rect
   // 追加 saveMode:'copy' + targetDir 则另存副本到该目录，原图不动（addToLibrary 可把副本登记入库）
   // outWidth/outHeight：裁完重采样到指定像素（批量裁切台的「宽/高」，与单张裁切共用）

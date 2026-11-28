@@ -447,6 +447,40 @@ export function Timeline({ onToast, onOpen }: Props) {
     el.style.top = `${Math.max(4, Math.min(ctxMenu.y, window.innerHeight - r.height - 4))}px`;
   }, [ctxMenu]);
 
+  /**
+   * 右键写操作的本地回写：页面持有的是独立快照（days 只在 loadDay/refreshAll 时重建），
+   * 不回写的话收藏/标签/旋转看着「没反应」，删除后卡片还在、点开直接 404。
+   */
+  const patchDayItem = useCallback((updated: ImageItem) => {
+    setDays((prev) => {
+      const next: Record<string, DayState> = {};
+      for (const [day, st] of Object.entries(prev)) {
+        next[day] = st.items.some((it) => it.id === updated.id)
+          ? { ...st, items: st.items.map((it) => (it.id === updated.id ? updated : it)) }
+          : st;
+      }
+      return next;
+    });
+  }, []);
+
+  const dropDayItem = useCallback((id: number) => {
+    setDays((prev) => {
+      const next: Record<string, DayState> = {};
+      for (const [day, st] of Object.entries(prev)) {
+        if (!st.items.some((it) => it.id === id)) {
+          next[day] = st;
+          continue;
+        }
+        next[day] = {
+          ...st,
+          items: st.items.filter((it) => it.id !== id),
+          total: Math.max(0, st.total - 1),
+        };
+      }
+      return next;
+    });
+  }, []);
+
   /** 时间线卡片右键：完整对齐图库卡片的菜单 */
   const openItemMenu = useCallback(
     (e: React.MouseEvent, item: ImageItem, pool: ImageItem[]) => {
@@ -473,7 +507,8 @@ export function Timeline({ onToast, onOpen }: Props) {
             label: item.favorite ? i18n.t('kf22cec28') : i18n.t('kae336cd0'),
             icon: '♥',
             action: run(async () => {
-              await api.patch(item.id, { favorite: !item.favorite });
+              const updated = await api.patch(item.id, { favorite: !item.favorite });
+              patchDayItem(updated);
               onToast(item.favorite ? i18n.t('kf22cec28') : i18n.t('kae336cd0'));
             }),
           },
@@ -482,8 +517,8 @@ export function Timeline({ onToast, onOpen }: Props) {
             icon: '🖼',
             action: run(async () => { await api.wallpaper(item.id); onToast(i18n.t('kb91e3e16')); }),
           },
-          { label: i18n.t('k0d403239'), icon: '↻', action: run(async () => { await api.rotateImage(item.id, 'cw'); onToast(i18n.t('k015f7038')); }) },
-          { label: i18n.t('k9b95ba68'), icon: '↺', action: run(async () => { await api.rotateImage(item.id, 'ccw'); onToast(i18n.t('k015f7038')); }) },
+          { label: i18n.t('k0d403239'), icon: '↻', action: run(async () => { patchDayItem((await api.rotateImage(item.id, 'cw')).item); onToast(i18n.t('k015f7038')); }) },
+          { label: i18n.t('k9b95ba68'), icon: '↺', action: run(async () => { patchDayItem((await api.rotateImage(item.id, 'ccw')).item); onToast(i18n.t('k015f7038')); }) },
           {
             label: i18n.t('k866748d6'),
             icon: '🏷',
@@ -491,7 +526,7 @@ export function Timeline({ onToast, onOpen }: Props) {
               const input = await promptDialog(i18n.t('kddffd4cb'), (item.tags || []).join(', '));
               if (input === null) return;
               const list = input.split(/[,，]/).map((t) => t.trim()).filter(Boolean);
-              await api.patch(item.id, { tags: list });
+              patchDayItem(await api.patch(item.id, { tags: list }));
               onToast(i18n.t('kb69b12c9', { p0: list.length }));
             }),
           },
@@ -569,13 +604,14 @@ export function Timeline({ onToast, onOpen }: Props) {
             action: run(async () => {
               if (!(await confirmDialog(i18n.t('kc8cae2a6')))) return;
               await api.remove(item.id);
+              dropDayItem(item.id);
               onToast(i18n.t('k1e96a9c8'));
             }),
           },
         ],
       });
     },
-    [onOpen, onToast]
+    [dropDayItem, onOpen, onToast, patchDayItem]
   );
 
   const loadSummary = useCallback(async () => {

@@ -24,6 +24,7 @@ import { decodeHeifBuffer, decodeHeifFile } from './lib/heif.js';
 import { parseExif } from './lib/exif.js';
 import { resolveTakenAt } from './lib/taken-at.js';
 import * as nd from './lib/nondestructive.js';
+import { hiddenImagesClause } from './lib/privacy.js';
 
 const jpegtran = typeof jpegtranPkg === 'string' ? jpegtranPkg : jpegtranPkg.default;
 
@@ -537,6 +538,8 @@ async function rotateImageInner(id, dir = 'cw') {
   const row = getImage(id);
   if (!row || !row.abs_path) throw new Error('图片不存在');
   if (!fs.existsSync(row.abs_path)) throw new Error('本地文件不存在');
+  // 解码可能持续几百毫秒，写回前用它确认库没被切走
+  const gen = getLibraryGeneration();
 
   // 非破坏模式：只记一步旋转，原文件保持字节不变（导出/下载时套用渲染结果）
   if (nd.nonDestructiveOn()) {
@@ -602,7 +605,16 @@ async function rotateImageInner(id, dir = 'cw') {
     info = r.info;
   }
 
-  pushEditBackup(row, 'rotate');
+  /**
+   * 必须 await：pushEditBackup 内部第一步就是把原图 copyFile 到备份区，
+   * 不 await 的话它会和下面的 rename 抢同一个文件 —— 备份里存的可能是「已经转好」的字节，
+   * 撤销旋转反而再转一次；Windows 上还可能 EBUSY 被内部 catch 吞掉，变成「编辑成功但没有备份」。
+   */
+  await pushEditBackup(row, 'rotate');
+  // 写回前的最后一道切库校验：db 是活绑定，切库后按 id UPDATE 会改到新库的同号图
+  if (gen !== getLibraryGeneration()) {
+    throw new Error('资源库已切换，本次旋转已中止（原图未被修改）');
+  }
   await writeFileAtomic(row.abs_path, data);
 
   const newHash = await computePHash(data).catch(() => '');
@@ -614,15 +626,24 @@ async function rotateImageInner(id, dir = 'cw') {
   } catch {
     /* 保留递增兜底值 */
   }
+  // md5 必须跟着内容一起更新：importer 的「外部改名/移动」重定位要靠它做内容校验，
+  // 不更新的话编辑过的图一旦被挪走就永远认不回来
+  const newMd5 = md5Buffer(data);
   db.prepare(
-    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ? WHERE id = ?'
-  ).run(info.width, info.height, data.length, newHash, fsMtime, id);
+    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ?, md5 = ? WHERE id = ?'
+  ).run(info.width, info.height, data.length, newHash, fsMtime, newMd5, id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, row.abs_path); // 内容已改变，重建深度特征
   invalidateQuality(id); // 清晰度缓存同步失效，下次分组时重算
 
   // 旧的缩略图已过期，删除后按需重新生成
   await removeThumbFiles(id, row.thumb);
+  // 非破坏派生图也是按旧原图渲染的，物理旋转后同样作废
+  try {
+    nd.removeDerived(id);
+  } catch {
+    /* 清不掉不影响本次写回 */
+  }
 
   return toDTO(getImage(id));
 }
@@ -768,6 +789,25 @@ export function toDTO(row) {
 
 export function getImage(id) {
   return db.prepare('SELECT * FROM images WHERE id = ?').get(id);
+}
+
+/**
+ * 按 id 取「当前可见」的图。
+ *
+ * 隐私夹（文件夹密码）的产品承诺是「从所有列表、搜索、统计里排除」——只过滤列表 SQL
+ * 是不够的：知道 id 就能直接读原图、批量打包、走局域网端口，等于锁了个寂寞。
+ * 所有「按 id 出文件」的用户接口都应走这个函数；采集/后台任务仍可用 getImage。
+ */
+export function getVisibleImage(id) {
+  const row = getImage(id);
+  if (!row) return null;
+  const hidden = hiddenImagesClause();
+  if (!hidden) return row;
+  // hidden.sql 是「未被隐藏」的谓词：查得到才说明对当前会话可见
+  const ok = db
+    .prepare(`SELECT 1 AS x FROM images WHERE id = ? AND ${hidden.sql} LIMIT 1`)
+    .get(Number(id), ...hidden.params);
+  return ok ? row : null;
 }
 
 export const KEEP_REASONS = {
@@ -930,6 +970,18 @@ export async function ingest(params, settings = getSettings()) {
   if (libGeneration != null && libGeneration !== getLibraryGeneration()) {
     return { ok: false, reason: KEEP_REASONS.cancelled };
   }
+  /**
+   * 第二道保护：INSERT 之后还要经过缩略图、pHash、CLIP、主色四次 await，
+   * db 是活绑定、两个库的 id 又都从 1 起 —— 中途切库后再按 id 删/改，
+   * 打到的就是新库里**号码相同的另一张图**（静默、不可恢复）。
+   * 发现代数变了只清理本次产生的文件，绝不碰数据库。
+   */
+  const staleLibrary = () => libGeneration != null && libGeneration !== getLibraryGeneration();
+  const abortForSwitch = async (thumbPath) => {
+    if (thumbPath) await cleanupQuietly(thumbPath, '缩略图');
+    if (buffer || copyToStorage) await cleanupQuietly(finalPath, '回滚素材副本');
+    return { ok: false, reason: KEEP_REASONS.cancelled };
+  };
 
   // —— 入库：缩略图 / pHash / 主色统一从「缩略图」派生，避免对原图重复解码 ——
   // 旧实现对大图解码 3 次（pHash、缩略图、主色各一次），导入大量相机原图时极慢。
@@ -1012,6 +1064,7 @@ export async function ingest(params, settings = getSettings()) {
 
   // pHash 查重（采集场景）：命中则撤销本次入库（删记录 + 缩略图 + 已落盘文件）
   if (phash && !skipPhashDupe) {
+    if (staleLibrary()) return abortForSwitch(thumb);
     const dupId = findDuplicateByPhash(phash, threshold);
     if (dupId) {
       db.prepare('DELETE FROM images WHERE id = ?').run(id);
@@ -1028,6 +1081,8 @@ export async function ingest(params, settings = getSettings()) {
   if (!skipPhashDupe && clip.clipReady()) {
     try {
       const vec = await clip.embedImage(finalPath);
+      // 向量编码动辄几百毫秒，这里再确认一次库没被切走（否则下面删的是新库的行）
+      if (staleLibrary()) return abortForSwitch(thumb);
       const dup = await clip.topSimilar(vec, { k: 1, minCos: 0.965 });
       if (dup.length) {
         db.prepare('DELETE FROM images WHERE id = ?').run(id);
@@ -1048,6 +1103,7 @@ export async function ingest(params, settings = getSettings()) {
     ''
   );
   if (settings.aiFilterEnabled !== false && score < Number(settings.scoreThreshold)) {
+    if (staleLibrary()) return abortForSwitch(thumb);
     db.prepare('DELETE FROM images WHERE id = ?').run(id);
     if (thumb) await cleanupQuietly(thumb, '缩略图');
     if (buffer || copyToStorage) await cleanupQuietly(finalPath, '回滚素材副本');
@@ -1066,6 +1122,9 @@ export async function ingest(params, settings = getSettings()) {
       /* 主色提取失败不影响入库 */
     }
   }
+
+  // 主色来自 computeDominant 的一次 await：写库前最后复核一次库代数
+  if (staleLibrary()) return abortForSwitch(thumb);
 
   // 一次性回填缩略图 / pHash / 主色 / 评分（减少多次 UPDATE）
   const setCols = ['score = ?', 'score_reason = ?'];

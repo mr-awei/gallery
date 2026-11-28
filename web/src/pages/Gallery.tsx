@@ -15,7 +15,7 @@ import { IconWarning, IconImages, IconGear, IconRotateCcw, IconGlobe, IconFolder
 import Select from '../components/Select';
 import ToolbarCustomizer from '../components/ToolbarCustomizer';
 import { usePinnedActions } from '../lib/pinned';
-import { IMAGE_MIME, TAG_MIME } from '../lib/dnd';
+import { IMAGE_MIME, TAG_MIME, idsFromDataTransfer, registerDragPath } from '../lib/dnd';
 import i18n from '../i18n';
 
 /**
@@ -568,6 +568,12 @@ function Gallery(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmpIds, resolvedItems]);
 
+  // 系统拖出（桌面端）回到窗口时 drop 里只有文件路径：登记「路径 → id」供落点反查，
+  // 否则拖卡片到侧栏文件夹在桌面端永远没反应
+  useEffect(() => {
+    for (const it of items) registerDragPath(it.path, it.id);
+  }, [items]);
+
   // 选中集合不变时保持同一数组引用：每次渲染新建数组会让 ImageCard 的 memo 全部失效
   const dragIds = useMemo(() => (selected.size > 1 ? Array.from(selected) : null), [selected]);
   const listStart = Math.max(0, Math.min(listWin.start, Math.max(0, items.length - 1)));
@@ -1088,12 +1094,7 @@ function Gallery(props: Props) {
                   return;
                 }
                 if (props.manualSort || !props.onStackDrop) return;
-                const raw = e.dataTransfer.getData(IMAGE_MIME);
-                if (!raw) return;
-                const ids = raw
-                  .split(',')
-                  .map((s) => Number(s))
-                  .filter((n) => Number.isFinite(n) && n > 0);
+                const ids = idsFromDataTransfer(e.dataTransfer);
                 if (!ids.length || ids.includes(it.id)) return;
                 e.preventDefault();
                 e.stopPropagation();

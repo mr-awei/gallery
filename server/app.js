@@ -351,12 +351,29 @@ export function buildApp({ desktop = false } = {}) {
   const BODY_CAP_BIG = 50 * 1024 * 1024;
   app.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
-    const declared = Number(req.headers['content-length'] || 0);
-    if (!declared) return next();
     const cap = BIG_BODY_PATHS.some((re) => re.test(req.path)) ? BODY_CAP_BIG : BODY_CAP_SMALL;
-    if (declared > cap) {
-      return res.status(413).json({ error: `请求体超过上限（${Math.round(cap / 1024 / 1024)}MB）` });
+    const declared = Number(req.headers['content-length'] || 0);
+    if (declared) {
+      if (declared > cap) {
+        return res.status(413).json({ error: `请求体超过上限（${Math.round(cap / 1024 / 1024)}MB）` });
+      }
+      return next();
     }
+    /**
+     * 分块传输（Transfer-Encoding: chunked）没有 Content-Length：以前这里直接放行，
+     * 那个「其余写操作 8MB 封顶」的上限就等于不存在，几十个并发就能吃掉几 GB 内存。
+     * 这里边收边数，超限直接 413 并断开。
+     */
+    let received = 0;
+    const onData = (chunk) => {
+      received += chunk.length;
+      if (received > cap) {
+        req.off('data', onData);
+        if (!res.headersSent) res.status(413).json({ error: `请求体超过上限（${Math.round(cap / 1024 / 1024)}MB）` });
+        req.destroy();
+      }
+    };
+    req.on('data', onData);
     next();
   });
   // 解析上限仍留 50MB：上面已经按路径做过更严的前置拒绝

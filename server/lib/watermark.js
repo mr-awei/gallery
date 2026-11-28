@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { getImage } from '../library.js';
-import { persistEdit } from './edit.js';
+import { bakeOps, persistEdit } from './edit.js';
+import * as nd from './nondestructive.js';
 import { parseExif } from './exif.js';
 import { resolveSystemFont, systemFonts } from './fonts.js';
 import { buildFieldText, DEFS, detectBrand, LOGO_BRANDS, WATERMARK_FIELDS, WATERMARK_FONTS } from './watermark-meta.js';
@@ -305,6 +306,12 @@ export async function watermarkImage(id, rawParams = {}) {
   if (!fs.existsSync(row.abs_path)) throw new Error('本地文件不存在，可能被移动或删除了');
   const params = normalizeParams(rawParams);
   if (params.style === 'none' && params.frame === 'none') throw new Error('请先选择一个水印样式或相框样式');
+  /**
+   * 覆盖写回前必须先把非破坏操作链烘平：
+   * 水印是按「当前画面」定位的，若原图还有未套用的裁切，覆盖后再套一次裁切
+   * 就会把水印裁掉或推到错位。crop/adjust 一直这么做，这两个入口以前漏了。
+   */
+  if (params.saveMode !== 'copy' && nd.opsVersion(id) > 0) await bakeOps(id);
   const r = await renderComposite(row.abs_path, params);
   const opts = { saveMode: params.saveMode, targetDir: params.targetDir, addToLibrary: params.addToLibrary };
   const out = await persistEdit(id, row, r.data, { width: r.width, height: r.height }, opts, r.tag);

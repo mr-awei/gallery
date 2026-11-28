@@ -93,6 +93,21 @@ function isSameOrigin(req) {
   return site === 'same-origin' || site === 'same-site' || site === 'none';
 }
 
+/**
+ * Host 必须指向本机。
+ *
+ * 单看 Sec-Fetch-Site 不够：任何脚本（curl、fetch 脚本）都能自填这个头；
+ * DNS rebinding 的页面在浏览器眼里更是「同源」，只是 Host 已经是攻击者域名。
+ * 两者都得过：请求必须「自称同源」**且**「确实连着本机端口」。
+ */
+function isLocalHost(req) {
+  const raw = String(req.headers.host || '').toLowerCase();
+  const host = raw.replace(/^\[|\]$/g, ''); // [::1]:3001 → ::1:3001
+  const at = host.lastIndexOf(':');
+  const name = at > 0 ? host.slice(0, at) : host;
+  return name === '127.0.0.1' || name === 'localhost' || name === '::1';
+}
+
 /** 挂在全局，内部只拦 /api/*：静态页面与 /live 渲染页本身不含敏感数据 */
 export function apiAuth(req, res, next) {
   if (!req.path.startsWith('/api/') && req.path !== '/api') return next();
@@ -108,12 +123,12 @@ export function apiAuth(req, res, next) {
     }
     return next();
   }
-  if (isSameOrigin(req)) return next();
+  if (isSameOrigin(req) && isLocalHost(req)) return next();
   // 端口探测用：无敏感信息，允许匿名
   if (req.path === '/api/health') return next();
   if (req.path === '/api/extension/ingest') {
     const origin = String(req.headers['origin'] || '').toLowerCase();
-    if (EXTENSION_ORIGINS.includes(origin)) return next();
+    if (EXTENSION_ORIGINS.includes(origin) && isLocalHost(req)) return next();
   }
   return res.status(401).json({ error: '未授权：缺少或无效的 API 令牌' });
 }

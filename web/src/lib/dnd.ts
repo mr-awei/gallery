@@ -13,3 +13,40 @@ export const TAG_MIME = 'application/x-tuku-tag';
 
 /** 文件夹：携带文件夹 id，用于同父级内拖动排序 */
 export const FOLDER_MIME = 'application/x-tuku-folder-id';
+
+/**
+ * 系统拖出再拖回窗口时（桌面端 dragOut 走的是原生拖拽），drop 事件里只有
+ * `dataTransfer.files`，自定义 MIME 一个字都拿不到 —— 于是「拖卡片到侧栏文件夹」
+ * 在桌面端永远没反应。这里维护一个 磁盘路径 → 素材 id 的小索引（只登记当前可见的卡片），
+ * drop 时按路径反查回 id。
+ */
+const pathIndex = new Map<string, number>();
+
+/** 拖拽开始时登记：一张图可能有多个 id（理论重名），后者覆盖前者即可 */
+export function registerDragPath(p: string | undefined, id: number) {
+  if (!p) return;
+  pathIndex.set(p.toLowerCase(), id);
+}
+
+/** 从拖拽数据里取图片 id：优先自定义 MIME，退回按文件路径反查 */
+export function idsFromDataTransfer(dt: DataTransfer | null | undefined): number[] {
+  if (!dt) return [];
+  const raw = dt.getData(IMAGE_MIME);
+  if (raw) {
+    const ids = raw
+      .split(',')
+      .map((s) => Number(s))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length) return ids;
+  }
+  const out: number[] = [];
+  const files = dt.files;
+  if (files && files.length) {
+    for (const f of Array.from(files)) {
+      const p = String((f as { path?: string }).path || f.name || '').toLowerCase();
+      const id = pathIndex.get(p);
+      if (id && !out.includes(id)) out.push(id);
+    }
+  }
+  return out;
+}

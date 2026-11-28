@@ -180,8 +180,8 @@
   </p>
   <div class="chips">
     <span class="chip">Audit date <b>2026-11-28</b></span>
-    <span class="chip">Code version <b>1.2.30</b></span>
-    <span class="chip">Size <b>628 files / 166,592 lines</b></span>
+    <span class="chip">Code version <b>1.2.31</b></span>
+    <span class="chip">Size <b>628 files / 167,045 lines</b></span>
     <span class="chip">Method <b>Code audit + measured benchmarks + 8-competitor comparison</b></span>
     <span class="chip">Companion doc <b><a href="./产品介绍.en.html">Feature overview (for end users)</a></b></span>
   </div>
@@ -274,7 +274,8 @@
     ② competitor Eagle 4.0 B22 (2026 Q4) shipped the AI Search plugin + Web API v2, lifting Eagle's AI dimension from 65 to 72 and slightly improving automation; Immich v3.4.0 (2026-11) broadened ML v2 GPU coverage; PhotoPrism enabled NVIDIA CUDA for all models in 2026-10;
     ③ <b>multilingual support shipped</b> (1.2.23): UI / tutorials / tray / backend errors / plugin metadata / docs are all bilingual, 4,681 strings, moving the multilingual dimension from 5 to 90 (+4.25 on the current 17-dimension score).
     ④ <b>The previous round (1.2.29 / 2026-11-19)</b> completed the capture inbox, color-label filtering, the infinite canvas and metadata CSV round-trip; these fill feature gaps without inflating dimension scores. Table count was corrected from 40 to 36 (a factual fix), local score 90.9 → 90.8.
-    ⑤ <b>This round (1.2.30 / 2026-11-28)</b> is correctness-only: a module-by-module re-read turned up 22 defects, all fixed. Two of them are P1 security issues (assets inside a locked subfolder could be listed through its parent folder; hex-form IPv6 mappings slipped past the private-address guard). The capture pipeline now falls back to the detail page to fetch the largest image available when the listing only offers a thumbnail. No new dimension capability, so <b>all four scores stay at 90.8 / 75.5 / 80.6 / 87.1</b>.
+    ⑤ <b>The 1.2.30 round (2026-11-28)</b> is correctness-only: a module-by-module re-read turned up 22 defects, all fixed. Two of them are P1 security issues (assets inside a locked subfolder could be listed through its parent folder; hex-form IPv6 mappings slipped past the private-address guard). The capture pipeline now falls back to the detail page to fetch the largest image available when the listing only offers a thumbnail.
+    ⑥ <b>This round (1.2.31 / 2026-11-28)</b> goes deeper: 18 more defects were found and all fixed, including 4 P0s (long-running jobs that switch libraries mid-way would apply deletes/updates to same-id rows of the new library; clearing a library mid-switch lost recycle-bin files; locked-folder images were still fetchable by id; a forged Host header could punch through API auth via DNS rebinding). The rest cluster around undo consistency, crop coordinates and write-back integrity. Still no new dimension capability, so <b>all four scores stay at 90.8 / 75.5 / 80.6 / 87.1</b> — fixing bugs does not make the product stronger, it only wins back the points it should already have had.
   </div>
 </section>
 
@@ -488,7 +489,7 @@
       <div class="dimcell"><small class="s8">82</small><div class="mini"><i style="width:82%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">80</small><div class="mini"><i style="width:80%;background:#60a5fa"></i></div></div>
-      <span class="cmt">DTO contract 47/54 in sync, 607 unit tests, 152 smoke tests, 15 benchmarks; verify runs in one command; 22 re-review defects fixed this round, including two security P1s</span></div>
+      <span class="cmt">DTO contract 47/54 in sync, 608 unit tests, 152 smoke tests, 15 benchmarks; verify runs in one command; two fix-only rounds in a row, 40 re-review defects fixed in total (4 P0s, 4 security-critical)</span></div>
     <div class="dimrow"><span class="dname">Usability and accessibility</span>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s9">92</small><div class="mini"><i style="width:92%;background:#34d399"></i></div></div>
@@ -583,7 +584,7 @@
     </div>
     <div class="card">
       <h3><span class="n">09</span>There are real quality gates</h3>
-      <p>DTO contract 47/54 in sync, <b>607</b> unit tests, <b>152</b> smoke tests, <b>15</b> benchmarks, plus four typecheck configs and one lint pass (282 files); <code>npm run verify</code> runs it all in one command.</p>
+      <p>DTO contract 47/54 in sync, <b>608</b> unit tests, <b>152</b> smoke tests, <b>15</b> benchmarks, plus four typecheck configs and one lint pass (282 files); <code>npm run verify</code> runs it all in one command.</p>
       <div class="ev">Evidence: <code>package.json</code> scripts · <code>scripts/verify*</code> · CI and release share the same pipeline (all passed on 2026-11-28)</div>
     </div>
     <div class="card">
@@ -598,7 +599,7 @@
   <div class="sec-head"><span class="sec-no">06</span><h2>Weaknesses: ordered by "will it cause trouble", not by "does it look nice"</h2></div>
   <p class="sec-sub">
     The ordering rule is simple: issues that could make users <b>lose data or fail to open</b> come first, then those that cost <b>points</b>, and finally the <b>long tail</b>.
-    The good news comes first as a conclusion—<b>this audit found no P0-level issues</b>; crashes and data loss were cleared in earlier rounds.
+    The conclusion first — the 1.2.30 audit found no P0-level issues; but the deeper re-check that followed (1.2.31) showed "cleared for good" was overstated: it dug up 4 more P0s (cross-library deletes/updates, recycle-bin loss when clearing, locked-folder over-reach, auth bypass) and fixed them all — see section 05.
     This page keeps an 11-item list for regression comparison: <b>7 are done</b> (marked in gray, with acceptance criteria), <b>4 remain unfixed</b>—signing, real-hardware acceptance, preview depth, and platformization.
   </p>
 
@@ -693,9 +694,11 @@
     <b>Only two walls remain:</b> ① buy a code-signing certificate (decides whether it can be handed to others);
     ② real-device acceptance on mac / Linux (don't claim support without it). Everything else is polish and can wait.
     <br><br>
-    This version (1.2.30 / 2026-11-28) adds nothing but fixes: the repository was re-read module by module and 22 defects were fixed. Two are P1 security issues (a locked subfolder's assets could be listed through its parent; hex-form IPv6 mappings bypassed the private-address guard). The rest covered cross-library writes when switching libraries mid-crawl, local imports never storing MD5 (so content dedupe never fired), thumbnail failures being swallowed as successes, and cross-page selections being silently dropped in the UI. Capture also changed its image policy: when the listing only has a thumbnail, it opens the detail page and takes the largest image available. The database stays at v4 with no new tables or migrations.
+    This version (1.2.31 / 2026-11-28) is the second round of "fixes only": the module-level re-read went deeper and turned up 18 more defects, all fixed. The 4 P0s: long-running jobs (ingest / clear / write-back) that switch libraries mid-way would apply their deletes and updates to same-id rows of the newly active library; clearing a library mid-switch lost recycle-bin files; images in a locked private folder were still fetchable by id; a forged Host header could punch through API auth via DNS rebinding. The rest cluster around undo consistency (one Ctrl+Z fired two undos; the non-destructive edit chain was not undoable), EXIF portrait-orientation crop offsets, write-backs that did not sync MD5 or invalidate derived images, desktop drag-and-drop back into the window failing entirely, and trash restore losing folder membership. Scores unchanged; no database migration.
     <br><br>
-    The previous version (1.2.22 / 2026-11-17) fixed the collage save bug that stacked two "Save as" dialogs:
+    The previous version (1.2.30 / 2026-11-28) adds nothing but fixes: the repository was re-read module by module and 22 defects were fixed. Two are P1 security issues (a locked subfolder's assets could be listed through its parent; hex-form IPv6 mappings bypassed the private-address guard). The rest covered cross-library writes when switching libraries mid-crawl, local imports never storing MD5 (so content dedupe never fired), thumbnail failures being swallowed as successes, and cross-page selections being silently dropped in the UI. Capture also changed its image policy: when the listing only has a thumbnail, it opens the detail page and takes the largest image available. The database stays at v4 with no new tables or migrations.
+    <br><br>
+    Earlier still (1.2.22 / 2026-11-17) fixed the collage save bug that stacked two "Save as" dialogs:
     <span class="mono">will-download</span> is a sync event, and an <span class="mono">async</span> handler lets Chromium's default behavior show a blank dialog before our own <span class="mono">dialog.showSaveDialog</span> opens a second one. A sync handler plus an async IIFE for the follow-up work fixes it.<b>The root cause was not double-clicking (downloadDedupe already handled that) but the async declaration itself</b> — one click was enough to trigger both.
     <br><br>
     The version before that (1.2.21) added the hotfix channel: patches to <span class="mono">server/**</span> and the web bundle can ship as a small signed package layered over the installer, with no full reinstall — Ed25519-signed manifests, a strictly increasing <span class="mono">seq</span> to block downgrades, and <span class="mono">shellVersion</span> + <span class="mono">schemaVersion</span> gates.
@@ -711,10 +714,10 @@
   </p>
 
   <div class="grid4">
-    <div class="tile"><div class="v">166,592</div><div class="k">lines of code / 628 files</div><div class="s">web 84,896 · server 52,222 · test 10,145</div></div>
+    <div class="tile"><div class="v">167,045</div><div class="k">lines of code / 628 files</div><div class="s">web 85,001 · server 52,538 · test 10,177</div></div>
     <div class="tile"><div class="v">414</div><div class="k">HTTP endpoints / 36 route modules</div><div class="s">Unified error envelope + input allowlist</div></div>
     <div class="tile"><div class="v">36</div><div class="k">tables / 15 triggers / 30 indexes</div><div class="s">Foreign keys on, FTS5 trigram full-text index</div></div>
-    <div class="tile"><div class="v" style="font-size:17px">282 · 607 · 152 · 15</div><div class="k">lint files · unit tests · smoke · benchmarks (all passed in a real run)</div><div class="s">91 .test.mjs files · verify finishes in one command</div></div>
+    <div class="tile"><div class="v" style="font-size:17px">282 · 608 · 152 · 15</div><div class="k">lint files · unit tests · smoke · benchmarks (all passed in a real run)</div><div class="s">89 .test.mjs files · verify finishes in one command</div></div>
     <div class="tile"><div class="v">15 + 25</div><div class="k">pages + settings sections</div><div class="s">72 components · 25 dialogs · 172 tutorial entries</div></div>
     <div class="tile"><div class="v">11 + 9</div><div class="k">design-file formats / RAW 40+ / 3D</div><div class="s">video 8 · audio 8 · PDF · Office · fonts · EPUB</div></div>
     <div class="tile"><div class="v">10 + 11</div><div class="k">capture sources + MCP tools</div><div class="s">plugins with 5 permission classes, node:vm sandbox</div></div>
@@ -728,9 +731,9 @@
         <table style="min-width:0">
           <thead><tr><th>Directory</th><th>Files</th><th>Lines</th><th>Share</th></tr></thead>
           <tbody>
-            <tr><td>web/src (front end)</td><td class="num">236</td><td class="num">84,896</td><td class="num">51.0%</td></tr>
-            <tr><td>server (back end)</td><td class="num">211</td><td class="num">52,222</td><td class="num">31.3%</td></tr>
-            <tr><td>test (tests)</td><td class="num">91</td><td class="num">10,145</td><td class="num">6.1%</td></tr>
+            <tr><td>web/src (front end)</td><td class="num">236</td><td class="num">85,001</td><td class="num">50.9%</td></tr>
+            <tr><td>server (back end)</td><td class="num">211</td><td class="num">52,538</td><td class="num">31.5%</td></tr>
+            <tr><td>test (tests)</td><td class="num">91</td><td class="num">10,177</td><td class="num">6.1%</td></tr>
             <tr><td>electron (desktop)</td><td class="num">38</td><td class="num">6,436</td><td class="num">3.9%</td></tr>
             <tr><td>scripts (tooling)</td><td class="num">42</td><td class="num">11,530</td><td class="num">6.9%</td></tr>
             <tr><td>extension (extension)</td><td class="num">10</td><td class="num">1,363</td><td class="num">0.8%</td></tr>
@@ -959,7 +962,7 @@
 </section>
 
 <div class="foot">
-  Audit date 2026-11-28 · code version 1.2.30 · full verify (607 / 152 / 15 / 282) passed · measured bench:quick numbers are in section 07.
+  Audit date 2026-11-28 · code version 1.2.31 · full verify (608 / 152 / 15 / 282) passed · measured bench:quick numbers are in section 07.
   This file and <a href="./产品介绍.en.html">the product overview</a> are two faces of the same code — one for users, one for the code level.
 </div>
 </div>

@@ -98,7 +98,8 @@ export function register(app, ctx) {
     '/api/v1/images/:id',
     requireScope('read'),
     asyncRoute(async (req, res) => {
-      const row = lib.getImage(Number(req.params.id));
+      // 隐私夹里的图对开放接口等同不存在（与 /api/images/:id/* 同一闸）
+      const row = lib.getVisibleImage(Number(req.params.id));
       if (!row) return res.status(404).json({ error: '素材不存在' });
       res.json({ ok: true, item: lib.toDTO(row) });
     })
@@ -108,7 +109,7 @@ export function register(app, ctx) {
     '/api/v1/images/:id/file',
     requireScope('read'),
     asyncRoute(async (req, res) => {
-      const row = lib.getImage(Number(req.params.id));
+      const row = lib.getVisibleImage(Number(req.params.id));
       if (!row || !fs.existsSync(row.abs_path)) return res.status(404).json({ error: '文件不存在' });
       // 插件拿到的必须是成品（非破坏编辑套用后），否则导出去的还是原图构图
       const src =
@@ -123,7 +124,8 @@ export function register(app, ctx) {
     requireScope('write'),
     asyncRoute(async (req, res) => {
       const id = Number(req.params.id);
-      const row = lib.getImage(id);
+      // 「隐藏」的语义是「对这个接口不存在」——写操作同样不给越权的 id 开口子
+      const row = lib.getVisibleImage(id);
       if (!row) return res.status(404).json({ error: '素材不存在' });
       const incoming = Array.isArray(req.body?.tags) ? req.body.tags : String(req.body?.tags || '').split(/[,，\s]+/);
       const tags = incoming.map((t) => String(t).trim()).filter(Boolean).slice(0, 40);

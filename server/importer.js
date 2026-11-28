@@ -383,7 +383,9 @@ function openWatcher(dir) {
 
 /** 找出图库中已经不在磁盘上的记录（带缩略图路径，清理时要用） */
 export function findMissing() {
-  const rows = db.prepare('SELECT id, abs_path, size_bytes, thumb FROM images').all();
+  // md5 必须查出来：relocateMissing 的内容校验靠它（以前 SELECT 里没有这一列，
+  // `if (row.md5)` 永远是 false，同名同大小的文件会被直接改绑成另一张图）
+  const rows = db.prepare('SELECT id, abs_path, size_bytes, thumb, md5 FROM images').all();
   return rows.filter((r) => !fs.existsSync(r.abs_path));
 }
 
@@ -498,9 +500,15 @@ export async function relocateMissing() {
       (c) => !usedPaths.has(c.absPath)
     );
     if (!candidates.length) continue;
-    const match =
-      candidates.find((c) => c.size && c.size === row.size_bytes) ||
-      (candidates.length === 1 ? candidates[0] : null);
+    /**
+     * md5 只在「唯一候选」时可以省略：批量命名（IMG_0001.jpg）下同名同大小的两个文件
+     * 仍可能是完全不同的图，没有内容指纹就不许猜，宁可留着待人工确认。
+     */
+    const match = row.md5
+      ? candidates.find((c) => c.size && c.size === row.size_bytes) || (candidates.length === 1 ? candidates[0] : null)
+      : candidates.length === 1
+        ? candidates[0]
+        : null;
     if (!match) continue;
     // 内容校验：同名同大小的文件仍可能是两张完全不同的图（IMG_0001.jpg 这类批量命名）。
     // 以前唯一候选就直接改路径，库里会出现「张冠李戴」——宁可留着待人工确认。

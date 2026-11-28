@@ -6,7 +6,7 @@ import { BASE, SOURCE_LABELS, api, copyText, desktop, formatSize as fmtSize, rev
 import { confirmDialog, promptDialog } from './Dialogs';
 import { fontFrameDataUrl, imageFrameDataUrl, videoElementDataUrl, videoFrameDataUrl } from '../lib/coverFrame';
 import { captureVideoSprite, frameIndexAt, type SpriteResult } from '../lib/video-frames';
-import { IMAGE_MIME, TAG_MIME } from '../lib/dnd';
+import { IMAGE_MIME, TAG_MIME, idsFromDataTransfer, registerDragPath } from '../lib/dnd';
 import { cancelPrefetchPreview, prefetchPreviewNow, schedulePrefetchPreview } from '../lib/preview-prefetch';
 import {
   IconBox,
@@ -778,14 +778,10 @@ const ImageCard = React.memo(function ImageCard({
           onDropTag(item, tag);
           return;
         }
-        const raw = e.dataTransfer.getData(IMAGE_MIME);
+        // 自定义 MIME（应用内拖）或按文件路径反查（桌面端系统拖出再拖回窗口）
+        const ids = idsFromDataTransfer(e.dataTransfer);
         setDropHint(false);
         setStackHint(false);
-        if (!raw) return;
-        const ids = raw
-          .split(',')
-          .map((s) => Number(s))
-          .filter((n) => Number.isFinite(n) && n > 0);
         if (!ids.length || ids.includes(item.id)) return;
         if (manualSort && onReorderDrop) {
           e.preventDefault();
@@ -829,6 +825,10 @@ const ImageCard = React.memo(function ImageCard({
         // 手动排序模式下不拖出系统：此时拖拽的语义是「调整顺序」，不是「拷文件」。
         // 按住 Alt 也不拖出系统：应用内「拖到图上叠成一堆」需要 HTML5 拖放（系统拖拽拿不到自定义 MIME）
         if (desktop?.dragOut && item.path && !manualSort && !e.altKey) {
+          // 系统拖出（拖到资源管理器/微信/PS 落成真实文件）。这条路要 cancel 掉 HTML5 拖影，
+          // 但应用内落点（侧栏文件夹 / 叠堆）也得能收下：系统拖拽回到窗口时 drop 里只有 files，
+          // 所以把「磁盘路径 → id」登记好（Gallery 会对整页卡片做同样的登记），落点按路径反查。
+          registerDragPath(item.path, item.id);
           e.preventDefault();
           desktop.dragOut(item.path);
           return;

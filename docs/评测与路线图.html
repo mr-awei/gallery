@@ -183,8 +183,8 @@
   </p>
   <div class="chips">
     <span class="chip">审计日期 <b>2026-11-28</b></span>
-    <span class="chip">代码版本 <b>1.2.30</b></span>
-    <span class="chip">规模 <b>628 文件 / 166,592 行</b></span>
+    <span class="chip">代码版本 <b>1.2.31</b></span>
+    <span class="chip">规模 <b>628 文件 / 167,045 行</b></span>
     <span class="chip">方法 <b>代码审计 + 实跑基准 + 8 竞品对标</b></span>
     <span class="chip">配套文档 <b><a href="./产品介绍.html">功能资料（面向普通用户）</a></b></span>
   </div>
@@ -277,7 +277,8 @@
     ② 竞品 Eagle 4.0 B22（2026 Q4）上线 AI Search 插件 + Web API v2，把 Eagle 的 AI 维度从 65 拉到 72、自动化维度略有改善；Immich v3.4.0（2026-11）的 ML v2 GPU 覆盖更宽；PhotoPrism 2026-10 上 NVIDIA CUDA 全模型加速；
     ③ <b>多语言落地</b>（1.2.23）：界面 / 教程 / 托盘 / 后端错误 / 插件元数据 / 文档全部双语，词条 4,681 条，多语言维度 5 → 90（17 维当前分 +4.25）。
     ④ <b>上一轮（1.2.29 / 2026-11-19）</b>补齐采集收件箱、颜色旗标筛选、无限画布与元数据 CSV 导回，属于功能面补完，不额外抬高维度分；同时把表数从 40 修正为 36（事实性修订），单机 90.9 → 90.8。
-    ⑤ <b>本轮（1.2.30 / 2026-11-28）</b>是正确性修复：按代码复查出 22 项缺陷并全部修掉，其中两个 P1 落在安全面（加锁文件夹的子夹素材可从父夹列表越权读出、IPv6 十六进制写法绕过内网拦截）；采集管线改为「列表页只有小图就进详情页取能拿到的最大图」。这些不新增维度能力，所以<b>四个分数维持 90.8 / 75.5 / 80.6 / 87.1 不变</b>——修 bug 不会让产品变强，只是把它本来该有的分拿回来。
+    ⑤ <b>1.2.30 那一轮（2026-11-28）</b>是正确性修复：按代码复查出 22 项缺陷并全部修掉，其中两个 P1 落在安全面（加锁文件夹的子夹素材可从父夹列表越权读出、IPv6 十六进制写法绕过内网拦截）；采集管线改为「列表页只有小图就进详情页取能拿到的最大图」。
+    ⑥ <b>本轮（1.2.31 / 2026-11-28）</b>继续深挖：又查出 18 项缺陷并全部修掉，含 4 个 P0（长任务中途切库会把删除/修改写到新库同号记录、清库中途切库丢回收站文件、隐私夹图片仍可按 id 直取、自填 Host 头借 DNS rebinding 打穿 API 鉴权），其余集中在撤销一致性、裁切坐标与写回完整性。这些同样不新增维度能力，<b>四个分数维持 90.8 / 75.5 / 80.6 / 87.1 不变</b>——修 bug 不会让产品变强，只是把它本来该有的分拿回来。
   </div>
 </section>
 
@@ -491,7 +492,7 @@
       <div class="dimcell"><small class="s8">82</small><div class="mini"><i style="width:82%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s8">80</small><div class="mini"><i style="width:80%;background:#60a5fa"></i></div></div>
-      <span class="cmt">DTO 契约 47/54 一致、单测 607、冒烟 152、基准 15，verify 一条跑完；本轮修掉 22 项复查缺陷，含两个安全 P1</span></div>
+      <span class="cmt">DTO 契约 47/54 一致、单测 608、冒烟 152、基准 15，verify 一条跑完；连续两轮只修不加，共 40 项复查缺陷全修（4 个 P0、安全面 4 项）</span></div>
     <div class="dimrow"><span class="dname">易用与可访问</span>
       <div class="dimcell"><small class="s8">85</small><div class="mini"><i style="width:85%;background:#60a5fa"></i></div></div>
       <div class="dimcell"><small class="s9">92</small><div class="mini"><i style="width:92%;background:#34d399"></i></div></div>
@@ -586,7 +587,7 @@
     </div>
     <div class="card">
       <h3><span class="n">09</span>有真正的质量闸门</h3>
-      <p>DTO 契约 47/54 一致、单测 <b>607</b>、冒烟 <b>152</b>、基准 <b>15</b>，外加四道 typecheck 与一套 lint（282 文件）；<code>npm run verify</code> 一条命令跑完。</p>
+      <p>DTO 契约 47/54 一致、单测 <b>608</b>、冒烟 <b>152</b>、基准 <b>15</b>，外加四道 typecheck 与一套 lint（282 文件）；<code>npm run verify</code> 一条命令跑完。</p>
       <div class="ev">证据：<code>package.json</code> scripts · <code>scripts/verify*</code> · CI 与发版流程同源（2026-11-28 实跑全过）</div>
     </div>
     <div class="card">
@@ -601,7 +602,7 @@
   <div class="sec-head"><span class="sec-no">06</span><h2>缺点：按"会不会出事"排序，不按"好不好看"</h2></div>
   <p class="sec-sub">
     排序规则很简单：会让用户<b>丢数据或打不开</b>的排最前，其次才是<b>掉分</b>的，最后是<b>长尾</b>的。
-    好消息是先说结论——<b>本轮审计没有发现 P0 级问题</b>，崩溃与数据丢失这一类在前几轮已经清干净了。
+    先说结论——1.2.30 那轮审计没有发现 P0 级问题；但随后的深度复查（1.2.31）证明「清干净了」说过头了：又挖出 4 个 P0（跨库删改、清库丢回收站、隐私夹越权、鉴权绕过）并全部修掉，详见 05 节。
     本页保留 11 条清单做回归对照：<b>7 条已落地</b>（灰色标注，含验收口径），<b>4 条未修</b>——签名、真机验收、预览深度、平台化。
   </p>
 
@@ -696,9 +697,11 @@
     <b>现在只剩两堵墙：</b>① 买证书签名（决定"能不能发给别人用"）；
     ② mac / Linux 真机验收（不验收就别宣称支持）。剩下的都是打磨，可以慢慢来。
     <br><br>
-    本版（1.2.30 / 2026-11-28）是一次只修不加的版本：把仓库逐个模块读了一遍，查出 22 项缺陷并全部修掉——其中两个 P1 是安全面（加锁文件夹的子夹素材能从父夹列表越权读出；IPv6 的十六进制映射写法能绕过内网地址拦截），其余集中在切库不停采集导致的跨库串写、本地导入 MD5 未落库导致查重失效、缩略图失败被吞成成功、前端跨页选中静默丢图。采集同时改了取图口径：列表页给的是小图就进详情页取能拿到的最大图。数据库仍是 v4，没有新增表或迁移。
+    本版（1.2.31 / 2026-11-28）是第二轮「只修不加」：顺着模块级复查继续深挖，又查出 18 项缺陷并全部修掉。4 个 P0 是——入库 / 清空 / 写回等长任务中途切换资源库，会把删除与修改写到新库的同号记录上；清库中途切库会丢回收站文件；加锁隐私夹的图片还能按 id 直接取到；自填 Host 头可借 DNS rebinding 打穿 API 鉴权。其余集中在撤销一致性（Ctrl+Z 一次触发两次撤销、非破坏编辑链撤不到）、EXIF 竖拍裁切坐标偏移、覆盖写回不同步 MD5 与派生图、桌面端拖放回窗口全失效、回收站还原丢文件夹归属。四个分数仍然不变，数据库无迁移。
     <br><br>
-    上一版（1.2.22 / 2026-11-17）修的是拼图保存时叠出两个「另存为」：
+    上一版（1.2.30 / 2026-11-28）是一次只修不加的版本：把仓库逐个模块读了一遍，查出 22 项缺陷并全部修掉——其中两个 P1 是安全面（加锁文件夹的子夹素材能从父夹列表越权读出；IPv6 的十六进制映射写法能绕过内网地址拦截），其余集中在切库不停采集导致的跨库串写、本地导入 MD5 未落库导致查重失效、缩略图失败被吞成成功、前端跨页选中静默丢图。采集同时改了取图口径：列表页给的是小图就进详情页取能拿到的最大图。数据库仍是 v4，没有新增表或迁移。
+    <br><br>
+    更早（1.2.22 / 2026-11-17）修的是拼图保存时叠出两个「另存为」：
     <span class="mono">will-download</span> 是同步事件，handler 用 <span class="mono">async</span> 会让 Chromium 默认行为先弹一个空白框、我们自己的 <span class="mono">dialog.showSaveDialog</span> 再弹第二个。改成同步 handler + 异步 IIFE 启动后续流程即可。<b>根因不在连点（已有 downloadDedupe 去重），而在 async 声明本身</b>——一次点击就能触发双响。
     <br><br>
     上一版（1.2.21）加了「热更」通道：<span class="mono">server/**</span> 与前端产物的修补可以打一个签名过的小包，客户端叠在安装包之上运行，不必再下整包覆盖安装——清单用 Ed25519 签名、<span class="mono">seq</span> 严格递增防降级、<span class="mono">shellVersion</span> 与 <span class="mono">schemaVersion</span> 双闸门。
@@ -714,10 +717,10 @@
   </p>
 
   <div class="grid4">
-    <div class="tile"><div class="v">166,592</div><div class="k">行代码 / 628 个文件</div><div class="s">web 84,896 · server 52,222 · test 10,145</div></div>
+    <div class="tile"><div class="v">167,045</div><div class="k">行代码 / 628 个文件</div><div class="s">web 85,001 · server 52,538 · test 10,177</div></div>
     <div class="tile"><div class="v">414</div><div class="k">HTTP 端点 / 36 个路由模块</div><div class="s">统一错误信封 + 输入白名单</div></div>
     <div class="tile"><div class="v">36</div><div class="k">数据表 / 15 触发器 / 30 索引</div><div class="s">外键已开，FTS5 trigram 全文索引</div></div>
-    <div class="tile"><div class="v" style="font-size:17px" data-stat="summary">282 · 607 · 152 · 15</div><div class="k">lint 文件 · 单测 · 冒烟 · 基准（实跑全过）</div><div class="s"><span data-stat="testFiles">89</span> 个 .test.mjs · verify 一条跑完</div></div>
+    <div class="tile"><div class="v" style="font-size:17px" data-stat="summary">282 · 608 · 152 · 15</div><div class="k">lint 文件 · 单测 · 冒烟 · 基准（实跑全过）</div><div class="s"><span data-stat="testFiles">89</span> 个 .test.mjs · verify 一条跑完</div></div>
     <div class="tile"><div class="v">15 + 25</div><div class="k">页面 + 设置分区</div><div class="s">72 组件 · 25 弹窗 · 172 条教程</div></div>
     <div class="tile"><div class="v">11 + 9</div><div class="k">设计稿格式 / RAW 40+ / 三维</div><div class="s">视频 8 · 音频 8 · PDF · Office · 字体 · EPUB</div></div>
     <div class="tile"><div class="v">10 + 11</div><div class="k">采集源 + MCP 工具</div><div class="s">插件 5 类权限位、node:vm 沙箱</div></div>
@@ -731,9 +734,9 @@
         <table style="min-width:0">
           <thead><tr><th>目录</th><th>文件</th><th>行数</th><th>占比</th></tr></thead>
           <tbody>
-            <tr><td>web/src（前端）</td><td class="num">236</td><td class="num">84,896</td><td class="num">51.0%</td></tr>
-            <tr><td>server（后端）</td><td class="num">211</td><td class="num">52,222</td><td class="num">31.3%</td></tr>
-            <tr><td>test（测试）</td><td class="num">91</td><td class="num">10,145</td><td class="num">6.1%</td></tr>
+            <tr><td>web/src（前端）</td><td class="num">236</td><td class="num">85,001</td><td class="num">50.9%</td></tr>
+            <tr><td>server（后端）</td><td class="num">211</td><td class="num">52,538</td><td class="num">31.5%</td></tr>
+            <tr><td>test（测试）</td><td class="num">91</td><td class="num">10,177</td><td class="num">6.1%</td></tr>
             <tr><td>electron（桌面）</td><td class="num">38</td><td class="num">6,436</td><td class="num">3.9%</td></tr>
             <tr><td>scripts（工具）</td><td class="num">42</td><td class="num">11,530</td><td class="num">6.9%</td></tr>
             <tr><td>extension（扩展）</td><td class="num">10</td><td class="num">1,363</td><td class="num">0.8%</td></tr>
@@ -962,7 +965,7 @@
 </section>
 
 <div class="foot">
-  审计日期 2026-11-28 · 代码版本 1.2.30 · 全量 verify（607 / 152 / 15 / 282）通过 · 实跑 bench:quick 数字已落进第 07 节。
+  审计日期 2026-11-28 · 代码版本 1.2.31 · 全量 verify（608 / 152 / 15 / 282）通过 · 实跑 bench:quick 数字已落进第 07 节。
   本文件与 <a href="./产品介绍.html">产品介绍</a> 是同一份代码的两副面孔——那一份给用户看，这一份给代码层看。
 </div>
 </div>

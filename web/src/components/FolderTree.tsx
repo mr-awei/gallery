@@ -11,7 +11,7 @@ import {
   IconPlus,
   IconUnlock,
 } from './Icons';
-import { FOLDER_MIME, IMAGE_MIME } from '../lib/dnd';
+import { FOLDER_MIME, IMAGE_MIME, idsFromDataTransfer } from '../lib/dnd';
 import type { FolderNode } from '../types';
 import i18n from '../i18n';
 
@@ -196,7 +196,8 @@ export default function FolderTree({
           setDropPos((cur) => (cur?.id === folderId && cur.pos === pos ? cur : { id: folderId, pos }));
           return;
         }
-        if (!onDropImages || !e.dataTransfer.types.includes(IMAGE_MIME)) return;
+        // 'Files'：桌面端系统拖出再拖回窗口时只有文件，没有自定义 MIME
+        if (!onDropImages || !(e.dataTransfer.types.includes(IMAGE_MIME) || e.dataTransfer.types.includes('Files'))) return;
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'copy';
@@ -223,16 +224,12 @@ export default function FolderTree({
           onReorder?.(dragId, folderId, pos);
           return;
         }
-        const raw = e.dataTransfer.getData(IMAGE_MIME);
+        const ids = idsFromDataTransfer(e.dataTransfer);
         setDropId(null);
-        if (!raw) return;
+        if (!ids.length) return;
         e.preventDefault();
         e.stopPropagation();
-        const ids = raw
-          .split(',')
-          .map(Number)
-          .filter((n) => Number.isFinite(n) && n > 0);
-        if (ids.length) onDropImages?.(folderId, ids);
+        onDropImages?.(folderId, ids);
       },
     };
   };

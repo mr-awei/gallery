@@ -34,6 +34,9 @@ const ALWAYS_BLOCKED = new Set([
   'node:worker_threads', 'worker_threads',
   'node:sqlite', 'node:repl',
   'node:net', 'net',
+  // createRequire / 后门入口：拿到它就等于绕过整套模块白名单
+  'node:module', 'module',
+  'node:v8', 'v8',
 ]);
 /** 只有声明了 net 才放行（http 栈最终都要落到 net，但仍单独列出便于阅读） */
 const NETWORK_MODULES = new Set([
@@ -81,6 +84,25 @@ if (!ALLOW_NET) {
     } catch {
       /* 删不掉就算了，模块层的拦截仍在 */
     }
+  }
+}
+
+/**
+ * 第二道闸补丁：模块拦截只作用于 import/require，而 `process` 上留着几个后门 ——
+ * 插件写一行 `process.getBuiltinModule('node:fs')`（Node 22.3+）或 `process.binding('fs')`
+ * 就能绕过整套白名单拿到 fs / child_process。能力白名单要成立，这些必须一起堵掉。
+ */
+for (const key of ['getBuiltinModule', 'binding', 'natives', '_linkedBinding', 'dlopen']) {
+  try {
+    Object.defineProperty(process, key, {
+      configurable: false,
+      writable: false,
+      value: () => {
+        throw new Error(`插件沙箱禁止访问 process.${key}`);
+      },
+    });
+  } catch {
+    /* 定义不了就保持原状：模块层拦截仍在 */
   }
 }
 
