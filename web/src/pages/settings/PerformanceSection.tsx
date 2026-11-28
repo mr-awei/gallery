@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import i18n from '../../i18n';
 import type { PerfSnapshot, PerformanceConfig, Settings } from '../../types';
 import { usePerfSnapshot } from '../../lib/perf-live';
 import Card from './Card';
@@ -15,11 +16,11 @@ import Card from './Card';
  * （NVML / DXGI），拿不到就得说拿不到，不能给个假数字让用户以为在监测。
  */
 
-const LEVEL_TEXT: Record<PerfSnapshot['level'], string> = {
-  idle: '空闲',
-  normal: '正常',
-  busy: '较忙',
-  hot: '高负载',
+const LEVEL_KEY: Record<PerfSnapshot['level'], string> = {
+  idle: 'k87bb5bbc',
+  normal: 'kfd6e80f1',
+  busy: 'k33be8584',
+  hot: 'kd8dd6b79',
 };
 
 const LEVEL_COLOR: Record<PerfSnapshot['level'], string> = {
@@ -86,7 +87,7 @@ export default function PerformanceSection({
         badge={
           snap ? (
             <span className="settings-badge" style={{ color: LEVEL_COLOR[snap.level] }}>
-              {LEVEL_TEXT[snap.level]}
+              {i18n.t(LEVEL_KEY[snap.level])}
             </span>
           ) : (
             <span className="settings-badge">读取中</span>
@@ -149,7 +150,7 @@ export default function PerformanceSection({
             </div>
           </>
         ) : (
-          !err && <div className="hint">正在读取性能数据…</div>
+          !err && <div className="hint">{i18n.t('kf140348a')}</div>
         )}
       </Card>
 

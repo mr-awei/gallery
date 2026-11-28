@@ -150,9 +150,16 @@ export function register(app, ctx) {
   app.get(
     '/api/face/crop/:faceId',
     asyncRoute(async (req, res) => {
-      const buf = await face.faceCrop(Number(req.params.faceId), Number(req.query.size) || 192);
-      res.set('Cache-Control', 'private, max-age=604800');
-      res.type('image/jpeg').send(buf);
+      try {
+        const buf = await face.faceCrop(Number(req.params.faceId), Number(req.query.size) || 192);
+        res.set('Cache-Control', 'private, max-age=604800');
+        return res.type('image/jpeg').send(buf);
+      } catch (err) {
+        if (/人脸记录不存在/.test(String(err?.message || err))) {
+          return res.status(404).json({ error: '人脸记录不存在' });
+        }
+        throw err;
+      }
     })
   );
 

@@ -559,13 +559,14 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
             <div className="counter">
               <div className="k">{i18n.t('k9719fec8')}</div>
               <div className="v">{download.done}</div>
-              {/* 备用地址救回 / 详情页升级：说明「不是跳过，是换源或进详情页拿到更大的图」 */}
+              {/* 备用地址救回 / 详情页升级 / 去尺寸取大图：说明「不是跳过，是换源或拿到更大的图」 */}
               {!!stats?.fallbackUsed && (
                 <div className="counter-sub">备用地址救回 {stats.fallbackUsed}</div>
               )}
               {!!stats?.detailUpgraded && (
                 <div className="counter-sub">详情页取到原图 {stats.detailUpgraded}</div>
               )}
+              {!!stats?.upscaled && <div className="counter-sub">去尺寸取大图 {stats.upscaled}</div>}
             </div>
             <div className="counter">
               <div className="k">{i18n.t('kf8dfedcd')}</div>

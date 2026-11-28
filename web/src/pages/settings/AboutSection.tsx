@@ -97,9 +97,6 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
   /** 只有安装版能就地升级；绿色版/开发态只能把人送到发布页 */
   const canSelfUpdate = supported;
 
-  const applyMode = settings.hotfixApply || 'next';
-  const applyLabel = applyMode === 'now' ? i18n.t('kdd3312ed') : applyMode === 'manual' ? i18n.t('k50b126e9') : i18n.t('kff5d3ddd');
-
   const refreshHot = () => desktop?.hotfixState?.().then(setHot).catch(quiet);
 
   const checkHotfix = async () => {
@@ -109,20 +106,8 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
       const r = await desktop?.hotfixCheck?.();
       if (!r) setHotMsg(i18n.t('k6d5d45e6'));
       else if (!r.ok) setHotMsg(r.error || i18n.t('k7620acaa'));
-      else setHotMsg(i18n.t('ke617ba7e', { p0: r.seq, p1: r.notes ? `：${r.notes}` : '', p2: applyLabel }));
-      await refreshHot();
-    } finally {
-      setHotBusy(false);
-    }
-  };
-
-  const applyHotfix = async () => {
-    setHotBusy(true);
-    setHotMsg(i18n.t('k8468d21a'));
-    try {
-      const r = await desktop?.hotfixApply?.();
-      // 成功时主进程会重载所有窗口，这里的提示只是刷新失败时的兜底
-      setHotMsg(r?.applied ? i18n.t('k417529b9', { p0: r.seq }) : r?.error || i18n.t('kd0c8a173'));
+      else if (r.applied === false) setHotMsg(r.error || i18n.t('kd0c8a173'));
+      else setHotMsg(i18n.t('kee6d1206', { p0: r.seq, p1: r.notes ? `（${r.notes}）` : '' }));
       await refreshHot();
     } finally {
       setHotBusy(false);
@@ -134,7 +119,7 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
     setHotMsg('');
     try {
       const r = await desktop?.hotfixImport?.();
-      if (r?.ok) setHotMsg(i18n.t('k493bfda2', { p0: r.seq, p1: r.notes ? `：${r.notes}` : '', p2: applyLabel }));
+      if (r?.ok) setHotMsg(i18n.t('kee6d1206', { p0: r.seq, p1: r.notes ? `（${r.notes}）` : '' }));
       else setHotMsg(r?.error || i18n.t('kfddcd7c6'));
       await refreshHot();
     } finally {
@@ -348,23 +333,6 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
             onChange={(e) => patch({ autoUpdateCheck: e.target.checked })}
           />
         </div>
-        <div className="switch-row">
-          <span>
-            {i18n.t('k0bd43333')}
-            <span className="hint">　{i18n.t('kc8615791')}</span>
-          </span>
-          <select
-            className="input"
-            style={{ flex: '0 0 auto', minWidth: 150 }}
-            value={settings.hotfixApply || 'next'}
-            onChange={(e) => patch({ hotfixApply: e.target.value as 'next' | 'now' | 'manual' })}
-            aria-label={i18n.t('k0bd43333')}
-          >
-            <option value="next">{i18n.t('kff5d3ddd')}</option>
-            <option value="now">{i18n.t('kdd3312ed')}</option>
-            <option value="manual">{i18n.t('k50b126e9')}</option>
-          </select>
-        </div>
       </Card>
 
       <Card
@@ -389,19 +357,14 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
             label={i18n.t('k438aa860')}
             value={hot?.pendingSeq ? `#${hot.pendingSeq}${hot.pendingNotes ? ` · ${hot.pendingNotes}` : ''}` : i18n.t('kd81bb206')}
           />
-          <Row label={i18n.t('k5a2b4de3')} value={!hot?.enabled ? i18n.t('k69351d53') : applyLabel} />
+          <Row label={i18n.t('k5a2b4de3')} value={!hot?.enabled ? i18n.t('k69351d53') : i18n.t('k832b8ef7')} />
+        </div>
+        <div className="hint" style={{ marginTop: 8, maxWidth: 520 }}>
+          {i18n.t('kc5a440c1')}
         </div>
         <div className="about-actions">
           <button className="btn" onClick={checkHotfix} disabled={hotBusy || !hot?.enabled}>
             {i18n.t('k2ce4d684')}
-          </button>
-          <button
-            className="btn primary"
-            onClick={applyHotfix}
-            disabled={hotBusy || !hot?.pendingSeq}
-            title={hot?.pendingSeq ? i18n.t('k0d9f3334') : i18n.t('kd0c8a173')}
-          >
-            {i18n.t('k634872c7')}
           </button>
           <button className="btn" onClick={importHotfix} disabled={hotBusy || !hot?.enabled}>
             {i18n.t('kb3e75599')}

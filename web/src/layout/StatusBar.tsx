@@ -20,11 +20,11 @@ const LEVEL_COLOR: Record<string, string> = {
   hot: 'var(--err)',
 };
 
-const LEVEL_TEXT: Record<string, string> = {
-  idle: '空闲',
-  normal: '正常',
-  busy: '较忙',
-  hot: '高负载',
+const LEVEL_KEY: Record<string, string> = {
+  idle: 'k87bb5bbc', // 空闲
+  normal: 'kfd6e80f1', // 正常
+  busy: 'k33be8584', // 较忙
+  hot: 'kd8dd6b79', // 高负载
 };
 
 export default function StatusBar({ crawling, stats, importing, isDesktop, folderName, onOpenFolder }: Props) {
@@ -34,17 +34,20 @@ export default function StatusBar({ crawling, stats, importing, isDesktop, folde
    * 这里只是让人平时就能看见「软件是不是正在吃满 CPU」，不用专门去设置页查。
    */
   const { snap } = usePerfSnapshot(3000);
+  const levelText = (level: string) => i18n.t(LEVEL_KEY[level] || level);
   const perfTitle = snap
     ? [
-        `CPU ${snap.cpu.percent}%（${snap.cpu.cores} 核 · ${LEVEL_TEXT[snap.level] || snap.level}）`,
-        `内存 ${snap.mem.totalMB - snap.mem.freeMB} / ${snap.mem.totalMB} MB`,
-        `服务进程 ${snap.mem.processRssMB} MB`,
-        `事件循环 平均 ${snap.eventLoop.meanMs}ms / p99 ${snap.eventLoop.p99Ms}ms`,
-        `后台队列：预览 ${snap.queues.preview.running} 运行 / ${snap.queues.preview.pending} 排队`,
-        `缩略图 ${snap.queues.thumb.running} 运行 / ${snap.queues.thumb.pending} 排队`,
-        `自动调优：${snap.autoTune ? '开' : '关'}（详情见 设置 → 性能）`,
+        i18n.t('ka87589e1', { p0: snap.cpu.percent, p1: snap.cpu.cores, p2: levelText(snap.level) }),
+        i18n.t('k3a8fe1b8', { p0: snap.mem.totalMB - snap.mem.freeMB, p1: snap.mem.totalMB }),
+        i18n.t('k447beb06', { p0: snap.mem.processRssMB }),
+        i18n.t('ka5300ad0', { p0: snap.eventLoop.meanMs, p1: snap.eventLoop.p99Ms }),
+        i18n.t('ka1e2fe93', { p0: snap.queues.preview.running, p1: snap.queues.preview.pending }),
+        i18n.t('k0be47697', { p0: snap.queues.thumb.running, p1: snap.queues.thumb.pending }),
+        i18n.t('k0c099ff4', {
+          p0: snap.autoTune ? i18n.t('k84932056') : i18n.t('kd58a55bc'),
+        }),
       ].join('\n')
-    : '正在读取性能数据…';
+    : i18n.t('kf140348a');
 
   return (
     <footer className="statusbar">
@@ -52,14 +55,14 @@ export default function StatusBar({ crawling, stats, importing, isDesktop, folde
         <i className={`dot${crawling ? ' busy' : ''}`} />
         {crawling ? i18n.t('k8a61119d') : i18n.t('k87bb5bbc')}
       </span>
-      <span>总图片 {stats?.total ?? 0}</span>
-      <span>收藏 {stats?.favorite ?? 0}</span>
+      <span>{i18n.t('k4dc23f1e')} {stats?.total ?? 0}</span>
+      <span>{i18n.t('kae336cd0')} {stats?.favorite ?? 0}</span>
       {importing && <span>{i18n.t('k162a4d70')}</span>}
       <span className="spacer" />
       {snap && (
         <span className="statusbar-perf" title={perfTitle}>
           <i className="dot" style={{ background: LEVEL_COLOR[snap.level] || 'var(--muted)' }} />
-          CPU {snap.cpu.percent}% · 内存 {snap.mem.usedPercent}%
+          {i18n.t('kab12a082', { p0: snap.cpu.percent, p1: snap.mem.usedPercent })}
         </span>
       )}
       <button
@@ -69,7 +72,7 @@ export default function StatusBar({ crawling, stats, importing, isDesktop, folde
       >
         {folderName ? i18n.t('k9068f519') : i18n.t('ke13dba5b')}
       </button>
-      {!isDesktop && <span>网页模式 http://localhost:3001</span>}
+      {!isDesktop && <span>{i18n.t('k9af86fe0', { p0: 'http://localhost:3001' })}</span>}
     </footer>
   );
 }

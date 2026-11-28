@@ -246,11 +246,21 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
         value={settings.enhance?.standard || '1080p'}
         onChange={(v) => patch({ enhance: { ...settings.enhance, standard: v } })}
       >
-        <option value="480p">480P（854×480）</option>
-        <option value="720p">720P（1280×720）</option>
         <option value="1080p">1080P（1920×1080）</option>
         <option value="2k">2K（2560×1440）</option>
+        <option value="2k+">2K+（2880×1620）</option>
+        <option value="3k">3K（3072×1728）</option>
+        <option value="3k+">3K+（3200×1800）</option>
         <option value="4k">4K（3840×2160）</option>
+        <option value="4k+">4K+（4096×2304）</option>
+        <option value="5k">5K（5120×2880）</option>
+        <option value="5k+">5K+（5760×3240）</option>
+        <option value="6k">6K（6144×3456）</option>
+        <option value="6k+">6K+（6400×3600）</option>
+        <option value="7k">7K（7168×4032）</option>
+        <option value="7k+">7K+（7500×4224）</option>
+        <option value="8k">8K（7680×4320）</option>
+        <option value="8k+">8K+（8192×4608）</option>
         <option value="custom">{i18n.t('k27de3745')}</option>
       </Select>
     </div>

@@ -30,7 +30,7 @@ let upscaleChecking = false;
   app.get(
     '/api/enhance/candidates',
     asyncRoute(async (req, res) => {
-      const standard = String(req.query.standard || getSettings().enhance?.standard || '1080p');
+      const standard = String(req.query.standard || getSettings().enhance?.standard || '2k');
       const items = lib.listBelowStandard(standard);
       // 尺寸会随增强变化，禁止任何缓存
       res.set('Cache-Control', 'no-store');

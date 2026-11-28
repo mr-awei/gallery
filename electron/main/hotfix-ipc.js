@@ -1,10 +1,9 @@
 // @ts-check
 /**
- * 热更的 IPC 与后台静默检查。
- *
- * 交互原则（和强制更新那套保持一致）：**默认不打扰**。
- * 下载完只发一条自绘提示窗，真正的「现在生效」按钮在设置 → 关于，
- * 用户不点就等下次启动 —— 热更不该在用户剪图剪到一半时自己重启服务。
+ * 交互原则：**全自动、零安装、不打扰**。
+ * 热更只替换 web/server 的裸文件，不碰安装包、不弹安装器、不要求用户点「立即生效」；
+ * 下载验签通过后由主进程在后台停服 → 换入 → 用新文件重启 → 重载窗口，
+ * 只有真正生效后才弹一条提示。失败则自动退回内置版本并如实告知。
  */
 import { app, dialog } from 'electron';
 import { getSettingsSnapshot } from '../settings-cache.js';
@@ -39,30 +38,31 @@ async function tick() {
 
 /**
  * 检查一次。manual=true 时不看「启动时自动检查」开关（手动点击必须有效）。
- * @returns {Promise<{updated: boolean, seq?: number, notes?: string, error?: string}>}
+ * @returns {Promise<{updated: boolean, applied?: boolean, seq?: number, notes?: string, error?: string}>}
  */
 async function runCheck({ manual }) {
   if (running) return { updated: false, error: '正在检查' };
   const st = hotfix().state();
   if (!st.enabled) return { updated: false, error: '未配置热更公钥' };
   const prefs = getSettingsSnapshot();
+  // 「自动检查」开关只管要不要联网去看；不再有「只下载不生效 / 手动生效」的模式
   if (!manual && prefs.autoUpdateCheck === false) return { updated: false, error: '已关闭自动检查' };
-  if (!manual && prefs.hotfixApply === 'manual') return { updated: false, error: '按设置不自动下载' };
   running = true;
   try {
     const res = await hotfix().check();
     if (!res.updated) return res;
-    const mode = prefs.hotfixApply || 'next';
-    if (mode === 'now') {
-      showToastBanner('热更已就绪', `#${res.seq} 正在生效，界面稍后自动刷新`);
-      const applied = await applyHotfixNow();
-      if (!applied.applied) {
-        showToastBanner('热更已下载', `#${res.seq} 将在下次启动生效${applied.error ? `（${applied.error}）` : ''}`);
-      }
-    } else {
-      showToastBanner('热更已下载', `#${res.seq} 下次启动生效，可在「设置 → 关于」立即生效`);
+    // 后台自动替换文件：停服 → 换入 → 用新文件重启 → 所有窗口重载
+    const applied = await applyHotfixNow();
+    if (!applied.applied) {
+      showToastBanner('热更未生效', `#${res.seq} 已退回内置版本${applied.error ? `（${applied.error}）` : ''}`);
+      return { ...res, applied: false, error: applied.error || '换入失败' };
     }
-    return res;
+    // 只在完成后提示：用户不需要手动安装，也不需要重启
+    showToastBanner(
+      '热更已完成',
+      `#${res.seq} 已在后台自动替换文件并生效${res.notes ? `：${res.notes}` : ''}`
+    );
+    return { ...res, applied: true };
   } catch (err) {
     // 网络抖动是常态：只记日志，绝不弹窗
     console.warn('[hotfix] 检查失败：', err?.message || err);
@@ -92,10 +92,20 @@ export function registerHotfixIpc() {
 
   handleIpc('hotfix-check', async () => {
     const res = await runCheck({ manual: true });
-    if (res.updated) return { ok: true, updated: true, seq: res.seq, notes: res.notes || '' };
+    if (res.updated) {
+      return {
+        ok: true,
+        updated: true,
+        applied: !!res.applied,
+        seq: res.seq,
+        notes: res.notes || '',
+        error: res.error || '',
+      };
+    }
     return { ok: false, updated: false, error: res.error || '已是最新' };
   });
 
+  // 保留通道给旧版渲染层调用；新界面不再有「手动生效」按钮
   handleIpc('hotfix-apply', () => applyHotfixNow());
 
   /** 完全断网时的后路：用户从群文件/U 盘拿到 zip，导入同样要过验签 */
@@ -109,6 +119,10 @@ export function registerHotfixIpc() {
     if (canceled || !file) return { ok: false, error: '已取消' };
     const res = await hotfix().importZip(file);
     if (!res.updated) return { ok: false, error: res.error };
-    return { ok: true, seq: res.seq, notes: res.notes };
+    // 离线导入同样后台自动换入，不再让用户多点一次「立即生效」
+    const applied = await applyHotfixNow();
+    if (!applied.applied) return { ok: false, error: applied.error || res.error || '换入失败' };
+    showToastBanner('热更已完成', `#${res.seq} 已在后台自动替换文件并生效`);
+    return { ok: true, applied: true, seq: res.seq, notes: res.notes };
   });
 }

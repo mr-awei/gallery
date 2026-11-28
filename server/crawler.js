@@ -5,6 +5,7 @@ import { liveBus } from './live-bus.js';
 import { httpFetch } from './http.js';
 import { sanitizeResults } from './sanitize.js';
 import { clearerVariants, looksLikeThumb } from './lib/image-url.js';
+import { planCandidate } from './lib/crawl-candidate.js';
 import { pickBestImage, estimateLongSide } from './lib/detail-page.js';
 import {
   parseCommonsSearch,
@@ -843,8 +844,12 @@ function makeJob(config, dbJobId = 0) {
       failedByReason: {},
       /** 已知死链跳过数（上一轮判死、不再重试的 URL） */
       deadSkipped: 0,
+      /** 主地址已判死、但备用副本还活着，改走备用地址的条数 */
+      deadPrimarySwitched: 0,
       /** 列表页只给小图、从详情页取到更大原图的张数 */
       detailUpgraded: 0,
+      /** 去掉地址里的尺寸限制、取到同图更大版本的张数 */
+      upscaled: 0,
       /** 备用地址救回数 */
       fallbackUsed: 0,
       dropped: { lowres: 0, small: 0, format: 0, duplicate: 0, oversize: 0, aiFilter: 0 },
@@ -1122,14 +1127,24 @@ async function runJob(jobRef, settings) {
           jobRef.search.done++;
           let fresh = 0;
           let dead = 0;
+          let deadPrimary = 0;
           for (const item of items) {
-            if (seen.has(item.url) || existingUrls.has(item.url)) continue;
+            /**
+             * 入队决策见 lib/crawl-candidate.js：
+             * 已采过（主地址或备用副本）跳过；主地址判死但备用还活着就改走备用；
+             * 主地址和全部备用都判死才算死链。
+             */
+            const plan = planCandidate(item, {
+              isKnownUrl: (u) => seen.has(u) || existingUrls.has(u),
+              isDead: isDeadLink,
+            });
+            if (plan.action === 'skip') continue;
             seen.add(item.url);
-            // 已知死链：不再进下载队列（省掉必然失败的请求与失败清单噪音）
-            if (isDeadLink(item.url)) {
+            if (plan.action === 'dead') {
               dead++;
               continue;
             }
+            if (plan.switched) deadPrimary++;
             fresh++;
             queue.push({ ...item, keyword });
             jobRef.download.queued = queue.length;
@@ -1137,12 +1152,13 @@ async function runJob(jobRef, settings) {
           jobRef.stats.candidates += items.length;
           jobRef.stats.newCandidates += fresh;
           jobRef.stats.deadSkipped += dead;
+          jobRef.stats.deadPrimarySwitched = (jobRef.stats.deadPrimarySwitched || 0) + deadPrimary;
           log(
             jobRef,
             'info',
             `[${source.label}] "${keyword}" 第 ${page + 1} 页：候选 ${items.length} 张，新增 ${fresh} 张${
               dead ? `，跳过已知死链 ${dead} 条` : ''
-            }，校验剔除 ${rejected.length} 条（待下载 ${queue.length}）`
+            }${deadPrimary ? `，主地址失效改走备用 ${deadPrimary} 条` : ''}，校验剔除 ${rejected.length} 条（待下载 ${queue.length}）`
           );
         } catch (err) {
           jobRef.search.done++;
@@ -1308,19 +1324,56 @@ function isImageUpgrade(best, listUrl) {
 }
 
 /**
+ * 「地址换了」的三类情况：详情页升级 / 去掉尺寸限制 / 主地址失效换备用副本。
+ * 明细只打前 3 条，之后每 25 条汇总一次 —— 以前每张图一行 info，
+ * 一屏几十行「原地址不可用」把真正的错误全盖住了，也让人误以为采集一直在失败。
+ */
+const SOURCE_SWITCH = {
+  detail: {
+    stat: 'detailUpgraded',
+    head: '列表页只有小图，已从详情页取到原图',
+    summary: '已从详情页取到原图',
+  },
+  clearer: {
+    stat: 'upscaled',
+    head: '已去掉地址里的尺寸限制，取到同图的更大版本',
+    summary: '已去掉尺寸限制取到大图',
+  },
+  fallback: {
+    stat: 'fallbackUsed',
+    head: '主地址不可用，已改用搜索引擎的备用副本',
+    summary: '主地址不可用，已改用备用副本',
+  },
+};
+
+/**
+ * @param {any} jobRef
+ * @param {'detail'|'clearer'|'fallback'} kind
+ * @param {any} item
+ * @param {string} usedUrl
+ */
+function noteSourceSwitch(jobRef, kind, item, usedUrl) {
+  const spec = SOURCE_SWITCH[kind];
+  const n = (jobRef.stats[spec.stat] = (jobRef.stats[spec.stat] || 0) + 1);
+  if (n <= 3) {
+    log(jobRef, 'info', `· ${spec.head}（${SOURCES[item.source]?.label || item.source}）：${usedUrl.slice(0, 64)}`);
+    return;
+  }
+  const pendingKey = `${kind}LogPending`;
+  jobRef[pendingKey] = (jobRef[pendingKey] || 0) + 1;
+  if (jobRef[pendingKey] >= 25) {
+    jobRef[pendingKey] = 0;
+    log(jobRef, 'info', `· ${spec.summary} ${n} 张，最近：${usedUrl.slice(0, 64)}`);
+  }
+}
+
+/**
  * 下载单个候选并投递到批量入库队列。
  * 下载与入库解耦：下载协程只管网络 IO（拿到 buffer 就走），入库由 ingestLoop
  * 攒批交给 bulkIngestBuffers（worker 池派生 + 批量事务），主线程不再逐张解码。
  */
 async function downloadOne(jobRef, item, settings, ingestQueue) {
   try {
-    if (isDeadLink(item.url)) {
-      // 上一轮已经判死的地址：直接跳过，不再让用户为同一批 404 重复等待。
-      // 计入 done（队列进度要走完），但不算失败数——它不是这一轮的失败。
-      jobRef.download.done++;
-      jobRef.stats.deadSkipped++;
-      return;
-    }
     const maxBytes = Number(settings.maxFileSize) * 1024 * 1024;
     const base = { timeout: 20000, retries: 1, maxBytes: maxBytes + 1024 * 1024, withMeta: true };
     /**
@@ -1359,7 +1412,8 @@ async function downloadOne(jobRef, item, settings, ingestQueue) {
         // 详情页打不开 / 解析不出大图：不影响主流程，继续用列表页地址
       }
     }
-    chain.push(...clearerVariants(item.url));
+    const clearer = clearerVariants(item.url);
+    chain.push(...clearer);
     chain.push(item.url);
     if (Array.isArray(item.alts)) chain.push(...item.alts);
     const targets = chain.filter((u, i, arr) => u && arr.indexOf(u) === i);
@@ -1368,8 +1422,11 @@ async function downloadOne(jobRef, item, settings, ingestQueue) {
     let usedUrl = item.url;
     /** 最后真正尝试过的地址：失败要按它记账，不能一律记列表页地址（会误拉黑主地址） */
     let lastTarget = item.url;
+    /** 真正发出过请求的候选数：全是已知死链时不算这一轮的失败 */
+    let attempted = 0;
     for (const target of targets) {
       if (isDeadLink(target)) continue;
+      attempted += 1;
       lastTarget = target;
       let r;
       try {
@@ -1391,6 +1448,15 @@ async function downloadOne(jobRef, item, settings, ingestQueue) {
       break;
     }
     if (!got) {
+      /**
+       * 整条链都是已知死链（本轮别的协程刚判死）：直接跳过，
+       * 计入 done 让队列走完，但不记失败 —— 它不是这一轮新出现的错误。
+       */
+      if (!attempted) {
+        jobRef.download.done++;
+        jobRef.stats.deadSkipped++;
+        return;
+      }
       // lastErr 可能是字符串（第三方库/内部 throw 字符串）：挂属性会直接抛 TypeError
       const err =
         lastErr && typeof lastErr === 'object'
@@ -1400,13 +1466,13 @@ async function downloadOne(jobRef, item, settings, ingestQueue) {
       throw err;
     }
     if (usedUrl !== item.url) {
-      if (usedUrl === detailUrl) {
-        jobRef.stats.detailUpgraded = (jobRef.stats.detailUpgraded || 0) + 1;
-        log(jobRef, 'info', `· 列表页只有小图，已从详情页取到原图（${item.source}）：${usedUrl.slice(0, 64)}`);
-      } else {
-        jobRef.stats.fallbackUsed = (jobRef.stats.fallbackUsed || 0) + 1;
-        log(jobRef, 'info', `· 原地址不可用，已改用备用地址（${item.source}）：${usedUrl.slice(0, 64)}`);
-      }
+      /**
+       * 三种「地址和列表页不一样」要分开说，否则日志里全是
+       * 「原地址不可用，已改用备用地址」—— 其实大部分是主动去掉尺寸限制拿到了更大的图。
+       */
+      if (usedUrl === detailUrl) noteSourceSwitch(jobRef, 'detail', item, usedUrl);
+      else if (clearer.includes(usedUrl)) noteSourceSwitch(jobRef, 'clearer', item, usedUrl);
+      else noteSourceSwitch(jobRef, 'fallback', item, usedUrl);
     }
     const { buffer } = got;
     jobRef.download.done++;
@@ -1539,7 +1605,9 @@ function finish(jobRef, message, opts = {}) {
     `${message}｜候选 ${s.candidates} · 待下载 ${jobRef.download.queued} · 已下载 ${s.downloaded} · 保存 ${s.saved} · 失败 ${s.failed} · 重复 ${s.dropped.duplicate} · 低质 ${
       s.dropped.lowres + s.dropped.small + s.dropped.format
     } · 知识库过滤 ${s.dropped.aiFilter}${s.deadSkipped ? ` · 跳过死链 ${s.deadSkipped}` : ''}${
-      s.detailUpgraded ? ` · 详情页取到更大原图 ${s.detailUpgraded}` : ''
+      s.deadPrimarySwitched ? ` · 主地址失效改走备用 ${s.deadPrimarySwitched}` : ''
+    }${s.detailUpgraded ? ` · 详情页取到更大原图 ${s.detailUpgraded}` : ''}${
+      s.upscaled ? ` · 去尺寸取大图 ${s.upscaled}` : ''
     }${s.fallbackUsed ? ` · 备用地址救回 ${s.fallbackUsed}` : ''}${
       s.thumbRejected ? ` · 跳过仅占位图 ${s.thumbRejected}` : ''
     }`

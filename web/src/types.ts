@@ -470,8 +470,12 @@ export interface CrawlStats {
   failedByReason?: Record<string, number>;
   /** 已知死链跳过数（上一轮判死的地址，本轮不再请求） */
   deadSkipped?: number;
+  /** 主地址已判死、但备用副本还活着，改走备用地址的条数 */
+  deadPrimarySwitched?: number;
   /** 主地址失效后改用备用地址救回的张数（搜索引擎托管的副本） */
   fallbackUsed?: number;
+  /** 去掉地址里的尺寸限制、取到同图更大版本的张数 */
+  upscaled?: number;
   /** 列表页只有小图、从详情页取到原图的张数 */
   detailUpgraded?: number;
   /** 只有 300×300 占位图且没有来源页可挖、直接跳过的条数 */
@@ -921,6 +925,7 @@ export interface Settings {
    * 热更生效时机：next = 下次启动 / now = 下载完立刻生效 / manual = 只手动下载。
    * 热更只替换 web 与 server 的 JS，不动安装包本身。
    */
+  /** @deprecated 热更已改为后台自动替换文件并生效；此字段保留仅为兼容旧配置，不再使用 */
   hotfixApply?: 'next' | 'now' | 'manual';
 }
 

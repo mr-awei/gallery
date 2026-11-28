@@ -53,6 +53,27 @@
   color: var(--text);
 }
 
+/*
+ * 采集日志 / 失败明细控制台在明亮模式下同样保持深色：里面的彩色日志和 pastel 失败标签
+ * 都是按深底调的。但底必须是实色 —— 以前 .log-panel 只有 rgba(0,0,0,.28) 叠在白卡片上，
+ * 成了灰底浅字，又脏又难读。
+ */
+[data-theme='light'] .log-panel {
+  --muted: #a1a1bd;
+  background: #15151f;
+  border-color: rgba(15, 23, 42, 0.4);
+  color: #d7d7e6;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+[data-theme='light'] .log-line .time,
+[data-theme='light'] .fail-time {
+  color: #8585a3;
+}
+[data-theme='light'] .log-line:hover,
+[data-theme='light'] .fail-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 /* 滚动条 */
 [data-theme='light'] ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--tint) 16%, transparent);

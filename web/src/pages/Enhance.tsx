@@ -12,6 +12,7 @@ import type {
   EnhanceRemoteService,
   EnhanceStandard,
   ImageItem,
+  Settings,
 } from '../types';
 import { IconRefresh, IconWand } from '../components/Icons';
 import { IconWarning } from '../components/Icons';
@@ -25,7 +26,10 @@ interface Props {
 export default function Enhance({ onToast, onLibraryChanged }: Props) {
   const [standards, setStandards] = useState<EnhanceStandard[]>([]);
   const [config, setConfig] = useState<EnhanceConfig | null>(null);
-  const [candidates, setCandidates] = useState<EnhanceCandidates>({ standard: '1080p', count: 0, items: [] });
+  const [candidates, setCandidates] = useState<EnhanceCandidates>({ standard: '2k', count: 0, items: [] });
+  const [target, setTarget] = useState('2k');
+  const targetRef = useRef(target);
+  targetRef.current = target;
   const [models, setModels] = useState<{
     builtin: EnhanceModel[];
     remote: EnhanceRemoteService[];
@@ -41,10 +45,10 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
 
   // 用序号防止「晚到的旧响应」覆盖新列表（增强后列表变化很快，必须只认最新一次请求）
   const candReqRef = useRef(0);
-  const loadCandidates = useCallback(async () => {
+  const loadCandidates = useCallback(async (standard?: string) => {
     const reqId = ++candReqRef.current;
     try {
-      const c = await api.enhanceCandidates();
+      const c = await api.enhanceCandidates(standard || targetRef.current);
       if (reqId === candReqRef.current) setCandidates(c);
     } catch {
       /* ignore */
@@ -60,6 +64,15 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     ]);
     setStandards(std.standards);
     setConfig(std.config);
+    // 新预设：2K 起步、最高 8K。老设置里低于 2K 的不再当默认值，
+    // 但也不悄悄改用户的设置 —— 只有用户真的在页面上换档才写回。
+    const configured = std.config?.standard || '';
+    const highPresets = new Set([
+      '2k', '2k+', '3k', '3k+', '4k', '4k+', '5k', '5k+', '6k', '6k+', '7k', '7k+', '8k', '8k+',
+    ]);
+    const nextTarget = highPresets.has(configured) ? configured : '2k';
+    setTarget(nextTarget);
+    targetRef.current = nextTarget;
     setModels(md);
     // 默认优先用 AI 超分模型：内置模型只是插值放大（像素变多但不产生新细节），
     // AI 才会真正合成细节。已装社区模型时优先 NMKD-Siax 200k（真人照片画质最佳）
@@ -124,12 +137,24 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     onLibraryChanged();
   }, [loadCandidates, onLibraryChanged]);
 
+  /** 目标画质：只提供到 8K（再高会撞单张内存保护线），高画质由服务端分多轮增强 */
+  const changeTarget = (value: string) => {
+    if (value === targetRef.current) return;
+    targetRef.current = value;
+    setTarget(value);
+    // 与设置页共用同一个字段：下次打开增强页/自动增强都用同一目标画质
+    void api
+      .saveSettings({ enhance: { ...(config || {}), standard: value } } as Partial<Settings>)
+      .catch((err) => onToast((err as Error).message, 'error'));
+    loadCandidates(value);
+  };
+
   const doEnhance = async (id: number) => {
     // 模型档（Vulkan 外部程序 / Swin2SR）先过硬件门槛：内插值档不碰模型，不用检查
     if (!(await ensureHardware(hardwareFeatureForModel(model)))) return;
     setProcessing((p) => new Set(p).add(id));
     try {
-      const { item, noop } = await api.enhanceImage(id, model, candidates.standard);
+      const { item, noop } = await api.enhanceImage(id, model, targetRef.current);
       if (noop) {
         // 库记录与磁盘不同步时会出现「列表里有、实际已达标」：底层什么都没做，
         // 不能报「已增强至 W×H」，重新拉一次列表让服务端按真实尺寸重新判定
@@ -177,7 +202,7 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
       const st = await api.enhanceJobStart(
         candidates.items.map((i) => i.id),
         model,
-        candidates.standard
+        targetRef.current
       );
       setJob(st);
     } catch (err) {
@@ -198,7 +223,7 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     onToast(i18n.t('k1ee08f4b'));
   };
 
-  const standardLabel = standards.find((s) => s.key === candidates.standard)?.label || candidates.standard;
+  const standardLabel = standards.find((s) => s.key === target)?.label || target;
   // 内置四档只是插值 + 锐化，必须自己把话说清楚：像素变多但在「细节」上没有增益
   const builtinModel = models.builtin.find((m) => m.id === model);
   const modelDesc =
@@ -219,6 +244,24 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
           <div className="page-sub">
             {i18n.t('k5276785e')}
           </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span className="label" style={{ fontSize: 11 }}>{i18n.t('kac78e34e')}</span>
+          <select
+            className="select"
+            value={target}
+            onChange={(e) => changeTarget(e.target.value)}
+            disabled={!!job?.running}
+            title={i18n.t('k9bda5c75')}
+          >
+            {standards
+              .filter((s) => s.key !== 'custom')
+              .map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+          </select>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <select className="select" value={model} onChange={(e) => setModel(e.target.value)} disabled={!!job?.running}>
@@ -344,6 +387,9 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
         <div>
           <div className="label">{i18n.t('k7d472d65')}</div>
           <div className="value">{standardLabel}</div>
+          <div className="hint" style={{ marginTop: 2, maxWidth: 260 }}>
+            {i18n.t('kc0aa8acf')}
+          </div>
         </div>
         <div>
           <div className="label">{i18n.t('k5204cc35')}</div>

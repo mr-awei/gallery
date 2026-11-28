@@ -11,6 +11,7 @@
  *   比例在裁剪接口里再乘当前尺寸，比存像素稳。
  */
 import sharp from 'sharp';
+import { decodableImageInput } from '../lib/decodable-image.js';
 import { getSessions } from './model.js';
 import { nms, scrfdDecode, warpAlign, l2norm, SCRFD_STRIDES } from '../lib/face-math.js';
 import { assessFace, faceNativePatch, patchStats, poseFromLandmarks } from '../lib/face-quality.js';
@@ -22,7 +23,9 @@ import { DET_SIZE, ARC_SIZE, DET_THRESH, NMS_IOU, WORK_MAX, MAX_FACES } from './
  * 避免一张 1 亿像素的图把内存吃光 —— 反正检测输入只有 640。
  */
 export async function loadWork(absPath) {
-  const { data, info } = await sharp(absPath, { failOn: 'none' })
+  // RAW / HEIC 用内嵌预览（详见 lib/decodable-image.js），否则 sharp 直接抛 libvips 错误
+  const input = await decodableImageInput(absPath, { width: WORK_MAX });
+  const { data, info } = await sharp(input, { failOn: 'none' })
     .rotate()
     .resize({ width: WORK_MAX, height: WORK_MAX, fit: 'inside', withoutEnlargement: true })
     .ensureAlpha()

@@ -14,6 +14,8 @@ import { pushEditBackup } from './undo.js';
 import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, runUpscale } from '../ai-upscale.js';
 import { runSr, srModelOf } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
+import { isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
+import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
 import * as clip from '../clip.js';
 import { getImage, indexPhash, removeFileRetry, toDTO, translateError, writeFileAtomic } from '../library.js';
 
@@ -33,18 +35,13 @@ export const ENHANCE_MODELS = [
 
 /**
  * 单张处理的内存保护上限（不是画质上限）。
- * 用户想放大到多大都行（8K / 自定义 12000px 都可以），但一张图解码 + 编码各占一份
- * 内存，超过约 1.8 亿像素时单张就要几个 GB，进程必崩。超限时**明确报错并给出数字**，
- * 而不是像以前那样悄悄把目标砍到 5000 万像素——那会让用户以为「我设的 8K 生效了」。
+ * 用户可选目标最高 8K+（8192×4608，约 3800 万像素），单轮中间产物再多也不该超过这道线。
+ * 超限时明确报错并给出数字，而不是悄悄把目标砍小 —— 那会让用户以为「我设的 8K 生效了」。
  */
 const MEMORY_GUARD_PIXELS = 180_000_000;
 
-/** 单张图最多连跑几轮 AI 超分（4×4×4 = 64 倍）；再多只是拿算力换噪点 */
-const MAX_AI_ROUNDS = 3;
-
-function exceedsGuard(w, h) {
-  return Math.max(0, w) * Math.max(0, h) > MEMORY_GUARD_PIXELS;
-}
+/** 单张图最多连跑几轮 AI 超分（2×2×2×2 = 16 倍）；再多只是拿算力换噪点 */
+const MAX_AI_ROUNDS = 5;
 
 /** 目标尺寸可行性检查：超内存保护线就带着具体数字报错 */
 function assertTargetFeasible(w, h) {
@@ -67,30 +64,8 @@ function unchangedResult(row) {
   return { ...toDTO(row), noop: true };
 }
 
-/** 标准预设：键 -> 目标分辨率（宽 × 高）。低于该尺寸的图片视为「待增强」 */
-export const ENHANCE_STANDARDS = {
-  '480p': { width: 854, height: 480, label: '480P（854×480）' },
-  '720p': { width: 1280, height: 720, label: '720P（1280×720）' },
-  '1080p': { width: 1920, height: 1080, label: '1080P（1920×1080）' },
-  '2k': { width: 2560, height: 1440, label: '2K（2560×1440）' },
-  '4k': { width: 3840, height: 2160, label: '4K（3840×2160）' },
-  '5k': { width: 5120, height: 2880, label: '5K（5120×2880）' },
-  '8k': { width: 7680, height: 4320, label: '8K（7680×4320）' },
-  custom: { width: 0, height: 0, label: '自定义' },
-};
-
-export function getStandardResolution(standardKey, enhanceCfg = {}) {
-  const key = ENHANCE_STANDARDS[standardKey] ? standardKey : '1080p';
-  if (key === 'custom') {
-    // 自定义不再有上限（用户想 8K、10K 都行），只兜住非法值：
-    // 0/NaN/负数会把 resize 算成 1px 或 NaN，直接毁原图
-    return {
-      width: Math.max(64, Math.round(Number(enhanceCfg.customWidth) || 1920)),
-      height: Math.max(64, Math.round(Number(enhanceCfg.customHeight) || 1080)),
-    };
-  }
-  return { width: ENHANCE_STANDARDS[key].width, height: ENHANCE_STANDARDS[key].height };
-}
+// 标准档位与解析放在纯数据模块（见 enhance-standards.js），这里保持原有导出出口不变
+export { ENHANCE_STANDARDS, getStandardResolution };
 
 /** 低于标准的图片总数 */
 export function countBelowStandard(standardKey) {
@@ -187,14 +162,52 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   const newH = Math.round(curH * needed);
   assertTargetFeasible(newW, newH);
   const kernel = /** @type {keyof import('sharp').KernelEnum} */ (String(model.kernel || 'lanczos3'));
-  let pipeline = sharp(row.abs_path, { failOn: 'none' }).resize(newW, newH, { kernel });
-  if (model.sharpen) pipeline = pipeline.sharpen({ sigma: model.sharpen, m1: 0.5, m2: 0.2 });
-  if (model.blur) pipeline = pipeline.blur(model.blur);
-  if (format === 'png') pipeline = pipeline.png();
-  else if (format === 'webp') pipeline = pipeline.webp({ quality: 92 });
-  else pipeline = pipeline.jpeg({ quality: 92, mozjpeg: true });
-
-  const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+  /**
+   * 高画质（4K/8K）分多轮小倍率渐进放大：单轮 lanczos 一次拉 4 倍会把边缘糊成一片，
+   * 每轮只放 1.4~2 倍、锐化只在最后一轮做，既保留结构又不会累积光晕。
+   */
+  const highQuality = isHighQualityTarget(target.width, target.height);
+  const stages = planUpscaleStages({
+    curW,
+    curH,
+    targetW: target.width,
+    targetH: target.height,
+    maxPerPass: 2,
+    minRounds: highQuality && needed > 1.2 ? 2 : 1,
+    guardPixels: MEMORY_GUARD_PIXELS,
+  });
+  /** @type {string|Buffer} */
+  let source = row.abs_path;
+  /** @type {Buffer<ArrayBufferLike>} */
+  let data = Buffer.alloc(0);
+  /** @type {any} */
+  let info = null;
+  if (!stages.length) {
+    // 理论上 needed>1.001 就会产出阶段；这里只是防御（例如尺寸异常）
+    stages.push({ width: newW, height: newH, scale: needed });
+  }
+  for (let i = 0; i < stages.length; i += 1) {
+    const s = stages[i];
+    const last = i === stages.length - 1;
+    let pipeline = sharp(source, { failOn: 'none' }).resize(s.width, s.height, { kernel });
+    if (last) {
+      if (model.sharpen) pipeline = pipeline.sharpen({ sigma: model.sharpen, m1: 0.5, m2: 0.2 });
+      if (model.blur) pipeline = pipeline.blur(model.blur);
+      if (format === 'png') pipeline = pipeline.png();
+      else if (format === 'webp') pipeline = pipeline.webp({ quality: 92 });
+      else pipeline = pipeline.jpeg({ quality: 92, mozjpeg: true });
+    } else {
+      // 中间产物用无损 PNG，避免一轮 JPEG 压缩把下一轮的素材先弄脏
+      pipeline = pipeline.png();
+    }
+    const out = await pipeline.toBuffer({ resolveWithObject: true });
+    data = out.data;
+    info = out.info;
+    source = data; // 下一轮直接吃上一轮的像素
+    if (typeof opts.onProgress === 'function') {
+      opts.onProgress(Math.min(0.95, ((i + 1) / stages.length) * 0.9), { indeterminate: false });
+    }
+  }
   return await writeEnhancedBuffer(id, row, data, info);
 }
 
@@ -320,30 +333,39 @@ async function enhanceImageAi(id, row, target, modelId, onProgress) {
       stageH = dm.height || stageH * 2;
     }
 
-    // 主模型：单次推理只吃整数 2/3/4 倍。目标是 8K（往往 4 倍以上）时**连跑多轮**，
-    // 而不是跑完 4 倍就把剩下的交给 sharp 拉伸——那等于「AI 只做了一半」，
-    // 用户把目标从 4K 调到 8K 时看到的提升会明显不成比例。
-    let rest = Math.max(target.width / (stageW || 1), target.height / (stageH || 1));
-    let round = 0;
-    while (rest > 1.02 && round < MAX_AI_ROUNDS) {
-      const aiScale = spec.scalable ? Math.max(2, Math.min(4, Math.ceil(rest))) : Math.min(spec.maxScale, 4);
-      // 中间产物超内存保护线就收手，剩下交给最终的 sharp 精确贴合（结果尺寸仍然准确）
-      if (exceedsGuard(stageW * aiScale, stageH * aiScale)) break;
+    /**
+     * 高画质目标（4K/8K）强制拆成多轮小倍率：一次跑 4× 再让 sharp 硬拉到 8K，
+     * 等于把一半像素交给插值，细节发糊、边缘涂抹。规划器把总倍率平均分配，
+     * 每轮 AI 只补 1~2 倍，中间产物仍受内存保护线约束。
+     */
+    const highQuality = isHighQualityTarget(target.width, target.height);
+    const rest = Math.max(target.width / (stageW || 1), target.height / (stageH || 1));
+    const stages = planUpscaleStages({
+      curW: stageW,
+      curH: stageH,
+      targetW: target.width,
+      targetH: target.height,
+      maxPerPass: spec.scalable ? 4 : Math.min(spec.maxScale, 4),
+      maxRounds: MAX_AI_ROUNDS,
+      minRounds: highQuality && rest > 1.2 ? 2 : 1,
+      integerScale: true,
+      guardPixels: MEMORY_GUARD_PIXELS,
+    });
+    for (let i = 0; i < stages.length; i += 1) {
+      const s = stages[i];
       const upscaled = await runOneStage(
-        { engine: spec.engine, name: spec.name, scale: aiScale },
+        { engine: spec.engine, name: spec.name, scale: s.scale },
         inputPath,
         stageW,
         stageH,
         onProgress,
-        round ? `-r${round}` : ''
+        `-r${i}`
       );
       tmps.push(upscaled);
       const upMeta = await sharp(upscaled, { failOn: 'none' }).metadata();
       inputPath = upscaled;
-      stageW = upMeta.width || stageW * aiScale;
-      stageH = upMeta.height || stageH * aiScale;
-      rest = Math.max(target.width / (stageW || 1), target.height / (stageH || 1));
-      round += 1;
+      stageW = upMeta.width || stageW * s.scale;
+      stageH = upMeta.height || stageH * s.scale;
     }
 
     // 精确贴合到标准

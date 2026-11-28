@@ -465,6 +465,8 @@ export function register(app, ctx) {
       // limit 必须夹紧：同文件其它接口都 clamp，这里 ?limit=1000000 会把整库 DTO 拉进内存
       const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
       const offset = Math.max(Number(req.query.offset) || 0, 0);
+      const folder = lib.getSmartFolder(Number(req.params.id));
+      if (!folder) return res.status(404).json({ error: '智能文件夹不存在' });
       const r = lib.previewSmartFolder(Number(req.params.id), limit, offset);
       res.json({ folder: r.folder, total: r.total, items: r.items, limit: r.limit, offset: r.offset });
     })

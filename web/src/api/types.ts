@@ -129,7 +129,7 @@ export interface DesktopAPI {
   pickFolder: () => Promise<string | null>;
   /** 热更：状态 / 手动检查 / 立即生效 / 离线导入 zip */
   hotfixState?: () => Promise<HotfixState>;
-  hotfixCheck?: () => Promise<{ ok: boolean; updated: boolean; seq?: number; notes?: string; error?: string }>;
+  hotfixCheck?: () => Promise<{ ok: boolean; updated: boolean; applied?: boolean; seq?: number; notes?: string; error?: string }>;
   hotfixApply?: () => Promise<{ applied: boolean; seq?: number; error?: string }>;
   hotfixImport?: () => Promise<{ ok: boolean; seq?: number; notes?: string; error?: string }>;
   openFolder: (path: string) => Promise<string | null>;

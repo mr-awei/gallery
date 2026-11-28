@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图库 TuKu · 验证统计</title>
+<style>
+  body{margin:0;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif;color:#1e1b2e;background:linear-gradient(135deg,#fde7f3,#e9e4ff 50%,#dff3ff);min-height:100vh;padding:48px 20px}
+  main{max-width:760px;margin:auto;background:#fff;border-radius:20px;padding:32px;box-shadow:0 20px 60px rgba(80,50,150,.14)}
+  h1{margin:0 0 6px;background:linear-gradient(90deg,#e11d74,#7c3aed,#2563eb);-webkit-background-clip:text;background-clip:text;color:transparent}
+  p.sub{color:#6b6b85;margin:0 0 24px}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:12px;background:#f8f6ff;margin-bottom:10px}
+  b{font-weight:700} code{font-size:14px;color:#6d28d9;background:#f3f0fa;padding:2px 8px;border-radius:6px}
+  .ok{margin-top:20px;padding:12px 16px;border-left:4px solid #16a34a;background:#f0fdf4;border-radius:0 10px 10px 0}
+  a{color:#7c3aed}
+</style>
+</head>
+<body>
+<main>
+  <h1>✅ 验证统计</h1>
+  <p class="sub">由 <code>npm run verify</code> 各环节实跑后自动回写，手抄数字一律不算。</p>
+  <div class="row"><b>总览（lint · unit · smoke · bench）</b><code data-stat="summary">286 · 624 · 152 · 15</code></div>
+  <div class="row"><b>静态检查</b><code data-stat="lint">286 个文件 0 错误</code></div>
+  <div class="row"><b>单元测试</b><code data-stat="unit">624 / 624</code></div>
+  <div class="row"><b>测试文件数</b><code data-stat="testFiles">92</code></div>
+  <div class="row"><b>冒烟测试</b><code data-stat="smoke">152 / 152</code></div>
+  <div class="row"><b>基准</b><code data-stat="bench">15 / 15</code></div>
+  <div class="ok">验证全绿不等于没有缺陷；功能边界见 <a href="01-功能全览.md">01 · 功能全览</a>，排障见 <a href="05-常见问题.md">05 · 常见问题</a>。</div>
+</main>
+</body>
+</html>

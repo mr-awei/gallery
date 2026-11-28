@@ -7,6 +7,7 @@
  */
 import sharp from 'sharp';
 import { db, withTransaction } from '../db.js';
+import { decodableImageInput } from '../lib/decodable-image.js';
 import { coverRank, QUALITY_GATES, SOFT_QUALITY } from '../lib/face-quality.js';
 import { DIM, FACE_PX_EXPR } from './constants.js';
 import { rebuildPerson, getPersonCache, clearPersonCache } from './cluster.js';
@@ -314,7 +315,9 @@ export async function faceCrop(faceId, size = 192) {
     .get(Number(faceId));
   if (!row) throw new Error('人脸记录不存在');
   const px = Math.max(32, Math.min(512, Number(size) || 192));
-  const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
+  // 同上：RAW 的归一化坐标要乘的是「显示出来的那张预览」的尺寸，不是 RAW 传感器尺寸
+  const input = await decodableImageInput(row.abs_path, { width: 1920 });
+  const meta = await sharp(input, { failOn: 'none' }).metadata();
   const swap = Number(meta.orientation) >= 5;
   const W = swap ? Number(meta.height) : Number(meta.width);
   const H = swap ? Number(meta.width) : Number(meta.height);
@@ -328,7 +331,7 @@ export async function faceCrop(faceId, size = 192) {
   const b = Math.min(H, Math.round((row.y2 + padY) * H));
   const width = Math.max(1, r - l);
   const height = Math.max(1, b - t);
-  return sharp(row.abs_path, { failOn: 'none' })
+  return sharp(input, { failOn: 'none' })
     .rotate()
     .extract({ left: l, top: t, width, height })
     .resize(px, px, { fit: 'cover' })

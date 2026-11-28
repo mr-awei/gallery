@@ -20,6 +20,7 @@ import { createJob, finishJob } from './jobs.js';
 import { withDevicePreference } from './lib/onnx-device.js';
 import { openIndex } from './lib/clip-index.js';
 import { scanBuckets } from './lib/clip-scan.js';
+import { decodableImageInput } from './lib/decodable-image.js';
 
 /**
  * 懒加载 @huggingface/transformers。
@@ -233,7 +234,14 @@ function normalizeInPlace(v) {
 /** Buffer / 路径 → 512 维归一化 Float32Array */
 export async function embedImage(input) {
   const extractor = await getExtractor();
-  const blob = Buffer.isBuffer(input) ? new Blob([input]) : input;
+  /**
+   * RAW / PSD / HEIC 直接送进 image processor 会被 libvips 拒绝
+   * （`tiff2vips: Old-style JPEG compression support is not configured`）：
+   * 先换成文件自带的内嵌预览。失败过一次的请求会重试两次，
+   * 日志里全是 libvips 堆栈，用户只看到「服务器内部错误」。
+   */
+  const src = typeof input === 'string' ? await decodableImageInput(input, { width: 512 }) : input;
+  const blob = Buffer.isBuffer(src) ? new Blob([src]) : src;
   const out = await extractor(blob, { pooling: 'cls', normalize: true });
   const data = out.data instanceof Float32Array ? out.data : new Float32Array(out.data);
   return normalizeInPlace(data);

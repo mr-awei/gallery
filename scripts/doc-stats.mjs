@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 /**
- * 把 verify 的实跑统计回写进 docs/评测与路线图.html。
+ * 把 verify 的实跑统计回写进 docs/验证统计.html。
  *
- * 背景：文档里的「177 文件 / 345 单测 / 106 冒烟 / 15 基准」以前靠手抄，
- * 上一版直接抄成 175 / 322 / 105，与实测差了一轮 —— 台账的信用全靠数字对得上，
- * 所以这里改成：各环节跑完把数字写进 docs/.verify-stats.json，
- * 文档里只留 data-stat 占位符，verify 最后一步统一渲染。
+ * 数字以前靠手抄，上一版抄错后台账就失去信用；现在各环节跑完把数字写进
+ * docs/.verify-stats.json，这一页只留 data-stat 占位符，verify 最后一步统一渲染。
  *
  * 单独执行：node scripts/doc-stats.mjs
  */
@@ -16,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATS_PATH = path.join(ROOT, 'docs', '.verify-stats.json');
-const DOC_PATH = path.join(ROOT, 'docs', '评测与路线图.html');
+const DOC_PATH = path.join(ROOT, 'docs', '验证统计.html');
 
 export function readStats() {
   try {
