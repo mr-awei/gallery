@@ -22,7 +22,8 @@
   position: sticky;
   top: -22px;
   z-index: 30;
-  background: var(--surface-head);
+  /* 页头不要实色底：浅色主题下会形成一条突兀的白带，与主内容区割裂 */
+  background: transparent;
   backdrop-filter: blur(10px);
   margin-bottom: 0;
   padding-top: 6px;
