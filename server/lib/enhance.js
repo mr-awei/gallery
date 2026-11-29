@@ -1,4 +1,4 @@
-// @ts-check
+﻿// @ts-check
 // 画质增强：内置模型清单、标准档位判定、本地/AI 超分调用、线上增强服务与连通性测试（从 library.js 拆出）
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -11,12 +11,17 @@ import { httpFetch } from '../http.js';
 import { invalidateQuality } from '../quality.js';
 import { removeThumbFiles } from '../thumbs.js';
 import { pushEditBackup } from './undo.js';
-import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, runUpscale } from '../ai-upscale.js';
-import { runSr, srModelOf } from '../sr-deep.js';
+import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, listCommunityModels, runUpscale, aiStatus } from '../ai-upscale.js';
+import { runSr, srModelOf, srStatus } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
 import { isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
 import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
+import { classifyImage } from './content-detect.js';
+import { measureDegradation, bytesPerPixel } from './degrade.js';
+import { planEnhance } from './enhance-plan.js';
+import { withDetailFinish, encode } from './detail-finish.js';
 import * as clip from '../clip.js';
+import * as instance from './instance-embed.js';
 import { getImage, indexPhash, removeFileRetry, toDTO, translateError, writeFileAtomic } from '../library.js';
 
 
@@ -27,6 +32,7 @@ import { getImage, indexPhash, removeFileRetry, toDTO, translateError, writeFile
  *  必须标明这是**插值放大**：像素变多但不会合成新细节，和 AI 超分是两件事。
  *  以前四档都叫「标准增强 / 细节强化」，用户以为是 AI 模型，放大后觉得「糊还是糊」。 */
 export const ENHANCE_MODELS = [
+  { id: 'ai-auto', label: '自动（识别内容与画质）', desc: '先判断是人物/风景/产品/二次元/文档，再按退化程度挑最佳模型并补细节', engine: 'auto', engineLabel: '内容识别 + 自适应', kernel: 'lanczos3', sharpen: 0, blur: 0 },
   { id: 'sharp-standard', label: '标准增强', desc: '通用清晰放大，保留细节，适合大多数照片', engine: 'resample', engineLabel: '插值放大（非 AI 超分）', kernel: 'lanczos3', sharpen: 0.6, blur: 0 },
   { id: 'sharp-anime', label: '二次元增强', desc: '保边去糊，线条更利落，适合插画/写真', engine: 'resample', engineLabel: '插值放大（非 AI 超分）', kernel: 'lanczos3', sharpen: 1.0, blur: 0 },
   { id: 'sharp-soft', label: '柔和增强', desc: '照片风，抑制噪点与锯齿，过渡更平滑', engine: 'resample', engineLabel: '插值放大（非 AI 超分）', kernel: 'cubic', sharpen: 0.2, blur: 0.5 },
@@ -118,6 +124,7 @@ export async function resyncImageMeta(id) {
   ).run(meta.width || 0, meta.height || 0, stat.size, phash, Math.round(stat.mtimeMs / 1000), id);
   if (phash) indexPhash(id, phash);
   if (clip.clipReady()) clip.reembed(id, row.abs_path);
+  instance.reembed(id, row.abs_path); // 实例级特征同步重建（以图搜图用）
   invalidateQuality(id);
   await removeThumbFiles(id, row.thumb);
   return true;
@@ -136,6 +143,22 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     settings.enhance || {}
   );
 
+  // 自动档：先识别内容类型与退化程度，再挑模型 + 定后处理参数。
+  // 不在这里直接返回，而是把「解析后的模型 + 补细节参数」写回局部变量，
+  // 让后面的 onnx / AI / 插值三条分支照常执行 —— 三条路都只需要同一个 finish。
+  /** @type {ReturnType<typeof planEnhance>|null} */
+  let autoPlan = null;
+  if (isAutoEnhance(modelId)) {
+    autoPlan = await buildEnhancePlan(row);
+    modelId = autoPlan.model;
+    opts = {
+      ...opts,
+      finish: { sharpen: autoPlan.finish.sharpen, clahe: autoPlan.finish.clahe, denoise: autoPlan.denoise },
+    };
+  }
+
+  if (autoPlan && typeof opts.onPlan === 'function') opts.onPlan(autoPlan);
+
   // 真·AI 超分走独立分支：内置 Real-ESRGAN / 社区 ESRGAN 模型 / Real-CUGAN / Transformer（Swin2SR）
   const isAiUpscale =
     isAiModel(modelId) ||
@@ -143,16 +166,17 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     String(modelId || '').startsWith('cugan:') ||
     String(modelId || '').startsWith('onnx:');
   if (String(modelId || '').startsWith('onnx:')) {
-    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress);
+    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, opts.finish || {});
   }
-  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress);
+  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, opts.finish || {});
 
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
   const curW = meta.width || row.width;
   const curH = meta.height || row.height;
 
-  const model = ENHANCE_MODELS.find((m) => m.id === modelId) || ENHANCE_MODELS[0];
+  // 未知 id 一律按「标准插值」处理：ENHANCE_MODELS[0] 是自动档，不能当插值模型用
+  const model = ENHANCE_MODELS.find((m) => m.id === modelId) || ENHANCE_MODELS.find((m) => m.id === 'sharp-standard');
   // 放大到「刚好达到目标分辨率」所需的倍数。倍率完全由用户设定，不再被
   // 倍率上限或像素上限截断——只守内存保护线（超了带数字报错）
   const needed = Math.max(target.width / (curW || 1), target.height / (curH || 1));
@@ -191,11 +215,15 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     const last = i === stages.length - 1;
     let pipeline = sharp(source, { failOn: 'none' }).resize(s.width, s.height, { kernel });
     if (last) {
-      if (model.sharpen) pipeline = pipeline.sharpen({ sigma: model.sharpen, m1: 0.5, m2: 0.2 });
       if (model.blur) pipeline = pipeline.blur(model.blur);
-      if (format === 'png') pipeline = pipeline.png();
-      else if (format === 'webp') pipeline = pipeline.webp({ quality: 92 });
-      else pipeline = pipeline.jpeg({ quality: 92, mozjpeg: true });
+      // 锐化统一走「补细节」管线：亮度通道锐化 + 可选局部对比，
+      // 比直接 sharpen 更不容易在平坦区放大噪点
+      pipeline = withDetailFinish(pipeline, {
+        sharpen: Number(opts.finish?.sharpen ?? model.sharpen) || 0,
+        clahe: Number(opts.finish?.clahe) || 0,
+        denoise: opts.finish?.denoise || '',
+      });
+      pipeline = encode(pipeline, format);
     } else {
       // 中间产物用无损 PNG，避免一轮 JPEG 压缩把下一轮的素材先弄脏
       pipeline = pipeline.png();
@@ -215,7 +243,7 @@ async function enhanceImageInner(id, modelId, opts = {}) {
  * Transformer 系超分（Swin2SR）：重建更自然、伪影更少，但比 ESRGAN/CUGAN 慢一个量级。
  * 流程：Swin2SR 放大 → sharp 精确贴合到「刚好达到标准」→ 覆盖原文件。
  */
-async function enhanceImageTransformer(id, row, target, modelId, onProgress) {
+async function enhanceImageTransformer(id, row, target, modelId, onProgress, finish = {}) {
   const model = srModelOf(modelId);
   if (!model) throw new Error('未指定 Transformer 超分模型');
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
@@ -240,10 +268,12 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress) {
         kernel: 'lanczos3',
       });
     }
-    if (format === 'png') pipeline = pipeline.png();
-    else if (format === 'webp') pipeline = pipeline.webp({ quality: 92 });
-    else pipeline = pipeline.jpeg({ quality: 92, mozjpeg: true });
-    const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+    pipeline = withDetailFinish(pipeline, {
+      sharpen: Number(finish.sharpen) || 0,
+      clahe: Number(finish.clahe) || 0,
+      denoise: finish.denoise || '',
+    });
+    const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });
     return await writeEnhancedBuffer(id, row, data, info);
   } finally {
     // 清理失败只记日志：掩盖掉真正的超分错误会让问题完全没法排查
@@ -269,7 +299,63 @@ function parseAiModel(modelId) {
   return { engine: 'realesrgan', name: builtin.name, scalable: builtin.scalable, maxScale: builtin.maxScale || 4 };
 }
 
-/** 压缩噪点 / 低质图的判据：每像素字节数越低，说明 JPEG 压缩越狠、噪点越重 */
+/** 自动档的模型标识（空 / auto 也算自动：新用户不该被默认插值糊弄） */
+export function isAutoEnhance(modelId) {
+  const id = String(modelId || '').trim();
+  return !id || id === 'auto' || id === 'ai-auto';
+}
+
+/** 本机可用的超分资源（供自动档做模型选择；探测失败一律当「没有」） */
+export function installedUpscaleModels() {
+  let aiRuntime;
+  try {
+    const st = aiStatus();
+    aiRuntime = Boolean(st.installed) && st.usable !== false;
+  } catch {
+    aiRuntime = false;
+  }
+  let onnx;
+  try {
+    onnx = srStatus().models.filter((m) => m.downloaded).map((m) => m.id);
+  } catch {
+    onnx = [];
+  }
+  let community;
+  try {
+    community = listCommunityModels().filter((m) => m.installed).map((m) => m.id);
+  } catch {
+    community = [];
+  }
+  return { aiRuntime, cugan: cuganInstalled(), community, onnx };
+}
+
+/**
+ * 自动方案：内容类型（CLIP 双视图 + 人脸先验）+ 退化度量 → 模型 + 后处理。
+ * 任何一步失败都只降级、不抛错：识别不出来就当 other，度量失败就按干净图处理。
+ */
+export async function buildEnhancePlan(row) {
+  let kind = 'other';
+  let confidence = 0;
+  try {
+    const c = await classifyImage({ imageId: row.id, absPath: row.abs_path });
+    kind = c.kind || 'other';
+    confidence = Number(c.confidence) || 0;
+  } catch (err) {
+    console.warn('[enhance] 内容识别失败，按通用方案处理：', err?.message || err);
+  }
+  /** @type {Record<string, any>} */
+  let metrics = {};
+  try {
+    metrics = await measureDegradation(row.abs_path);
+  } catch (err) {
+    console.warn('[enhance] 退化度量失败，按干净图处理：', err?.message || err);
+  }
+  metrics.bpp = bytesPerPixel(row.size_bytes, row.width, row.height);
+  return { ...planEnhance({ kind, confidence, metrics, installed: installedUpscaleModels() }), metrics };
+}
+
+/**
+ * 压缩噪点 / 低质图的判据：每像素字节数越低，说明 JPEG 压缩越狠、噪点越重 */
 function isNoisyImage(row, curW, curH) {
   const px = Math.max(1, (curW || row.width) * (curH || row.height));
   const bpp = (row.size_bytes || 0) / px;
@@ -295,7 +381,7 @@ async function runOneStage({ engine, name, scale, denoise, conservative }, input
  *   ② 主模型（默认 NMKD-Siax 200k）补到「刚好达到标准」
  * - 其余图单级：主模型放大 → sharp 精确贴合到标准 → 覆盖原文件
  */
-async function enhanceImageAi(id, row, target, modelId, onProgress) {
+async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}) {
   const spec = parseAiModel(modelId);
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -308,7 +394,8 @@ async function enhanceImageAi(id, row, target, modelId, onProgress) {
 
   // 两级：先降噪再放大（Real-CUGAN 可用 + 判定为噪点重的图）
   const cuganModels = cuganInstalled() ? listCuganModels() : [];
-  const preDenoise = isNoisyImage(row, curW, curH) && cuganModels.length > 0;
+  const preDenoise = cuganModels.length > 0 && (Boolean(finish.denoise) || isNoisyImage(row, curW, curH));
+  const denoiseLevel = finish.denoise === 'strong' ? 3 : finish.denoise === 'mild' ? 1 : 2;
 
   const tmps = [];
   try {
@@ -320,7 +407,7 @@ async function enhanceImageAi(id, row, target, modelId, onProgress) {
       // 2× 模型优先（包内 2× 模型通常支持多档降噪），找不到就用第一个
       const twoX = cuganModels.find((m) => /2x/i.test(m)) || cuganModels[0];
       const denoised = await runOneStage(
-        { engine: 'realcugan', name: twoX, scale: 2, denoise: 2, conservative: true },
+        { engine: 'realcugan', name: twoX, scale: 2, denoise: denoiseLevel, conservative: true },
         inputPath,
         stageW,
         stageH,
@@ -376,11 +463,14 @@ async function enhanceImageAi(id, row, target, modelId, onProgress) {
         kernel: 'lanczos3',
       });
     }
-    if (format === 'png') pipeline = pipeline.png();
-    else if (format === 'webp') pipeline = pipeline.webp({ quality: 92 });
-    else pipeline = pipeline.jpeg({ quality: 92, mozjpeg: true });
+    // 超分只把像素变多；细节与锐度在这里补（降噪已经在前面做过就不再重复）
+    pipeline = withDetailFinish(pipeline, {
+      sharpen: Number(finish.sharpen) || 0,
+      clahe: Number(finish.clahe) || 0,
+      denoise: preDenoise ? '' : finish.denoise || '',
+    });
 
-    const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+    const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });
     return await writeEnhancedBuffer(id, row, data, info);
   } finally {
     for (const t of tmps) {
@@ -425,6 +515,7 @@ async function writeEnhancedBuffer(id, row, data, info) {
   ).run(info.width, info.height, data.length, newHash, bumpFsMtime(row), md5Buffer(data), id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, row.abs_path); // 内容已改变，重建深度特征
+  instance.reembed(id, row.abs_path); // 实例级特征同步重建
   invalidateQuality(id); // 清晰度缓存同步失效，下次分组时重算
   await removeThumbFiles(id, row.thumb);
   // 非破坏派生图按旧原图渲染，物理写回后作废

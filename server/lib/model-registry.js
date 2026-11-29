@@ -18,6 +18,8 @@ import * as matting from '../matting.js';
 import * as face from '../face.js';
 import * as srDeep from '../sr-deep.js';
 import * as clip from '../clip.js';
+import * as instance from './instance-embed.js';
+import * as siglip from './siglip.js';
 import { MODEL_CATALOG, MODEL_GROUPS, catalogItem, mergeCatalog, summarizeCatalog } from './model-catalog.js';
 
 /** 递归求目录体积；单个文件被占用/无权限时跳过，不因为一个文件让整行显示 0 */
@@ -155,6 +157,24 @@ export function collectProbes() {
       ? { state: 'downloading', progress: clampProgress(dl.progress), message: dl.message || '', error: dl.error || '' }
       : {}),
   };
+  const idl = instance.downloadState;
+  probes['semantic:dinov2-small'] = {
+    installed: instance.instanceDownloaded(),
+    size: dirBytes(instance.instanceCacheDir()),
+    path: instance.instanceCacheDir(),
+    ...(idl.downloading
+      ? { state: 'downloading', progress: clampProgress(idl.progress), message: idl.message || '', error: idl.error || '' }
+      : {}),
+  };
+  const sdl = siglip.downloadState;
+  probes['semantic:siglip-base-patch16-224'] = {
+    installed: siglip.siglipDownloaded(),
+    size: dirBytes(siglip.siglipCacheDir()),
+    path: siglip.siglipCacheDir(),
+    ...(sdl.downloading
+      ? { state: 'downloading', progress: clampProgress(sdl.progress), message: sdl.message || '', error: sdl.error || '' }
+      : {}),
+  };
 
   return probes;
 }
@@ -209,6 +229,22 @@ export function modelsSnapshot() {
       message: clip.downloadState.message || '',
     });
   }
+  if (instance.downloadState.downloading) {
+    items.push({
+      id: 'semantic:dinov2-small',
+      state: 'downloading',
+      progress: clampProgress(instance.downloadState.progress),
+      message: instance.downloadState.message || '',
+    });
+  }
+  if (siglip.downloadState.downloading) {
+    items.push({
+      id: 'semantic:siglip-base-patch16-224',
+      state: 'downloading',
+      progress: clampProgress(siglip.downloadState.progress),
+      message: siglip.downloadState.message || '',
+    });
+  }
   return { active: items.length, activeId: items[0]?.id || '', items };
 }
 
@@ -246,6 +282,14 @@ export async function installModel(id) {
   if (id === 'semantic:clip-vit-b32') {
     return await clip.startClipInstall();
   }
+  if (id === 'semantic:dinov2-small') {
+    if (instance.instanceDownloaded()) return { ok: false, error: '已经安装' };
+    return await instance.startInstanceInstall();
+  }
+  if (id === 'semantic:siglip-base-patch16-224') {
+    if (siglip.siglipDownloaded()) return { ok: false, error: '已经安装' };
+    return await siglip.startSiglipInstall();
+  }
   return { ok: false, error: '这一项没有下载入口' };
 }
 
@@ -265,7 +309,7 @@ export function cancelModel(id) {
     face.cancelFaceInstall();
     return { ok: true };
   }
-  if (id === 'semantic:clip-vit-b32') {
+  if (id === 'semantic:clip-vit-b32' || id === 'semantic:dinov2-small' || id === 'semantic:siglip-base-patch16-224') {
     return { ok: false, error: 'transformers 的下载不支持中止，请等它结束' };
   }
   return { ok: false, error: '这一项无法取消' };
@@ -286,6 +330,8 @@ export async function removeModel(id) {
   else if (id.startsWith('matting:')) await matting.removeMatting(id.slice('matting:'.length));
   else if (id === 'face:buffalo-l') await face.removeFaceModels();
   else if (id === 'semantic:clip-vit-b32') await clip.removeClipModel();
+  else if (id === 'semantic:dinov2-small') await instance.removeInstanceModel();
+  else if (id === 'semantic:siglip-base-patch16-224') await siglip.removeSiglipModel();
   else return { ok: false, error: '这一项没有删除入口' };
 
   return { ok: true, ...listModels() };

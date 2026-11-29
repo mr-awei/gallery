@@ -1,10 +1,11 @@
-// @ts-check
+﻿// @ts-check
 // 删除图片 / 应用内回收站 / 文件重命名 / 清空图库：文件移动与库记录联动的单一出处（从 library.js 拆出）
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { db, getLibraryGeneration, getSettings, withTransaction } from '../db.js';
 import * as clip from '../clip.js';
+import * as instance from './instance-embed.js';
 import { invalidateQuality } from '../quality.js';
 import {
   clearPhashIndex,
@@ -165,6 +166,7 @@ export async function removeImage(id, { reason = '' } = {}) {
   }
   removePhash(id);
   clip.deleteEmbedding(id);
+  instance.forget(id);
   invalidateQuality(id);
   return { ok: true };
 }
@@ -501,6 +503,7 @@ export async function clearLibrary() {
       });
     }
     clip.deleteEmbedding(row.id);
+    instance.forget(row.id);
     invalidateQuality(row.id);
     // 有失败项时索引不能整表清空，逐个摘掉已删除的 id
     if (failed.length) removePhash(row.id);

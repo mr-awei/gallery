@@ -266,17 +266,40 @@ export function register(app, ctx) {
 
   /* ------------------------------ 检索：颜色 / AI / 以图 ------------------------------ */
 
-  /** 颜色搜索：给定 #rrggbb，返回主色/调色板相近的图片，tol 越大越宽松 */
+  /** 颜色搜索：给定 #rrggbb（可用逗号分隔多个，如 #d33c2f,#f2e6d8），返回主色/调色板相近的图片，tol 越大越宽松 */
   app.get(
     '/api/search/color',
     asyncRoute(async (req, res) => {
-      const hex = String(req.query.hex || '').trim();
-      if (!hex) return res.status(400).json({ error: '缺少 hex 参数（如 #aabbcc）' });
+      const raw = Array.isArray(req.query.hex) ? req.query.hex : [req.query.hex];
+      const colors = raw
+        .flatMap((v) => String(v || '').split(','))
+        .map((v) => v.trim())
+        .filter(Boolean)
+        .slice(0, 4);
+      if (!colors.length) return res.status(400).json({ error: '缺少 hex 参数（如 #aabbcc）' });
       const tol = Math.max(0, Math.min(160, Number(req.query.tol) || 48));
       const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 120));
       try {
-        const items = search.searchByColor(hex, tol, limit);
-        res.json({ hex, tolerance: tol, total: items.length, items });
+        const items = search.searchByColor(colors.length === 1 ? colors[0] : colors, tol, limit);
+        res.json({ hex: colors[0], colors, tolerance: tol, total: items.length, items });
+      } catch (err) {
+        res.status(400).json({ error: err.message });
+      }
+    })
+  );
+
+  /** 以图取色：从上传图提取真实主色（最多 3 个），再按颜色检索；色盘会同步到提取结果 */
+  app.post(
+    '/api/search/color/by-image',
+    asyncRoute(async (req, res) => {
+      const dataUrl = req.body?.image || req.body?.dataUrl;
+      const m = String(dataUrl || '').match(/^data:image\/[a-zA-Z+]+;base64,(.+)$/);
+      if (!m) return res.status(400).json({ error: '缺少 image（base64 data url）' });
+      const tol = Math.max(0, Math.min(160, Number(req.body?.tol) || 48));
+      const limit = Math.min(300, Math.max(1, Number(req.body?.limit) || 120));
+      try {
+        const r = await search.searchByPaletteImage(Buffer.from(m[1], 'base64'), { tol, limit });
+        res.json({ ok: true, ...r });
       } catch (err) {
         res.status(400).json({ error: err.message });
       }

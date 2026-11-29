@@ -6,6 +6,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import sharp from 'sharp';
 import { MODEL_CACHE_DIR } from './config.js';
 import { withDevicePreference } from './lib/onnx-device.js';
@@ -57,6 +58,13 @@ export const SR_MODELS = [
     scale: 2,
   },
   {
+    id: 'onnx:swin2SR-classical-sr-x4-64',
+    repo: 'Xenova/swin2SR-classical-sr-x4-64',
+    label: 'Swin2SR · 经典 x4',
+    desc: '干净素材（无损图/截图）4 倍放大，纹理最自然',
+    scale: 4,
+  },
+  {
     id: 'onnx:swin2SR-lightweight-x2-64',
     repo: 'Xenova/swin2SR-lightweight-x2-64',
     label: 'Swin2SR · 轻量 x2（较快）',
@@ -65,8 +73,21 @@ export const SR_MODELS = [
   },
 ];
 
-/** 输入像素上限：超分注意力对显存/内存敏感，过大的图先缩下来再放大回去 */
-const MAX_INPUT_PIXELS = 700_000;
+/**
+ * 分块推理参数。
+ *
+ * 为什么要分块：Swin2SR 的整图推理显存/内存随像素量平方级增长，
+ * 旧实现超过 70 万像素就先把图缩小再放大 —— 相当于「先毁掉细节再超分」，
+ * 用户看到的就是「放大了但没变清楚」。分块后不再需要缩图，大图也能保留原始信息。
+ *
+ * 块边长取 64 的整数倍（Swin2SR 的窗口大小）：这样内部不需要补齐，
+ * 输出尺寸与输入严格成整数倍，拼接不会错位。
+ * 重叠区用线性权重羽化，消除块与块之间的接缝。
+ */
+const TILE = 320;
+const TILE_OVERLAP = 32;
+/** 输出像素上限：超过就先把输入等比缩小。只防内存爆掉，不再用 70 万这种低得离谱的门槛 */
+const MAX_OUTPUT_PIXELS = 24_000_000;
 
 export function srModelOf(modelId) {
   return SR_MODELS.find((m) => m.id === modelId) || null;
@@ -138,7 +159,8 @@ export function srRuntimeStatus() {
 async function ensureRuntime() {
   if (runtimeProbed) return runtimeCache;
   runtimeProbed = true;
-  const { createRequire } = require('node:module');
+  // ESM 里没有全局 require：必须用 createRequire 才能同步探测原生模块。
+  // 以前这里直接写 require(...)，Node 会判定模块格式歧义并抛错，SR 永远起不来。
   const req = createRequire(import.meta.url);
   try {
     const ort = req('onnxruntime-node');
@@ -231,50 +253,145 @@ export async function loadSrModel(modelId) {
 }
 
 /**
- * 用 Transformer 模型超分一张图，输出 PNG 到 outputPath。
- * 返回输出尺寸；超大图先等比缩小再放大（结果分辨率仍会贴合目标标准）。
+ * 分块规划（纯函数，便于单测）：返回每块的源坐标、尺寸与输出尺寸。
+ * 块内尺寸固定（边缘块也是 tile 大小，最后一列/行贴齐右/下边），
+ * 这样每块输入都是 64 的整数倍，不需要依赖处理器补齐。
  *
- * onProgress(p, info)：transformers.js 的 image-to-image pipeline **不给推理中间进度**，
- * 过去这里硬报 0.3 / 0.85，界面上「30%」能卡十几秒，纯属编的。
- * 现在：准备阶段报 0，推理阶段报 `{ indeterminate: true }` 让界面显示「推理中」，
- * 结束才报 1。宁可说「不知道」，也不要给假百分比。
+ * @param {number} w 源宽
+ * @param {number} h 源高
+ * @param {number} scale 放大倍数
+ * @param {{tile?:number, overlap?:number}} [opts]
+ */
+export function planSrTiles(w, h, scale, { tile = TILE, overlap = TILE_OVERLAP } = {}) {
+  const outW = Math.max(1, Math.round(w * scale));
+  const outH = Math.max(1, Math.round(h * scale));
+  if (!(w > 0) || !(h > 0)) return { outW, outH, tiles: [], scale, single: true };
+  const tw = Math.min(tile, w);
+  const th = Math.min(tile, h);
+  const single = w <= tile && h <= tile;
+  const starts = (total, size, step) => {
+    if (size >= total) return [0];
+    const out = [0];
+    // 留出至少 25% 重叠，避免最后一块与上一块几乎完全重合（白算一次）
+    for (let p = step; p + size < total; p += step) out.push(p);
+    const last = total - size;
+    if (out[out.length - 1] !== last) out.push(last);
+    return out;
+  };
+  const xs = single ? [0] : starts(w, tw, Math.max(1, tile - overlap));
+  const ys = single ? [0] : starts(h, th, Math.max(1, tile - overlap));
+  const tiles = [];
+  for (const y of ys) for (const x of xs) tiles.push({ x, y, w: tw, h: th });
+  return { outW, outH, tiles, scale, single };
+}
+
+/**
+ * 用 Transformer 模型超分一张图，输出 PNG 到 outputPath。
+ *
+ * 分块 + 羽化拼接：每块单独推理后按「到块边缘的距离」线性加权写回输出缓冲，
+ * 重叠区两块权重互补（和为 1），接缝因此不可见。
+ * 旧实现整图推理，大图只能先缩小 —— 这次改成不缩图（只按输出像素上限兜底）。
+ *
+ * onProgress(p, info)：分块后每块结束都能报真实进度；
+ * 单块大图仍报 indeterminate，不给假百分比。
  */
 export async function runSr({ repo, inputPath, outputPath, onProgress }) {
   let pipe = pipes.get(repo);
+  const model = SR_MODELS.find((m) => m.repo === repo);
   if (!pipe) {
-    const model = SR_MODELS.find((m) => m.repo === repo);
     await loadSrModel(model ? model.id : SR_MODELS[0].id);
     pipe = pipes.get(repo);
   }
+  const scale = Math.max(1, Number(model?.scale) || 4);
   const meta = await sharp(inputPath, { failOn: 'none' }).metadata();
-  const w = meta.width || 0;
-  const h = meta.height || 0;
+  const w0 = meta.width || 0;
+  const h0 = meta.height || 0;
+  if (!w0 || !h0) throw new Error('无法读取图片尺寸');
+
   let src = inputPath;
   let tmpDown = null;
-  if (w * h > MAX_INPUT_PIXELS) {
-    const k = Math.sqrt(MAX_INPUT_PIXELS / (w * h));
+  // 只按「输出像素」兜底：24MP 输出约 72MB，再大就先把输入等比缩小
+  const outPixels = w0 * h0 * scale * scale;
+  if (outPixels > MAX_OUTPUT_PIXELS) {
+    const k = Math.sqrt(MAX_OUTPUT_PIXELS / outPixels);
     tmpDown = `${inputPath}.sr-in.png`;
     await sharp(inputPath, { failOn: 'none' })
-      .resize(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k)), { kernel: 'lanczos3' })
+      .resize(Math.max(64, Math.round(w0 * k)), Math.max(64, Math.round(h0 * k)), { kernel: 'lanczos3' })
       .png()
       .toFile(tmpDown);
     src = tmpDown;
   }
   try {
-    onProgress?.(0, { phase: 'prepare' });
-    const data = await sharp(src).removeAlpha().png().toBuffer();
-    onProgress?.(0, { phase: 'inference', indeterminate: true });
-    const out = await pipe(new Blob([data]));
+    const sm = await sharp(src, { failOn: 'none' }).metadata();
+    const W = sm.width || 0;
+    const H = sm.height || 0;
+    const plan = planSrTiles(W, H, scale);
+    if (!plan.tiles.length) throw new Error('无法规划分块');
+
+    onProgress?.(0, { phase: 'prepare', tiles: plan.tiles.length });
+    const out = Buffer.alloc(plan.outW * plan.outH * 3);
+    const weights = new Uint8Array(plan.outW * plan.outH);
+    const ov = Math.max(1, TILE_OVERLAP * scale);
+
+    for (let i = 0; i < plan.tiles.length; i++) {
+      const t = plan.tiles[i];
+      const twP = Math.ceil(t.w / 64) * 64;
+      const thP = Math.ceil(t.h / 64) * 64;
+      let p = sharp(src, { failOn: 'none' }).removeAlpha().extract({ left: t.x, top: t.y, width: t.w, height: t.h });
+      if (twP > t.w || thP > t.h) {
+        p = p.extend({ right: twP - t.w, bottom: thP - t.h, extendWith: 'copy' });
+      }
+      const buf = await p.png().toBuffer();
+      const res = await pipe(new Blob([buf]));
+      const ch = res.channels || 3;
+      const data = res.data;
+      const tw = Math.min(t.w * scale, res.width);
+      const th = Math.min(t.h * scale, res.height);
+
+      // 写到输出缓冲；边缘块超出画布的部分裁掉
+      for (let y = 0; y < th; y++) {
+        const gy = t.y * scale + y;
+        if (gy >= plan.outH) break;
+        const wy =
+          t.y === 0 || t.y + t.h >= H
+            ? 1
+            : Math.min(1, Math.min(y, th - 1 - y) / ov);
+        for (let x = 0; x < tw; x++) {
+          const gx = t.x * scale + x;
+          if (gx >= plan.outW) break;
+          const wx = t.x === 0 || t.x + t.w >= W ? 1 : Math.min(1, Math.min(x, tw - 1 - x) / ov);
+          const wNew = Math.max(1, Math.round(wx * wy * 255));
+          const oi = gy * plan.outW + gx;
+          const si = (y * res.width + x) * ch;
+          const di = oi * 3;
+          const wOld = weights[oi];
+          if (!wOld) {
+            out[di] = data[si];
+            out[di + 1] = data[si + 1];
+            out[di + 2] = data[si + 2];
+            weights[oi] = wNew;
+          } else {
+            const sum = wOld + wNew;
+            out[di] = (out[di] * wOld + data[si] * wNew) / sum;
+            out[di + 1] = (out[di + 1] * wOld + data[si + 1] * wNew) / sum;
+            out[di + 2] = (out[di + 2] * wOld + data[si + 2] * wNew) / sum;
+            weights[oi] = Math.min(255, sum);
+          }
+        }
+      }
+      onProgress?.((i + 1) / plan.tiles.length, {
+        phase: 'inference',
+        tile: i + 1,
+        tiles: plan.tiles.length,
+        indeterminate: false,
+      });
+    }
     onProgress?.(0.99, { phase: 'encode' });
-    const buf = await sharp(out.data, {
-      raw: { width: out.width, height: out.height, channels: out.channels },
-    })
-      .removeAlpha()
+    await sharp(out, { raw: { width: plan.outW, height: plan.outH, channels: 3 } })
       .png()
-      .toBuffer();
-    await sharp(buf).toFile(outputPath);
+      .toFile(outputPath);
     onProgress?.(1);
-    return { width: out.width, height: out.height };
+    return { width: plan.outW, height: plan.outH, tiles: plan.tiles.length };
   } finally {
     if (tmpDown) await fs.promises.rm(tmpDown, { force: true }).catch(() => {});
   }

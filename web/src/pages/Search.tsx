@@ -27,6 +27,11 @@ export default function Search({ onToast, onOpenItem }: Props) {
   /** 本次结果到底走的哪条通道（LLM 抽词 / 纯关键词 / CLIP / pHash）——
    *  以前四种情况在界面上没有任何区别，用户会以为「AI 语义搜索」在理解画面。 */
   const [engineNote, setEngineNote] = useState('');
+  /** 以图取色时色盘会同步到主色，但那次同步不该再触发一次「单色」搜索
+   *  （否则 150ms 后单色结果会覆盖掉多色结果）。用时间窗抑制自动搜索。 */
+  const suppressAutoColor = useRef(0);
+  /** 从图片提取的调色板：给色盘做导出/参考 */
+  const [imgPalette, setImgPalette] = useState<string[]>([]);
 
   /** 三种搜索共用一个请求代次：旧响应不能覆盖新模式，也不能结束新请求的加载态 */
   const searchSeq = useRef(0);
@@ -56,6 +61,8 @@ export default function Search({ onToast, onOpenItem }: Props) {
       setLoading(false);
       return;
     }
+    // 以图取色刚刚 setHex：这次同步不是用户拖色盘，跳过自动搜索（多色结果不能被单色覆盖）
+    if (Date.now() < suppressAutoColor.current) return;
     setEngineNote(''); // 颜色搜索没有 AI 参与，别留着上一次的引擎说明
     const timer = setTimeout(async () => {
       try {
@@ -130,6 +137,34 @@ export default function Search({ onToast, onOpenItem }: Props) {
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (f) byImage(f);
+    e.target.value = '';
+  };
+
+  /** 以图取色：后端提取真实主色（最多 3 个），色盘同步到主色后再按色检索 */
+  const byColorImage = (file: File) =>
+    runSearch(async (isCurrent) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result as string);
+        fr.onerror = () => reject(new Error(i18n.t('k31871a04')));
+        fr.readAsDataURL(file);
+      });
+      if (!isCurrent()) return;
+      const r = await api.searchColorByImage(dataUrl, tol, 120);
+      if (!isCurrent()) return;
+      suppressAutoColor.current = Date.now() + 800;
+      setHex(r.hex);
+      setImgPalette(r.palette.map((c) => c.h));
+      setQueryPreview(dataUrl);
+      setItems(r.items);
+      setTotal(r.total);
+      setEngineNote(i18n.t('kf8f6d0cd', { p0: r.colors.join(' · ') }));
+      if (!r.items.length) onToast(i18n.t('kc40cd633'));
+    });
+
+  const onColorFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (f) byColorImage(f);
     e.target.value = '';
   };
 
@@ -225,7 +260,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
 
         {mode === 'color' && (
           <div className="color-live">
-            <ColorPad value={hex} onChange={setHex} />
+            <ColorPad value={hex} onChange={setHex} palette={imgPalette.length ? imgPalette : undefined} />
             <div className="color-side">
               <div className="color-hex-lg">
                 <span className="color-chip" style={{ background: hex }} />
@@ -243,6 +278,17 @@ export default function Search({ onToast, onOpenItem }: Props) {
                 <b>{160 - tol}</b>
               </label>
               <span className="hint">{i18n.t('kb00b23f4')}</span>
+              <label className="btn sm file" title={i18n.t('k68ec9557')}>
+                {i18n.t('k68ec9557')}
+                <input type="file" accept="image/*" onChange={onColorFile} hidden />
+              </label>
+              {queryPreview && (
+                <img
+                  src={queryPreview}
+                  alt={i18n.t('k02ad92be')}
+                  style={{ height: 48, maxWidth: 120, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' }}
+                />
+              )}
             </div>
           </div>
         )}

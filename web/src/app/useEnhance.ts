@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import { api, quiet } from '../api';
 import { ensureHardware, hardwareFeatureForModel } from '../lib/hardware';
 import type { ImageItem } from '../types';
@@ -24,7 +24,7 @@ export function useEnhance({ patchItem, refreshStats, showToast }: Options) {
   useEffect(() => {
     api
       .enhanceStandards()
-      .then((s) => setEnhanceModel(s.config?.model || 'sharp-standard'))
+      .then((s) => setEnhanceModel(s.config?.model || 'ai-auto'))
       .catch(quiet);
   }, []);
 
@@ -32,12 +32,12 @@ export function useEnhance({ patchItem, refreshStats, showToast }: Options) {
   const enhanceOne = useCallback(
     async (item: ImageItem, standard?: string) => {
       // 默认模型可能被设成 AI 档：开跑前过一遍硬件门槛，不够就先把原因摊开
-      if (!(await ensureHardware(hardwareFeatureForModel(enhanceModel || 'sharp-standard')))) return;
+      if (!(await ensureHardware(hardwareFeatureForModel(enhanceModel || 'ai-auto')))) return;
       setEnhancingId(item.id);
       try {
         const { item: updated, noop } = await api.enhanceImage(
           item.id,
-          enhanceModel || 'sharp-standard',
+          enhanceModel || 'ai-auto',
           standard
         );
         patchItem(updated);

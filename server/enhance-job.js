@@ -22,6 +22,8 @@ const state = {
   currentProgress: 0,
   /** 当前这张图的进度是否「说不清」（如 Swin2SR 推理阶段拿不到中间进度） */
   currentIndeterminate: false,
+  /** 自动档对当前这张图的决策（内容类型 / 模型 / 补细节强度），供界面如实展示 */
+  currentPlan: null,
   startedAt: null,
   finishedAt: null,
   lastError: '',
@@ -42,6 +44,7 @@ export function jobStatus() {
     currentTitle: state.currentTitle,
     currentProgress: state.currentProgress,
     currentIndeterminate: state.currentIndeterminate,
+    currentPlan: state.currentPlan,
     startedAt: state.startedAt,
     finishedAt: state.finishedAt,
     lastError: state.lastError,
@@ -65,6 +68,7 @@ export function startJob(ids, model, standard) {
     currentTitle: '',
     currentProgress: 0,
     currentIndeterminate: false,
+    currentPlan: null,
     startedAt: new Date().toISOString(),
     finishedAt: null,
     lastError: '',
@@ -97,6 +101,7 @@ async function run(ids, model, standard) {
     state.currentId = id;
     state.currentProgress = 0;
     state.currentIndeterminate = false;
+    state.currentPlan = null;
     try {
       const row = getImage(id);
       state.currentTitle = row?.title || `图片 ${id}`;
@@ -110,6 +115,16 @@ async function run(ids, model, standard) {
           if (state.currentId !== id) return;
           state.currentProgress = p;
           state.currentIndeterminate = !!info?.indeterminate;
+        },
+        onPlan: (plan) => {
+          if (state.currentId !== id) return;
+          state.currentPlan = {
+            kind: plan.kind || '',
+            model: plan.model || '',
+            detail: plan.detail ?? 0,
+            twoStage: !!plan.twoStage,
+            reason: plan.reason || '',
+          };
         },
       });
       // 已达标（底层 noop）：不算「增强成功」，单独计数，否则完成提示与画面都不符

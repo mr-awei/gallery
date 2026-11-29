@@ -1,10 +1,11 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { LEGACY_DIRS } from './config.js';
 import { db, getSettings, getLibraryGeneration, getActiveLibrary, withTransaction } from './db.js';
 import { ingest, resyncImageMeta, removePhash } from './library.js';
 import * as clip from './clip.js';
+import * as instance from './lib/instance-embed.js';
 import { invalidateQuality } from './quality.js';
 import { ingestMedia, isMediaPath, MEDIA_EXTS } from './lib/media.js';
 import { SCAN_IMAGE_EXTS } from './lib/media-kind.js';
@@ -456,6 +457,7 @@ export function purgeMissing() {
     }
     removePhash(row.id);
     clip.deleteEmbedding(row.id);
+    instance.forget(row.id);
     invalidateQuality(row.id);
   }
   invalidateMissingCache();

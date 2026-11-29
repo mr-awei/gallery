@@ -7,6 +7,8 @@ import * as nd from '../lib/nondestructive.js';
 import { bakeOps } from '../lib/edit.js';
 import { db, getSettings } from '../db.js';
 import * as localTags from '../lib/local-tags.js';
+import * as instance from '../lib/instance-embed.js';
+import * as siglip from '../lib/siglip.js';
 
 export function register(app, ctx) {
   const { asyncRoute, colorFilterIds } = ctx;
@@ -62,6 +64,19 @@ export function register(app, ctx) {
   // CLIP 状态与全库补算
   app.get('/api/clip/status', (_req, res) => res.json(clip.backfillStatus()));
   app.post('/api/clip/backfill', (_req, res) => res.json(clip.startBackfill()));
+
+  // 实例级特征（DINOv2）状态与补算：以图搜图的另一个通道，独立于 CLIP 索引
+  app.get('/api/instance/status', (_req, res) => {
+    let total;
+    try {
+      total = Number(db.prepare('SELECT COUNT(*) AS c FROM images').get()?.c || 0);
+    } catch {
+      total = 0;
+    }
+    res.json({ ...instance.backfillStatus(), totalImages: total });
+  });
+  app.post('/api/instance/backfill', (_req, res) => res.json(instance.startBackfill()));
+  app.post('/api/instance/cancel', (_req, res) => res.json({ ok: instance.cancelBackfill() }));
 
   // 同名跨格式去重：同目录同名（如 5.jpg 与 5.png）视为同一张，推荐保留 PNG；删除复用 /api/similar/resolve
   app.get('/api/dupes/format', (req, res) => {
@@ -173,9 +188,10 @@ export function register(app, ctx) {
         limit: req.body?.limit,
         top: req.body?.top,
         minCos: req.body?.minCos,
+        minScore: req.body?.minScore,
         dryRun: req.body?.dryRun !== false,
       });
-      // CLIP 没装好是「环境未就绪」，不是服务出错：用 503 让前端能给出下载入口
+      // 本地视觉模型没装好是「环境未就绪」，不是服务出错：用 503 让前端能给出下载入口
       if (r.ok === false) return res.status(503).json(r);
       res.json(r);
     })
@@ -185,7 +201,9 @@ export function register(app, ctx) {
   app.get(
     '/api/images/:id/local-tags',
     asyncRoute(async (req, res) => {
-      if (!clip.clipReady()) return res.status(503).json({ ok: false, error: 'CLIP 模型未就绪' });
+      if (!clip.clipReady() && !siglip.siglipReady()) {
+        return res.status(503).json({ ok: false, error: '本地视觉模型未就绪' });
+      }
       const r = await localTags.guessTags(Number(req.params.id));
       res.json({ ok: true, ...r });
     })

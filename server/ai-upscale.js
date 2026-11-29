@@ -79,6 +79,27 @@ export const COMMUNITY_MODELS = [
     desc: '平滑自然，抑制伪影',
     scale: 4,
   },
+  {
+    id: 'esrgan:4xLSDIR',
+    name: '4xLSDIR',
+    label: 'LSDIR（通用细节）',
+    desc: '通用 4x，细节保留优于 x4plus，泛化稳定',
+    scale: 4,
+  },
+  {
+    id: 'esrgan:4xLSDIRCompactC3',
+    name: '4xLSDIRCompactC3',
+    label: 'LSDIR Compact C3（轻快锐利）',
+    desc: '仅 1.2MB 的轻量网络，速度快、边缘锐利，适合产品与文字',
+    scale: 4,
+  },
+  {
+    id: 'esrgan:RealESRGAN_General_x4_v3',
+    name: 'RealESRGAN_General_x4_v3',
+    label: 'Real-ESRGAN General v3（官方通用）',
+    desc: '官方 SRVGGNetCompact，约 2.4MB，速度快、对压缩噪点更稳',
+    scale: 4,
+  },
 ];
 
 const COMMUNITY_BASE = 'https://raw.githubusercontent.com/upscayl/custom-models/main/models';

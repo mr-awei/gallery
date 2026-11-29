@@ -108,6 +108,20 @@ export const insightAPI = {
     request<{ hex: string; tolerance: number; total: number; items: ImageItem[] }>(
       `/api/search/color?hex=${encodeURIComponent(hex)}&tol=${tol}&limit=${limit}`
     ),
+  /** 以图取色：后端用与入库同一套 MMCQ 调色板取主色，再按多色查询 */
+  searchColorByImage: (image: string, tol = 48, limit = 120) =>
+    request<{
+      ok: boolean;
+      hex: string;
+      colors: string[];
+      palette: Array<{ h: string; p: number }>;
+      tolerance: number;
+      total: number;
+      items: ImageItem[];
+    }>('/api/search/color/by-image', {
+      method: 'POST',
+      body: JSON.stringify({ image, tol, limit }),
+    }),
   /** 保存网页书签：抓标题/描述/封面，并存一份离线 HTML 快照 */
   saveBookmark: (payload: { url: string; tags?: string[]; note?: string }) =>
     request<{ ok: boolean; item: ImageItem }>('/api/bookmarks', {

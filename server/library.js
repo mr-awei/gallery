@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -13,6 +13,7 @@ import { computePHash } from './phash.js';
 import { designThumbJpeg, isDesignLikePath } from './lib/design-thumb.js';
 import { computeSubjectPHash } from './lib/subject.js';
 import * as clip from './clip.js';
+import * as instance from './lib/instance-embed.js';
 import { invalidateQuality } from './quality.js';
 import { scoreImage } from './kb.js';
 import { existingThumbPath, ensureThumbDirFor, thumbPathFor, removeThumbFiles, mtimeOf } from './thumbs.js';
@@ -634,6 +635,7 @@ async function rotateImageInner(id, dir = 'cw') {
   ).run(info.width, info.height, data.length, newHash, fsMtime, newMd5, id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, row.abs_path); // 内容已改变，重建深度特征
+  instance.reembed(id, row.abs_path); // 实例级特征同步重建（以图搜图用）
   invalidateQuality(id); // 清晰度缓存同步失效，下次分组时重算
 
   // 旧的缩略图已过期，删除后按需重新生成
@@ -1112,6 +1114,7 @@ export async function ingest(params, settings = getSettings()) {
 
   if (phash) indexPhash(id, phash);
   if (clip.clipReady()) clip.reembed(id, finalPath); // 深度特征入库（异步）
+  instance.reembed(id, finalPath); // 实例级特征入库（异步）
 
   // 主色与色系从缩略图派生（用于「找同色」与颜色筛选）
   let dominant = null;

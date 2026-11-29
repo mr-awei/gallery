@@ -1,8 +1,9 @@
-// @ts-check
+﻿// @ts-check
 // 画质增强路由：内置标准档位、AI 超分、Swin2SR、cugan、matting、线上服务测试（从 app.js 拆出）
 import * as aiUpscale from '../ai-upscale.js';
 import * as enhanceJob from '../enhance-job.js';
 import * as lib from '../library.js';
+import { buildEnhancePlan, installedUpscaleModels } from '../lib/enhance.js';
 import * as srDeep from '../sr-deep.js';
 import { getSettings } from '../db.js';
 import { logOp } from '../oplog.js';
@@ -79,6 +80,34 @@ let upscaleChecking = false;
         deepRuntime,
       });
     }
+  );
+
+  // 自动档预演：不给图片就返回「本机可用的资源」，给 id 则返回这张图会被怎么处理。
+  // 界面据此解释「为什么选了这个人像模型」，而不是让用户猜黑盒。
+  app.get(
+    '/api/enhance/plan/:id',
+    asyncRoute(async (req, res) => {
+      const id = Number(req.params.id);
+      const row = lib.getImage(id);
+      if (!row) return res.status(404).json({ error: '图片不存在' });
+      const plan = await buildEnhancePlan(row);
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        installed: installedUpscaleModels(),
+        plan: {
+          kind: plan.kind,
+          confidence: plan.confidence,
+          model: plan.model,
+          reason: plan.reason,
+          twoStage: plan.twoStage,
+          denoise: plan.denoise,
+          finish: plan.finish,
+          detail: plan.detail,
+          metrics: plan.metrics,
+        },
+      });
+    })
   );
 
   // AI 超分运行库状态 / 安装 / 自检
@@ -158,7 +187,7 @@ let upscaleChecking = false;
     '/api/enhance/job/start',
     asyncRoute(async (req, res) => {
       const ids = (req.body?.ids || []).map(Number).filter(Boolean);
-      const model = String(req.body?.model || getSettings().enhance?.model || 'sharp-standard');
+      const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
       const standard = req.body?.standard;
       res.json({ ok: true, ...enhanceJob.startJob(ids, model, standard) });
     })
@@ -179,7 +208,7 @@ let upscaleChecking = false;
           if (!svc) return res.status(400).json({ error: '指定的线上服务不存在' });
           item = await lib.enhanceImageRemote(id, svc);
         } else {
-          item = await lib.enhanceImage(id, model || settings.model || 'sharp-standard', {
+          item = await lib.enhanceImage(id, model || settings.model || 'ai-auto', {
             standard: req.body?.standard,
           });
         }
@@ -197,7 +226,7 @@ let upscaleChecking = false;
     '/api/enhance/batch',
     asyncRoute(async (req, res) => {
       const ids = (req.body.ids || []).map(Number).filter(Boolean);
-      const model = String(req.body?.model || getSettings().enhance?.model || 'sharp-standard');
+      const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
       const standard = req.body?.standard;
       const results = [];
       let success = 0;

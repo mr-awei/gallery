@@ -252,7 +252,7 @@ export default function MaintenanceCard({ onLibraryChanged, onToast }: Props) {
       }
       const sample = (dry.samples || [])
         .slice(0, 6)
-        .map((s) => `#${s.id} → ${s.tags.join('、')}`)
+        .map((s) => `#${s.id}${s.kindLabel ? `（${s.kindLabel}）` : ''} → ${s.tags.join('、')}`)
         .join('\n');
       const ok = await confirmDialog(i18n.t('k22ec27b5', { p0: dry.done }), {
         detail: i18n.t('kb2cc5fe4', { p0: sample }),

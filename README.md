@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # 🖼️ 图库 TuKu
 
@@ -6,7 +6,7 @@
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
-![单测](https://img.shields.io/badge/unit%20tests-624%20pass-16a34a?style=for-the-badge)
+![单测](https://img.shields.io/badge/unit%20tests-663%20pass-16a34a?style=for-the-badge)
 ![许可](https://img.shields.io/badge/license-All%20Rights%20Reserved-c81e1e?style=for-the-badge)
 
 **本地优先的素材管理 / 图片库工具** —— 原图永远留在你自己的硬盘上。
@@ -44,13 +44,13 @@
 | --- | --- | --- |
 | 🖼️ 图库与瀑布流 | 本地文件夹增量扫描、缩略图分桶缓存、虚拟滚动、按尺寸/颜色/来源/评分筛选 | 🟩 |
 | 🕳 多源采集 | 必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 豆瓣 / 贴吧，边搜边下、死链记忆、主备地址自动切换 | 🟧 |
-| 🔍 以图搜图与语义检索 | pHash + CLIP 双通道查重，支持自然语言搜图 | 🟦 |
-| 🪄 画质增强 | 目标画质 **2K → 8K+**（含 `+` 档），高画质**多轮渐进放大**避免一次性插值失真；内置插值 / Real-ESRGAN / CUGAN / Swin2SR | 🟦 |
+| 🔍 以图搜图与语义检索 | pHash + DINOv2 实例 + CLIP 语义三通道；查询图按「整图 + 翻转 + 中心裁切」多视图融合；颜色搜图支持**从图片取色**；自然语言搜图 | 🟦 |
+| 🪄 画质增强 | 目标画质 **2K → 8K+**；先识别内容（人物/风景/产品/文档…）再自动选模型；Swin2SR **分块推理**不再缩图；内置插值 / Real-ESRGAN / CUGAN / LSDIR 等社区模型；补细节按模糊/噪点/压缩程度收敛 | 🟦 |
 | 🖌 水印与相框 | 23 种水印样式 / 20 种相框，EXIF 字段、本机字体、时间地点三级选择 | 🟩 |
 | 👤 人物 | SCRFD + ArcFace 本地检测/聚类，人物封面、改名、合并 | 🟦 |
 | 📅 时间线 | 按拍摄时间聚合、月份导航、缺失时间重建 | 🟩 |
 | 🧩 无限画布 |  moodboard、便签、形状、模板、导出 PNG/PDF | 🟪 |
-| 🏷 标签 / 智能文件夹 / 清单 | 规则化自动归类、批量打标、清单与快捷筛选 | 🟩 |
+| 🏷 标签 / 智能文件夹 / 清单 | 本地打标（SigLIP 概率，未装退回 CLIP）+ 按内容类型收口（人物照不打「白底图」）；规则化自动归类、批量打标、清单与快捷筛选 | 🟦 |
 | 🖥 壁纸与动态壁纸 | 多屏适配、竖图合成、定时轮播、屏保 | 🟩 |
 | 📱 局域网投送 | 手机扫码上传 / 只读分享链接（可设密码、时限、范围） | 🟧 |
 | 🔌 插件与开放 API | 插件白名单脚本、MCP stdio 服务、`/api/v1` Bearer Token 三级权限 | 🟪 |
@@ -119,7 +119,7 @@ flowchart LR
 
 ```bash
 npm run verify         # lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计
-npm run unit           # 624 条单元测试
+npm run unit           # 663 条单元测试
 npm run lint           # ESLint + 自定义静态闸
 npm run typecheck      # web / node / lib / server 四套类型配置
 ```

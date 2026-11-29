@@ -1,54 +1,25 @@
+﻿import sharp from 'sharp';
 import { db } from './db.js';
 import { computePHash, computeDHash, hammingHex, hashPopcount } from './phash.js';
 import * as lib from './library.js';
 import * as clip from './clip.js';
+import * as instance from './lib/instance-embed.js';
 import * as ai from './ai.js';
 import { rgbToOklab, oklabDist, oklabChroma } from './lib/oklab.js';
+import { toLabPalette, softCoverage, filterByNeutrality, isNeutralLab } from './lib/palette-match.js';
+import { computeDominant } from './color.js';
+import { averageUnit } from './lib/vector.js';
+import { centerCropBuffer } from './lib/content-detect.js';
 
 /* ------------------------------- 颜色工具 ------------------------------- */
 
-function parsePalette(str) {
-  const out = [];
-  if (!str) return out;
-  let arr = null;
-  try {
-    const v = JSON.parse(str);
-    if (Array.isArray(v)) arr = v;
-  } catch {
-    /* not JSON */
-  }
-  if (!arr) {
-    // 兼容旧格式：纯 hex 字符串或单个 hex
-    if (typeof str === 'string' && str.trim()) out.push({ hex: str.trim(), pop: 1 });
-    return out;
-  }
-  for (const x of arr) {
-    if (typeof x === 'string') out.push({ hex: x, pop: 1 });
-    else if (x && typeof x.h === 'string') out.push({ hex: x.h, pop: typeof x.p === 'number' ? x.p : 0.1 });
-  }
-  return out;
-}
-
-/* 感知均匀颜色空间 OKLab（Björn Ottosson）。相比 CIELAB 更均匀、计算更轻，
- * 现代主色提取库（color-thief v3 / imagecolorpicker）已默认 OKLCH/OKLab 量化与匹配。
- * 这里用 OKLab 欧氏距离衡量“感知色差”——属于感知均匀度量，绝非 RGB 欧氏距离。
- * OKLab 相关换算统一在 ./lib/oklab.js（颜色搜索与查询共用同一实现）。 */
-
-const OKLAB_NEUTRAL_CHROMA = 0.022; // 低于此彩度的颜色视为中性（灰/黑/白）
-const MIN_POP = 0.04;       // 命中色至少要占画面 4% 才纳入结果
-const MIN_POP_TIGHT = 0.01; // 占比不足 4% 时，需 ≥1% 且颜色几乎完全一致才放行
-const TIGHT_DIST = 0.03;    // “几乎完全一致”的 OKLab 距离上限
+/* 感知均匀颜色空间 OKLab（Björn Ottosson）：颜色距离统一在 OKLab 里算，
+ * 换算实现见 ./lib/oklab.js，调色板匹配算法见 ./lib/palette-match.js。 */
+const COLOR_SCAN_BATCH = 2000;
 
 /**
- * 颜色打分核心（对标 Eagle 调色板搜索 + MPEG-7 DominantColor；颜色搜索与图库精确颜色筛选共用）：
- * 给定目标颜色，返回「主色/调色板与之相近」的图片，并按“相似度 × 颜色占比”排序，
- * 让“画面主色就是该颜色”的图排在最前（精准），同时保留小面积同色作为召回。
- * 距离用 OKLab 感知均匀空间（非 RGB 欧氏），中性色（黑/白/灰）不会蹭进彩色查询。
- * tol 为 UI 滑块 0..160，映射到 OKLab 截止距离 ~0..0.5（≈0 几乎同色，越大越宽松）。
- */
-/**
- * 「调色板字符串 → OKLab 颜色」缓存。
- * 颜色筛选每次请求都要把全库 palette JSON 解析一遍再做 RGB→OKLab 转换，
+ * 「调色板字符串 → OKLab 调色板」缓存。
+ * 颜色筛选每次请求都要把全库 palette JSON 解析一遍再转 OKLab，
  * 而这些值只在入库/重新分析时变化。按 dominant|palette 串缓存，重复查询基本零解析。
  * 上限 2 万条（约十几 MB），超出按插入顺序淘汰最早的一条。
  */
@@ -59,14 +30,7 @@ function paletteLabs(dominant, palette) {
   const key = `${dominant || ''}#${palette || ''}`;
   const hit = paletteLabCache.get(key);
   if (hit) return hit;
-  const pal = parsePalette(palette);
-  const raw = pal.length ? pal : dominant ? [{ hex: dominant, pop: 1 }] : [];
-  const out = [];
-  for (const c of raw) {
-    const lab = rgbToOklab(c.hex);
-    if (!lab) continue;
-    out.push({ hex: c.hex, pop: c.pop, lab, chroma: oklabChroma(lab) });
-  }
+  const out = toLabPalette(palette, dominant);
   if (paletteLabCache.size >= PALETTE_CACHE_MAX) {
     const first = paletteLabCache.keys().next().value;
     if (first !== undefined) paletteLabCache.delete(first);
@@ -75,64 +39,88 @@ function paletteLabs(dominant, palette) {
   return out;
 }
 
-const COLOR_SCAN_BATCH = 2000;
-
 /**
- * 颜色打分：按 id 游标分批扫表，只保留质量最高的 topK 个命中。
- * 旧实现 `.all()` 把全库 dominant/palette 一次性物化后再对全量排序，
- * 百万级库一次颜色搜索就要几百 MB 常驻；现在常驻内存 = 一批 2000 行 + topK 结果。
+ * 颜色打分（软直方图覆盖度，近似 EMD）：按 id 游标分批扫表，只保留分数最高的 topK 个。
+ *
+ * 与旧实现（取「最近的那个色块」按占比加权）的区别：这里双向算覆盖度。
+ *   A→B：查询里的每个颜色，在画面里找「占比大且颜色近」的落点；
+ *   B→A：画面的每块颜色能否被查询色解释。
+ * 好处是「白底上一点红」不再能靠单个像素排到「整片红墙」前面 —— 后者 B→A 覆盖度高。
+ *
+ * 支持多色查询（colors 数组）：多个目标色各占等权，天然表达「既要这个又要那个」。
  * topK=0 时才保留全部命中（仅供离线分析用，HTTP 路径一律传 limit）。
+ *
+ * @param {string|string[]} hex 单个或多个 #rrggbb
+ * @param {number} [tol] UI 滑块 0..160，映射到 OKLab 衰减尺度
+ * @param {number} [topK]
  */
 export function scoreByColor(hex, tol = 48, topK = 0) {
-  const t = rgbToOklab(hex);
-  if (!t) throw new Error('无效的颜色值，请用 #rrggbb');
-  const tChroma = oklabChroma(t);
-  const targetNeutral = tChroma < OKLAB_NEUTRAL_CHROMA || t.L < 0.02 || t.L > 0.98;
-  const cutoff = Math.max(0.001, (Math.max(0, Math.min(160, tol)) / 160) * 0.5);
-  const SCALE = 0.12; // 距离对质量的衰减尺度：越小越强调“颜色要近”
+  const inputs = (Array.isArray(hex) ? hex : [hex]).map((h) => String(h || '').trim()).filter(Boolean);
+  if (!inputs.length) throw new Error('至少需要一个颜色');
+  const targets = [];
+  for (const h of inputs) {
+    const lab = rgbToOklab(h);
+    if (!lab) throw new Error('无效的颜色值，请用 #rrggbb');
+    targets.push({ hex: h, lab, chroma: oklabChroma(lab) });
+  }
+  const single = targets.length === 1;
+  const neutralQuery = single && isNeutralLab(targets[0].lab, targets[0].chroma);
+  // 多色查询没有「单一中心」，SQL 粗筛的 box 无从谈起：直接全量分批扫（仍不物化整表）
+  const scale = 0.015 + (Math.max(0, Math.min(160, tol)) / 160) * 0.25;
   const cap = Math.max(0, Number(topK) || 0);
-  // SQL 粗筛 box：以目标 OKLab 为中心、半宽 = cutoff + 余量。半宽 ≥ cutoff 保证「精确球面 ⊂ box」，
-  // 主色命中的图绝不会被误删；余量覆盖画面内调色板相对主色的离散，避免把那些低质量召回丢掉。
-  // 未回填 / 空主色（dominant_l IS NULL）的行仍全量兜底，保证正确性。
-  const boxW = cutoff + 0.18;
-  const box = [t.L - boxW, t.L + boxW, t.a - boxW, t.a + boxW, t.b - boxW, t.b + boxW];
-  const stmt = db.prepare(
-    `SELECT id, dominant, palette FROM images
-     WHERE (dominant <> '' OR palette <> '')
-       AND (dominant_l BETWEEN ? AND ? AND dominant_a BETWEEN ? AND ? AND dominant_b BETWEEN ? AND ? OR dominant_l IS NULL)
-       AND id < ? ORDER BY id DESC LIMIT ?`
-  );
+  const targetPal = targets.map((t) => ({ lab: t.lab, pop: 1 / targets.length }));
+
+  const boxW = scale + 0.15;
+  const box = [
+    targets[0].lab.L - boxW,
+    targets[0].lab.L + boxW,
+    targets[0].lab.a - boxW,
+    targets[0].lab.a + boxW,
+    targets[0].lab.b - boxW,
+    targets[0].lab.b + boxW,
+  ];
+  const stmt = single
+    ? db.prepare(
+        `SELECT id, dominant, palette FROM images
+         WHERE (dominant <> '' OR palette <> '')
+           AND (dominant_l BETWEEN ? AND ? AND dominant_a BETWEEN ? AND ? AND dominant_b BETWEEN ? AND ? OR dominant_l IS NULL)
+           AND id < ? ORDER BY id DESC LIMIT ?`
+      )
+    : db.prepare(
+        `SELECT id, dominant, palette FROM images
+         WHERE (dominant <> '' OR palette <> '')
+           AND id < ? ORDER BY id DESC LIMIT ?`
+      );
 
   const scored = [];
   let cursor = Number.MAX_SAFE_INTEGER;
   for (;;) {
-    const rows = stmt.all(box[0], box[1], box[2], box[3], box[4], box[5], cursor, COLOR_SCAN_BATCH);
+    const rows = single
+      ? stmt.all(box[0], box[1], box[2], box[3], box[4], box[5], cursor, COLOR_SCAN_BATCH)
+      : stmt.all(cursor, COLOR_SCAN_BATCH);
     if (!rows.length) break;
     cursor = rows[rows.length - 1].id;
     for (const r of rows) {
-      const colors = paletteLabs(r.dominant, r.palette);
-      let best = null;
-      for (const c of colors) {
-        const { lab, chroma } = c;
-        if (targetNeutral) {
-          // 查询是黑/白/灰：只与同样中性的颜色匹配，并以其占比加权
-          if (chroma >= OKLAB_NEUTRAL_CHROMA && lab.L >= 0.02 && lab.L <= 0.98) continue;
-        } else {
-          // 彩色查询：跳过中性色候选，避免灰图蹭进彩色结果
-          if (chroma < OKLAB_NEUTRAL_CHROMA || lab.L < 0.02 || lab.L > 0.98) continue;
+      let cand = paletteLabs(r.dominant, r.palette);
+      if (!cand.length) continue;
+      // 中性/彩色隔离：灰图不该进红色查询，彩色图也不该进黑白查询
+      if (single) cand = filterByNeutrality(cand, neutralQuery);
+      if (!cand.length) continue;
+      const { score, forward } = softCoverage(targetPal, cand, scale);
+      if (score < 0.02) continue;
+      // 命中色：取与画面最接近的那个查询色，供「为什么命中」展示
+      let matchHex = targets[0].hex;
+      let bestD = Infinity;
+      for (const t of targets) {
+        for (const c of cand) {
+          const d = oklabDist(t.lab, c.lab);
+          if (d < bestD) {
+            bestD = d;
+            matchHex = t.hex;
+          }
         }
-        const d = oklabDist(t, lab);
-        if (d > cutoff) continue;
-        // 精度门槛：该颜色必须在画面里占到一定比例才算“有这种颜色”，
-        // 否则 0.03% 的红色噪点会把整张图拽进红色结果（召回变噪音）。
-        // 占比不足时，只有颜色几乎完全一致（d ≤ TIGHT_DIST）且至少 ~1% 存在感才放行。
-        if (c.pop < MIN_POP && !(c.pop >= MIN_POP_TIGHT && d <= TIGHT_DIST)) continue;
-        const pop = Math.max(0.01, c.pop);
-        // 质量 = 颜色占比 × 距离衰减：主色图优先，但远处小色块也保留为召回
-        const quality = pop * Math.exp(-d / SCALE);
-        if (!best || quality > best.quality) best = { quality, d, hex: c.hex, pop };
       }
-      if (best) scored.push({ id: r.id, ...best });
+      scored.push({ id: r.id, quality: score, d: 1 - forward, hex: matchHex });
     }
     if (cap) {
       scored.sort((a, b) => b.quality - a.quality);
@@ -166,7 +154,152 @@ export function searchByColor(hex, tol = 48, limit = 120) {
     .filter(Boolean);
 }
 
+/**
+ * 「以图取色」：从上传图里取真实主色，再走多色查询。
+ *
+ * 只取主色会丢掉画面特征（比如红裙子 + 蓝天的照片，主色往往是背景的白/蓝）；
+ * 这里直接复用入库同一套 MMCQ 调色板（最多 8 簇 + 占比），
+ * 取占比最高的 3 个互不相同颜色作为查询色 —— 与视觉上的「这张图是红+黑」一致。
+ * 单色查询（画面就是纯色）仍走单色路径，保留中性/彩色隔离逻辑。
+ *
+ * @param {Buffer} buffer 上传图片
+ * @param {{tol?:number, limit?:number}} [opts]
+ */
+export async function searchByPaletteImage(buffer, { tol = 48, limit = 120 } = {}) {
+  if (!Buffer.isBuffer(buffer) || !buffer.length) throw new Error('无法读取上传的图片');
+  const dom = await computeDominant(buffer);
+  const palette = Array.isArray(dom?.palette) ? dom.palette : [];
+  const colors = [];
+  for (const c of palette) {
+    const hex = String(typeof c === 'string' ? c : c?.h || '').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(hex) && !colors.includes(hex)) colors.push(hex);
+    if (colors.length >= 3) break;
+  }
+  if (!colors.length && /^#[0-9a-f]{6}$/i.test(String(dom?.dominant || ''))) colors.push(dom.dominant.toLowerCase());
+  if (!colors.length) throw new Error('未能从图片中提取颜色');
+  const query = colors.length === 1 ? colors[0] : colors;
+  const items = searchByColor(query, tol, limit);
+  return {
+    hex: dom.dominant || colors[0],
+    colors,
+    palette,
+    tolerance: tol,
+    total: items.length,
+    items,
+  };
+}
+
 /* ------------------------------- 以图搜图（视觉搜索） ------------------------------- */
+
+/**
+ * 查询用多视图：整图 + 水平翻转 + 中心裁切。
+ *
+ * 为什么不是只编码整图：换机位/镜像/裁切在真实素材里非常常见，
+ * 只比较整图时「同一张照片被裁过」的余弦会被构图差异拉低，排在同类异株后面。
+ * 三个视图各编码一次再平均（见 lib/vector.js），对这类几何变化更稳；
+ * 任一视图编码失败都不影响整体（失败视图直接跳过）。
+ */
+async function queryViews(buffer) {
+  const views = [buffer];
+  try {
+    views.push(await sharp(buffer, { failOn: 'none' }).flop().jpeg({ quality: 92 }).toBuffer());
+  } catch {
+    /* 翻转视图失败：只用其余视图 */
+  }
+  try {
+    const crop = await centerCropBuffer(buffer);
+    if (crop) views.push(crop);
+  } catch {
+    /* 裁切视图失败：只用其余视图 */
+  }
+  return views;
+}
+
+/** 逐视图编码后合成单位向量；全部失败返回 null */
+async function meanEmbed(embedFn, views) {
+  const vecs = (await Promise.all(views.map((v) => embedFn(v).catch(() => null)))).filter(Boolean);
+  return averageUnit(vecs);
+}
+
+/**
+ * 双通道向量召回 + 覆盖度重排。
+ *
+ * 两条通道各补对方的盲区：
+ * - DINOv2（实例级）：同一件东西换了角度/光线/背景仍然像，对它来说「两只不同的猫」区别明显；
+ * - CLIP（类别级）：「一只在草地上的橘猫」的语义描述能命中，但实例区分弱。
+ * 用加权融合而不是简单相加：分数先各自归一（缺失通道不参与分母），
+ * 否则只有 CLIP 索引的库会被恒定压低分。
+ * 最后用调色板覆盖度做一次轻量重排：同一实物换了构图，配色仍然高度一致。
+ *
+ * @returns {Promise<{engine:string, items:object[]}|null>} null = 不可用/无命中，交回 pHash 兜底
+ */
+async function vectorImageSearch(buffer, { limit = 24 } = {}) {
+  const hasInstance = instance.instanceReady();
+  const hasClip = clip.clipReady();
+  if (!hasInstance && !hasClip) return null;
+
+  const [views, queryPalette] = await Promise.all([queryViews(buffer), computeDominant(buffer).catch(() => null)]);
+  const [instVec, clipVec] = await Promise.all([
+    hasInstance ? meanEmbed((v) => instance.embedImage(v), views) : Promise.resolve(null),
+    hasClip ? meanEmbed((v) => clip.embedImage(v), views) : Promise.resolve(null),
+  ]);
+  if (!instVec && !clipVec) return null;
+
+  const k = Math.max(24, limit);
+  const [instHits, clipHits] = await Promise.all([
+    instVec
+      ? instance.topSimilar(instVec, { k: k * 2, minCos: 0.35 }).catch(() => [])
+      : Promise.resolve([]),
+    clipVec ? clip.topSimilar(clipVec, { k: k * 2, minCos: 0.5 }).catch(() => []) : Promise.resolve([]),
+  ]);
+  if (!instHits.length && !clipHits.length) return null;
+
+  const instMap = new Map(instHits.map((h) => [h.id, h.cos]));
+  const clipMap = new Map(clipHits.map((h) => [h.id, h.cos]));
+  const ids = [...new Set([...instMap.keys(), ...clipMap.keys()])];
+  const rows = db.prepare(`SELECT * FROM images WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+
+  const queryLab = queryPalette ? toLabPalette(queryPalette.palette, queryPalette.dominant) : [];
+  const scored = [];
+  for (const r of rows) {
+    const inst = instMap.get(r.id) ?? 0;
+    const cl = clipMap.get(r.id) ?? 0;
+    let color = 0;
+    if (queryLab.length) {
+      const cand = toLabPalette(r.palette, r.dominant);
+      if (cand.length) color = softCoverage(queryLab, cand, 0.14).score;
+    }
+    let num = 0;
+    let den = 0;
+    if (instMap.has(r.id)) {
+      num += 0.6 * Math.max(0, inst);
+      den += 0.6;
+    }
+    if (clipMap.has(r.id)) {
+      num += 0.3 * Math.max(0, cl);
+      den += 0.3;
+    }
+    if (queryLab.length) {
+      num += 0.1 * color;
+      den += 0.1;
+    }
+    scored.push({ row: r, score: den ? num / den : 0, inst, clip: cl, color });
+  }
+  scored.sort((a, b) => b.score - a.score);
+
+  const engine = instHits.length && clipHits.length ? 'dinov2+clip' : instHits.length ? 'dinov2' : 'clip';
+  return {
+    engine,
+    items: scored.slice(0, limit).map((s) => ({
+      ...lib.toDTO(s.row),
+      cos: Number(s.score.toFixed(4)),
+      vectorScore: Number(s.score.toFixed(4)),
+      instanceCos: Number(s.inst.toFixed(4)),
+      clipCos: Number(s.clip.toFixed(4)),
+      colorScore: Number(s.color.toFixed(3)),
+    })),
+  };
+}
 
 /**
  * 以图搜图：计算上传图的 pHash，找出感知哈希最接近的图（近邻 = 同一张/相似构图）。
@@ -179,27 +312,11 @@ export function searchByColor(hex, tol = 48, limit = 120) {
  *    两个哈希都接近才算命中，避免暗色图撞 pHash 带出的无关结果。
  */
 export async function searchByImageBuffer(buffer, { limit = 24, maxHamming = 10 } = {}) {
-  // CLIP 深度特征优先：对裁剪/旋转/加滤镜的同类图远比哈希鲁棒（模型未就绪时自动退回哈希方案）
-  // 返回值必须带上真实引擎：两种模式的可信度差一个量级，前端不能都写成「高度相似」
-  if (clip.clipReady()) {
-    try {
-      const vec = await clip.embedImage(buffer);
-      const hits = await clip.topSimilar(vec, { k: limit, minCos: 0.82 });
-      if (hits.length) {
-        const byId = new Map(hits.map((h) => [h.id, h.cos]));
-        const rows = db
-          .prepare(`SELECT * FROM images WHERE id IN (${hits.map(() => '?').join(',')})`)
-          .all(...hits.map((h) => h.id));
-        const sorted = rows.sort((a, b) => byId.get(b.id) - byId.get(a.id));
-        return {
-          engine: 'clip',
-          items: sorted.map((r) => ({ ...lib.toDTO(r), cos: +byId.get(r.id).toFixed(4) })),
-        };
-      }
-    } catch (err) {
-      console.error('[clip] 以图搜图失败，退回哈希方案', err?.message || err);
-    }
-  }
+  // 第一优先：双通道向量召回（DINOv2 实例级 + CLIP 类别级 + 调色板覆盖度重排）。
+  // 两个模型都不可用或都没命中时才退回 pHash —— 哈希只看低频结构，
+  // 裁剪/旋转/加滤镜就面目全非，只配做最后的兜底。
+  const dual = await vectorImageSearch(buffer, { limit });
+  if (dual) return dual;
 
   const phash = await computePHash(buffer);
   if (!phash) throw new Error('无法读取图片');

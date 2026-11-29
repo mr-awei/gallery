@@ -4593,7 +4593,7 @@
   "kb1a4bee2": "; {{p0}} more files had unreadable sizes and were skipped",
   "kb294b5e5": "Matching \"{{p0}}\" against titles / tags / capture keywords / AI descriptions (not semantic understanding)",
   "kb2ab9fa8": "Connected: {{p0}}",
-  "kb2cc5fe4": "{{p0}}\n\nPicks only from a fixed set of 56 categories and skips when unsure; runs fully on-device, no network, no external AI.",
+  "kb2cc5fe4": "{{p0}}\n\nFirst decides whether the image is a person / landscape / product / food / animal / architecture / anime / document shot, then picks tags within that kind; person photos never get product tags, and anything uncertain is skipped. Runs fully on-device, no network, no external AI.",
   "kb2e90acc": "Version v{{p0}} available, download and restart to install",
   "kb3005d88": "Delete bookmark \"{{p0}}\"? Its snapshot file will be deleted too.",
   "kb3435cd3": "Removed from \"{{p0}}\"",
@@ -5028,5 +5028,8 @@
   "k3089d772": "Current {{p0}}×{{p1}}",
   "k4d7006d8": "Enhance",
   "k21418af7": "Already at maximum quality 8K+",
-  "ka4e6adde": "Retries automatically once the service is back"
+  "ka4e6adde": "Retries automatically once the service is back",
+  "k68ec9557": "Pick colors from an image",
+  "kf8f6d0cd": "Extracted {{p0}} · matched by color",
+  "k31871a04": "Could not read the image"
 }

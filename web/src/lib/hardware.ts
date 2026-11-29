@@ -49,6 +49,9 @@ export async function refreshHardware(): Promise<HardwareReport | null> {
 export function hardwareFeatureForModel(modelId: string): string {
   const id = String(modelId || '');
   if (!id) return '';
+  // 自动档会按「本机已装了什么」自己挑模型（装了 ONNX 就用 ONNX、什么都没有就退回插值），
+  // 不该按 Vulkan 门槛拦下：拦了等于把只有 CPU 的机器直接挡在门外
+  if (id === 'ai-auto' || id === 'auto') return '';
   if (id.startsWith('onnx:')) return 'upscale-onnx';
   if (id.startsWith('ai-') || id.startsWith('esrgan:') || id.startsWith('cugan:')) return 'upscale-vulkan';
   return '';

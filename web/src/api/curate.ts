@@ -276,7 +276,7 @@ export const curateAPI = {
       done: number;
       added: number;
       remain: number;
-      samples?: { id: number; tags: string[] }[];
+      samples?: { id: number; tags: string[]; kind?: string; kindLabel?: string }[];
       dryRun?: boolean;
     }>('/api/ai/local-tags', { method: 'POST', body: JSON.stringify({ ...opts, dryRun: false }) }),
   /** 预演：只看会打成什么，不写库 */
@@ -287,7 +287,7 @@ export const curateAPI = {
       done: number;
       added: number;
       remain: number;
-      samples?: { id: number; tags: string[] }[];
+      samples?: { id: number; tags: string[]; kind?: string; kindLabel?: string }[];
     }>('/api/ai/local-tags', { method: 'POST', body: JSON.stringify({ ...opts, dryRun: true }) }),
   aiTagBatch: (limit = 6) =>
     request<{ ok: boolean; done: number; remain: number; results: { id: number; ok: boolean; error?: string }[] }>(

@@ -1,4 +1,4 @@
-// @ts-check
+﻿// @ts-check
 /**
  * 图片编辑：裁切 + Camera Raw 调色（白平衡校正与简单调色）。
  *
@@ -15,6 +15,7 @@ import { md5Buffer } from './hash.js';
 import { computePHash } from '../phash.js';
 import { computeSubjectPHash } from './subject.js';
 import * as clip from '../clip.js';
+import * as instance from './instance-embed.js';
 import { invalidateQuality } from '../quality.js';
 import { removeThumbFiles } from '../thumbs.js';
 import { getImage, indexPhash, ingest, toDTO, translateError, writeFileAtomic } from '../library.js';
@@ -870,6 +871,7 @@ export async function persistEdit(id, row, data, info, opts, tag) {
   ).run(info.width, info.height, data.length, newHash, objHash, fsMtime, newMd5, id);
   if (newHash) indexPhash(id, newHash);
   if (clip.clipReady()) clip.reembed(id, absPath); // 内容已改变，重建深度特征
+  instance.reembed(id, absPath);
   invalidateQuality(id);
   await removeThumbFiles(id, row.thumb); // 旧缩略图过期，按需重生成
   // 非破坏派生图（-nd-*.jpg）是从**旧**原图渲染的，物理写回后必须一并作废，

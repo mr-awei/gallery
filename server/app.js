@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PORT, WEB_DIST, WEB_OVERLAY } from './config.js';
@@ -12,6 +12,7 @@ import { getActiveLibrary, setImportPending, isImportPending } from './libraries
 import { getJobStatus } from './crawler.js';
 import { editJobStatus } from './edit-job.js';
 import * as clip from './clip.js';
+import * as instance from './lib/instance-embed.js';
 import { importLocalImages, watchStorageDir, invalidateMissingCache } from './importer.js';
 import { sweepThumbTemp } from './bulk-import.js';
 import { prefetchPreviews } from './lib/preview-queue.js';
@@ -220,6 +221,8 @@ function startLocalImport(message = '扫描本地图片…') {
       // 批量导入不逐张建模（百万张会堆积上百万次推理），统一交给补算任务后台跑；
       // 延迟启动给用户紧接着的列表浏览让路（补算是重 CPU 任务）
       if (clip.clipReady()) setTimeout(() => clip.startBackfill(), 5_000);
+      // 实例级特征（DINOv2）同理：只补缺失的行，模型没装就静默跳过
+      if (instance.instanceReady()) setTimeout(() => instance.startBackfill(), 8_000);
       // 收尾后补跑排队中的扫描（新库的自动扫描）
       if (pendingImportMessage) {
         const next = pendingImportMessage;
@@ -292,6 +295,17 @@ function bootstrap() {
       if (clip.embeddingCount() < imageCount) setTimeout(() => clip.startBackfill(), 15_000);
     })
     .catch(() => {});
+  // DINOv2 只在「用户已经下过」时预加载并补算：没下载就静默跳过，
+  // 不在用户不知情时偷偷拉 20 多 MB 模型
+  if (instance.instanceDownloaded()) {
+    instance
+      .instanceLoad()
+      .then((r) => {
+        if (!r.ok) return console.log('[instance] 模型加载失败（以图搜图暂用 CLIP 通道）：', r.error);
+        if (instance.embeddingCount() < imageCount) setTimeout(() => instance.startBackfill(), 20_000);
+      })
+      .catch(() => {});
+  }
   // 有记录却大面积缺缩略图（旧库合并进来 / thumbs 目录被清过）：直接按记录后台补，
   // 不走目录扫描 —— 扫描是 O(文件数)，补图是 O(缺图数)
   const thumbGap = scheduleThumbRebuild('启动检查');

@@ -211,6 +211,28 @@ END;
   // 视频恢复成图片、评分备注丢失、fs_mtime=0 让 ?v=0 的缩略图缓存永不刷新。
   ensureColumn('trash', 'snapshot', "snapshot TEXT NOT NULL DEFAULT ''");
 
+  // 内容类型识别缓存（人物 / 风景 / 产品 / 美食 / 动物 / 建筑 / 二次元 / 文档截图）。
+  // 三处共用同一份结论：增强按类型选模型、本地打标按类型收口标签、以图搜图按类型重排。
+  // 各算各的会得出互相矛盾的判断（增强认为是风景、打标认为是产品），所以只落一份。
+  conn.exec(`
+CREATE TABLE IF NOT EXISTS image_content (
+  image_id INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'other',
+  confidence REAL NOT NULL DEFAULT 0,
+  scores TEXT NOT NULL DEFAULT '{}',
+  model TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+-- 实例级特征（DINOv2-small，384 维）：以图搜图里「是不是同一个东西」的通道，
+-- 与 CLIP 的「是不是同一类」互补。int16 量化落在库目录的磁盘索引里，这里只存权威副本。
+CREATE TABLE IF NOT EXISTS instance_vec (
+  image_id INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+  dim INTEGER NOT NULL,
+  vec BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT ''
+);
+`);
+
   // 图片堆叠（Eagle 的 Stack）：同一素材的多版本/多裁切合成一组。
   // stack_id = 0 表示没堆叠；否则指向「组主」那张图的 id（组主自己的 stack_id = 自己的 id）。
   // 列表默认只显示组主，成员在灯箱里展开 —— 否则同素材几个版本会把网格占满。
