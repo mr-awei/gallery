@@ -1,9 +1,13 @@
+import { useEffect } from 'react';
 import i18n from '../i18n';
+import { api } from '../api';
+import { IconWarning } from '../components/Icons';
+
 /**
  * 主内容区上方的「有数据没能加载出来」错误条。
- * 明确说没加载出来，而不是让界面装作「没有数据」。
+ * - 深色实底 + 红色左沿：浅色主题下不再是一块粉底浅字；
+ * - 服务恢复后自动重连：开发时重启后端不用再手动点「重试」。
  */
-
 export default function LoadErrorBar({
   error,
   onRetry,
@@ -13,24 +17,25 @@ export default function LoadErrorBar({
   onRetry: () => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    // 只对「服务没起来」这类错误自动重连；业务错误仍交给用户手动重试
+    const offline = /连不上本地服务|ECONNREFUSED|ECONNRESET|fetch failed|Failed to fetch/i.test(error);
+    if (!error || !offline) return;
+    const timer = window.setInterval(() => {
+      void api
+        .perfLive()
+        .then(() => onRetry())
+        .catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [error, onRetry]);
+
   return (
-    <div
-      role="status"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        margin: '10px 16px 0',
-        padding: '8px 12px',
-        borderRadius: 8,
-        background: 'rgba(255, 107, 107, 0.12)',
-        border: '1px solid rgba(255, 107, 107, 0.35)',
-        color: '#ffb4b4',
-        fontSize: 12.5,
-      }}
-    >
-      <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
+    <div role="status" className="load-error-bar">
+      <span className="load-error-icon"><IconWarning size={14} /></span>
+      <span className="load-error-text">
         {i18n.t('k0dda54a3')}{error}
+        <span className="load-error-hint">{i18n.t('ka4e6adde')}</span>
       </span>
       <button className="btn sm" onClick={onRetry}>
         {i18n.t('k132c5cdc')}

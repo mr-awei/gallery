@@ -5027,5 +5027,6 @@
   "k650731de": "Choose target quality",
   "k3089d772": "Current {{p0}}×{{p1}}",
   "k4d7006d8": "Enhance",
-  "k21418af7": "Already at maximum quality 8K+"
+  "k21418af7": "Already at maximum quality 8K+",
+  "ka4e6adde": "Retries automatically once the service is back"
 }
