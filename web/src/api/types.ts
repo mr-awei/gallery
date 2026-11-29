@@ -141,7 +141,8 @@ export interface DesktopAPI {
   exportDiagnostics?: () => Promise<{ ok: boolean; path?: string; bytes?: number; canceled?: boolean; error?: string }>;
   /** 打开程序自己的目录：userData / logs / crashDumps（路径在主进程解析，渲染层只给名字） */
   openAppDir?: (key: 'userData' | 'logs' | 'crashDumps') => Promise<string>;
-  revealFile: (path: string) => Promise<boolean>;
+  /** 定位文件；主进程返回结构化结果，失败时带可读 error（旧版桥接返回 boolean） */
+  revealFile: (path: string) => Promise<{ ok: boolean; error?: string } | boolean>;
   download: (url: string) => Promise<boolean>;
   /** 多窗口浏览：再开一个窗口看同一份图库 */
   openNewWindow?: () => Promise<{ ok: boolean; error?: string }>;

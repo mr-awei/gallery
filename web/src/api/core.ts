@@ -147,7 +147,18 @@ export async function openFolderById(folderId: number) {
 }
 
 export async function revealFile(path: string) {
-  if (desktop) return desktop.revealFile(path);
+  if (desktop) {
+    const res = await desktop.revealFile(path);
+    // 新协议返回 { ok, error? }；兼容旧版桥接的 boolean。
+    // 关键：false / ok:false 必须抛错，否则调用方的 catch 收不到任何提示，
+    // 用户看到的就是「点了完全没反应」。
+    if (res && typeof res === 'object') {
+      if (!res.ok) throw new Error(res.error || '无法在文件夹中定位该文件');
+      return res;
+    }
+    if (res === false) throw new Error('路径不在应用管理的目录内，已拒绝定位');
+    return res;
+  }
   return request<{ ok: boolean }>('/api/system/reveal', {
     method: 'POST',
     body: JSON.stringify({ path }),

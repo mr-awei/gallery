@@ -720,7 +720,7 @@ const ImageCard = React.memo(function ImageCard({
     try {
       await revealFile(item.path);
     } catch (err) {
-      onToast?.((err as Error).message);
+      onToast?.(i18n.t('k22c7225f', { p0: (err as Error).message }), 'error');
     }
   };
 

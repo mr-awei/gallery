@@ -1286,7 +1286,10 @@ export default function Lightbox({
       icon: <IconFolder />,
       title: i18n.t('k69c50ffd'),
       group: 'io',
-      run: () => revealFile(item.path),
+      run: () =>
+        revealFile(item.path).catch((err: Error) =>
+          onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
+        ),
     },
     {
       key: 'slideshow',

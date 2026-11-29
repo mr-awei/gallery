@@ -10,12 +10,12 @@ import path from 'node:path';
 import { buildDiagnosticsZip } from '../diagnostics.js';
 import { getLogDir } from '../logger.js';
 import { isPathInsideAny, parseExportPayload } from '../lib/pure.js';
-import { getSettingsSnapshot as getSettings } from '../settings-cache.js';
+import { getSettingsSnapshot as getSettings, setSettingsCache } from '../settings-cache.js';
 import { OFFICIAL_REPO } from '../updater.js';
 import { APP_ICON } from './constants.js';
 import { ctx } from './context.js';
 import { t, switchLocale } from './i18n-main.cjs';
-import { handleIpc, isLocalApiUrl, trustedSender, withApiToken } from './ipc-base.js';
+import { fetchJson, handleIpc, isLocalApiUrl, trustedSender, withApiToken } from './ipc-base.js';
 import { restartLocalServer } from './service.js';
 import { endRegionShot, grabScreenForShot, requestRegionShot } from './shot.js';
 import { weiboLoginFlow } from './weibo.js';
@@ -197,11 +197,36 @@ export function registerAppIpc() {
    * 与应用数据 storage 根[缩略图/回收站]），防止渲染层被注入后借 IPC
    * 任意打开资源管理器 / 定位本机文件 */
   // 路径白名单：实现抽到 lib/pure.js（越界判断写错一次就等于任意文件读写）
-  const pathAllowed = (p) => isPathInsideAny(p, [getSettings().storageDir, ctx.ipcStorageRoot]);
+  const pathAllowed = (p, roots) => isPathInsideAny(p, roots);
+
+  /**
+   * 取当前有效的白名单根目录。
+   *
+   * 背景：主进程持有的设置快照在**开发模式下只在启动时拉一次**，切库后服务端
+   * storageDir 已经变了，这里的快照还是旧库 —— 于是新库里的图片全部被判为
+   * 「白名单外」，reveal-file 静默返回 false，列表和大图都像没反应。
+   * 打包版虽然会通过 settings 消息推送，但首帧/重启窗口也可能短暂读到旧值。
+   * 所以快照判定失败时，向本地服务要一次权威 settings 再判，顺手把快照刷新。
+   */
+  async function currentRoots() {
+    const snapshot = [getSettings().storageDir, ctx.ipcStorageRoot];
+    if (ctx.serverPort) {
+      try {
+        const fresh = await fetchJson(`http://127.0.0.1:${ctx.serverPort}/api/settings`, {}, 2000);
+        if (fresh && typeof fresh === 'object') {
+          setSettingsCache({ ...getSettings(), ...fresh });
+          return [fresh.storageDir || '', ctx.ipcStorageRoot];
+        }
+      } catch {
+        /* 服务不可用时退回快照（离线时资源管理器仍可用） */
+      }
+    }
+    return snapshot;
+  }
 
   handleIpc('open-folder', async (_e, p) => {
     const target = p || getSettings().storageDir;
-    if (!pathAllowed(target)) {
+    if (!pathAllowed(target, await currentRoots())) {
       console.warn('[ipc] open-folder 拒绝白名单外路径:', p);
       return '路径不在应用管理的目录内，已拒绝打开';
     }
@@ -215,23 +240,34 @@ export function registerAppIpc() {
   });
 
   handleIpc('reveal-file', async (_e, p) => {
-    if (!pathAllowed(p)) {
+    if (!pathAllowed(p, await currentRoots())) {
       console.warn('[ipc] reveal-file 拒绝白名单外路径:', p);
-      return false;
+      return { ok: false, error: '路径不在应用管理的目录内，已拒绝定位' };
     }
-    shell.showItemInFolder(p);
-    return true;
+    if (!fs.existsSync(p)) {
+      return { ok: false, error: '文件不存在或已被移动，无法定位' };
+    }
+    try {
+      shell.showItemInFolder(p);
+      return { ok: true };
+    } catch (e) {
+      console.warn('[ipc] reveal-file 失败，回退打开所在目录：', e?.message || e);
+      const err = await shell.openPath(path.dirname(p));
+      return err
+        ? { ok: false, error: err }
+        : { ok: true, error: '已打开所在文件夹，但未能选中文件' };
+    }
   });
 
   /* 原生拖拽导出（Eagle 核心用法）：把卡片拖到桌面 / 微信 / PS 直接落成文件。
    * 渲染层在 dragstart 里 preventDefault 后发消息过来，由主进程发起系统级拖拽；
    * 路径仍走白名单，防止被注入的渲染层借它把本机任意文件拖出去。 */
-  ipcMain.on('drag-out', (e, p) => {
+  ipcMain.on('drag-out', async (e, p) => {
     if (!trustedSender(e)) {
       console.warn('[ipc] drag-out 拒绝非本应用页面的调用');
       return;
     }
-    if (!pathAllowed(p) || !fs.existsSync(p)) {
+    if (!pathAllowed(p, await currentRoots()) || !fs.existsSync(p)) {
       console.warn('[ipc] drag-out 拒绝白名单外路径:', p);
       return;
     }

@@ -615,6 +615,10 @@ export function buildApp({ desktop = false } = {}) {
       if (!isInsideDir(root, abs) && !(fs.existsSync(abs) && MEDIA_EXT_RE.test(abs))) {
         return res.status(400).json({ error: '只能定位素材库内的文件' });
       }
+      // 文件被移动/删除时资源管理器会静默无反应，这里先给出明确错误
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ error: '文件不存在或已被移动，无法定位' });
+      }
       revealFile(abs);
       res.json({ ok: true });
     })

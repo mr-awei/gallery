@@ -133,16 +133,31 @@ export async function bootService() {
   if (externalDev) {
     // 开发模式：API 由 `npm run dev` 的 node 进程提供，令牌取自同一个 .api-token 文件
     ctx.serverPort = Number(process.env.TUKU_API_PORT || 3001);
-    // 设置走 HTTP 拉一次快照（外部进程不会推 IPC）
-    try {
-      const res = await fetch(`http://127.0.0.1:${ctx.serverPort}/api/settings`, {
-        headers: ctx.apiToken ? { Authorization: `Bearer ${ctx.apiToken}` } : {},
-        signal: AbortSignal.timeout(4000),
-      });
-      if (res.ok) setSettingsCache(await res.json());
-    } catch (err) {
-      console.warn('[desktop] 读取开发服设置失败：', err.message);
-    }
+    // 设置走 HTTP 拉快照（外部进程不会推 IPC）。
+    // 以前只在启动时拉一次：切库后服务端 storageDir 变了，主进程白名单仍是旧库，
+    // 于是新库图片「打开所在文件夹」全部静默失败。这里定期刷新，治根因。
+    const refreshSettings = async () => {
+      try {
+        const res = await fetch(`http://127.0.0.1:${ctx.serverPort}/api/settings`, {
+          headers: ctx.apiToken ? { Authorization: `Bearer ${ctx.apiToken}` } : {},
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) return;
+        const next = await res.json();
+        if (next && typeof next === 'object') {
+          const prev = getSettings();
+          setSettingsCache(next);
+          // 快捷键开关变化要立刻重注册（与打包版 settings 事件保持一致）
+          const onOff = (s) => s?.globalShortcuts !== false;
+          if (onOff(prev) !== onOff(next)) refreshGlobalShortcuts();
+        }
+      } catch (err) {
+        console.warn('[desktop] 读取开发服设置失败：', err.message);
+      }
+    };
+    await refreshSettings();
+    const timer = setInterval(() => void refreshSettings(), 5000);
+    timer.unref?.();
     return true;
   }
 
