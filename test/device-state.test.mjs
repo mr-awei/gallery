@@ -123,6 +123,11 @@ test('版本号可用于升级后重试显卡，但原生崩溃过的不再自�
     false,
     '0xC0000005 原生崩溃与版本无关，每次升级再试都会再崩一次'
   );
+  assert.equal(
+    shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1', noAutoRetry: true }, '1.2.2'),
+    false,
+    '原生崩溃/强杀后落下的纸条要跨版本生效'
+  );
   assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: false, version: '1.2.1' }, '1.2.2'), false);
   assert.equal(shouldRetryGpuAfterUpgrade({ gpuDisabled: true, version: '1.2.1' }, '1.2.1'), false);
 });

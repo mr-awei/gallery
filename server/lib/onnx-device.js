@@ -63,6 +63,7 @@ function resolvePersistedState() {
     writeDeviceState(userRoot, {
       gpuDisabled: true,
       probing: false,
+      noAutoRetry: true,
       reason: blockedReason,
       at: new Date().toISOString(),
       version: appVersion(),

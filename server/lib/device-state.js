@@ -40,7 +40,7 @@ export const DEVICE_STATE_FILE = 'device-state.json';
 /**
  * 盘上那张小纸条的形状。
  * `probing` 表示「进程正在试显卡」，其余字段是「试完的结论」。
- * @typedef {{ gpuDisabled?: boolean, probing?: boolean, reason?: string, at?: string, code?: number, version?: string }} DeviceState
+ * @typedef {{ gpuDisabled?: boolean, probing?: boolean, reason?: string, at?: string, code?: number, version?: string, noAutoRetry?: boolean }} DeviceState
  */
 
 /** 原生崩溃码 → 人话。都是 NTSTATUS 的 0xC0000xxx 段 */
@@ -83,6 +83,8 @@ export function shouldRetryGpuAfterUpgrade(st, version) {
   if (!st || typeof st !== 'object') return false;
   const s = /** @type {DeviceState} */ (st);
   if (!s.gpuDisabled) return false;
+  // 上次是原生崩溃 / 进程被强杀：以后不再因为版本变化自动重试，避免每次升级先崩一次
+  if (s.noAutoRetry) return false;
   if (s.code && isNativeCrashCode(s.code)) return false;
   return !!s.version && !!version && s.version !== version;
 }

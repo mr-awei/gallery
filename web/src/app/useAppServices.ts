@@ -5,6 +5,7 @@ import type { ReverseTarget } from '../components/ReverseSearchDialog';
 import type { ImageItem, View } from '../types';
 import { queueCanvasAdd } from '../lib/canvas-board';
 import { subscribeEvents } from '../events';
+import { setPerfOffline } from '../lib/perf-live';
 import type { Toast } from './types';
 import i18n from '../i18n';
 
@@ -52,6 +53,7 @@ export function useAppServices({
       // dead 态不遮罩锁死，但要常驻一条离线横幅，别让用户对着「点不动」猜原因
       setServiceOffline(!!s.dead);
       setServiceError(String(s.error || ''));
+      setPerfOffline(!!s.dead || !!s.restarting);
       if (s.error) setLoadError(i18n.t('kc409134c', { p0: s.error }));
     });
   }, [setLoadError, setServiceError, setServiceOffline, setServiceRestarting]);

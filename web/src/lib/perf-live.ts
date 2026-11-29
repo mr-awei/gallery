@@ -22,6 +22,10 @@ const intervals = new Map<Listener, number>();
 let snapshot: PerfSnapshot | null = null;
 let lastError = '';
 let timer: number | null = null;
+/** 连续失败次数：服务没起来时按指数退避，别每 3 秒刷一条代理错误 */
+let failStreak = 0;
+/** 主进程明确报告服务已挂：彻底停表，等它恢复再打 */
+let offline = false;
 /** 调度锁：一条链在跑时不许再开第二条（两条链会互相覆盖 timer 句柄，卸载时只能清掉一条） */
 let inFlight = false;
 
@@ -32,7 +36,7 @@ function currentInterval() {
 }
 
 async function tick() {
-  if (!listeners.size) {
+  if (offline || !listeners.size) {
     timer = null;
     return;
   }
@@ -45,8 +49,10 @@ async function tick() {
       try {
         snapshot = await api.perfLive();
         lastError = '';
+        failStreak = 0;
       } catch (err) {
         lastError = (err as Error).message;
+        failStreak += 1;
       }
       for (const fn of listeners) fn(snapshot, lastError);
     }
@@ -54,8 +60,23 @@ async function tick() {
     inFlight = false;
     // 间隔按「当前所有订阅者的最小值」重算：以前只取过一次 min，进过设置页后
     // 就永久高频轮询，再也回不到 3 秒
-    timer = listeners.size ? window.setTimeout(tick, currentInterval()) : null;
+    // 失败退避：3s → 6s → … → 30s；服务恢复后第一次成功立刻回到正常间隔
+    const backoff = failStreak ? Math.min(30_000, currentInterval() * 2 ** Math.min(failStreak, 4)) : 0;
+    const delay = Math.max(currentInterval(), backoff);
+    timer = listeners.size ? window.setTimeout(tick, delay) : null;
   }
+}
+
+/** 主进程报告服务挂了/恢复：停表/复表，避免离线时对 /api/perf/live 狂发请求 */
+export function setPerfOffline(dead: boolean) {
+  offline = dead;
+  if (dead) {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null;
+    return;
+  }
+  failStreak = 0;
+  if (listeners.size && !inFlight && timer === null) timer = window.setTimeout(tick, 0);
 }
 
 export function usePerfSnapshot(ms = DEFAULT_MS) {
