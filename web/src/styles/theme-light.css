@@ -86,17 +86,43 @@
   box-shadow: 0 6px 22px rgba(80, 50, 150, 0.06);
 }
 
-/* 大图预览本来是深色Scope，里面的目标画质弹窗要单独拨回浅底深字 */
-[data-theme='light'] .lightbox .lb-light-modal {
-  --text: #1e1b2e;
+/*
+ * 大图预览是深色作用域（.lightbox 把 --text / --panel / --option-bg 都拨成了暗色值）。
+ * 灯箱里弹出的二级对话框（画质增强、导出…）属于应用外壳，必须跟随当前主题；
+ * 否则浅色主题下会同时出现「白卡片 + 浅字」和「白底 + 白字下拉选项」两种看不清。
+ * 在 .modal-backdrop 上重建一套外壳变量，内部所有控件都会重新按浅色主题取色。
+ */
+[data-theme='light'] .lightbox .modal-backdrop {
+  --text: #17172a;
   --muted: #6b6b85;
-  --panel: rgba(15, 23, 42, 0.04);
-  --panel-strong: rgba(15, 23, 42, 0.07);
-  --border: rgba(15, 23, 42, 0.12);
-  --border-strong: rgba(15, 23, 42, 0.2);
+  --panel: rgba(15, 23, 42, 0.035);
+  --panel-strong: rgba(15, 23, 42, 0.06);
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
   --tint: #0f172a;
+  --option-bg: #ffffff;
   --solid-panel: #ffffff;
+  --solid-toast: #ffffff;
+  --overlay: rgba(15, 23, 42, 0.38);
+  color-scheme: light;
   color: var(--text);
+}
+
+/* 原生下拉的弹出层跟随 select 的 color-scheme。深色作用域里 select 是 dark，
+   挪进浅色对话框后会变成深色菜单 + 深色箭头，与白色卡片割裂。 */
+[data-theme='light'] .lightbox .modal-backdrop select {
+  color-scheme: light;
+  background: #f5f6fa;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: var(--text);
+}
+[data-theme='light'] .lightbox .modal-backdrop select:focus {
+  background: #ffffff;
+  border-color: rgba(225, 29, 116, 0.5);
+}
+[data-theme='light'] .lightbox .modal-backdrop option {
+  background: #ffffff;
+  color: #17172a;
 }
 
 /* 滚动条 */
@@ -119,6 +145,19 @@
 [data-theme='light'] option {
   background: var(--option-bg);
   color: var(--text);
+}
+/* components.css 给所有 select 写了 color-scheme: dark（防止深色主题弹出层白底白字），
+   浅色主题下必须拨回来，否则原生下拉菜单仍是深色。 */
+[data-theme='light'] select,
+[data-theme='light'] select.input,
+[data-theme='light'] select.select {
+  color-scheme: light;
+}
+/* 灯箱本身是深色作用域，里面的下拉仍应保持深色弹出层（二级对话框见下方单独拨回浅色）。 */
+[data-theme='light'] .lightbox select,
+[data-theme='light'] .lightbox select.input,
+[data-theme='light'] .lightbox select.select {
+  color-scheme: dark;
 }
 
 /* 选中态：深色主题下是「白字 + 极淡彩色底」，到了浅色主题要改成深字或实色底 */
