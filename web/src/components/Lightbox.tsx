@@ -1979,7 +1979,7 @@ export default function Lightbox({
 
       {enhanceOpen && (
         <div className="modal-backdrop" onClick={() => setEnhanceOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card lb-light-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <b><IconWand /> {i18n.t('k650731de')}</b>
               <button className="btn ghost sm" onClick={() => setEnhanceOpen(false)}>

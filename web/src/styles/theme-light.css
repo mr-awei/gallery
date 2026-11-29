@@ -82,6 +82,21 @@
 }
 [data-theme='light'] .card {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.97), rgba(250, 248, 255, 0.92));
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 6px 22px rgba(80, 50, 150, 0.06);
+}
+
+/* 大图预览本来是深色Scope，里面的目标画质弹窗要单独拨回浅底深字 */
+[data-theme='light'] .lightbox .lb-light-modal {
+  --text: #1e1b2e;
+  --muted: #6b6b85;
+  --panel: rgba(15, 23, 42, 0.04);
+  --panel-strong: rgba(15, 23, 42, 0.07);
+  --border: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.2);
+  --tint: #0f172a;
+  --solid-panel: #ffffff;
+  color: var(--text);
 }
 
 /* 滚动条 */

@@ -71,10 +71,19 @@ function start() {
       console.error(`[dev-server] 状态文件：${statePath(userRoot)}（确认与显卡无关可删除后重启）`);
     }
     const delay = nextDelay();
+    if (restarts.length >= MAX_RESTARTS) {
+      console.error(
+        `[dev-server] 连续 ${restarts.length} 次启动失败，已停止自动重启。` +
+          '请检查 3001 端口是否被另一个实例占用（结束残留 node 进程）或查看 server 日志后重新运行 npm run dev。'
+      );
+      return;
+    }
     console.warn(`[dev-server] 服务退出（${code ?? signal}），${delay}ms 后自动重启`);
+    const nativeCrash = isNativeCrashCode(code);
     timer = setTimeout(() => {
       timer = null;
-      touchFrontend(); // 重启完让页面自己刷新，不再一屏红字
+      // 只在真崩溃/前几次重启时刷前端；端口占用这类反复失败别把用户页面一直重载
+      if (nativeCrash || restarts.length <= 2) touchFrontend();
       start();
     }, delay);
   });
