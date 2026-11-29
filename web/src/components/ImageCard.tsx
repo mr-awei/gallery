@@ -36,6 +36,7 @@ import {
   IconWallpaper,
   IconWarning,
   IconWand,
+  IconHighlight,
 } from './Icons';
 import i18n from '../i18n';
 
@@ -977,6 +978,17 @@ const ImageCard = React.memo(function ImageCard({
           </button>
           <button
             className="icon-btn"
+            title={i18n.t('ka652cfaf')}
+            onClick={(e) => {
+              e.stopPropagation();
+              // 卡片不直接持有增强逻辑：交给 App 的同一枚弹窗（批量/单张都在那里决定）
+              window.dispatchEvent(new CustomEvent('tuku:deblur', { detail: { item } }));
+            }}
+          >
+            <IconHighlight />
+          </button>
+          <button
+            className="icon-btn"
             title={i18n.t('kf26ef914')}
             onClick={(e) => {
               e.stopPropagation();
@@ -1057,6 +1069,14 @@ const ImageCard = React.memo(function ImageCard({
           </button>
           <button onClick={() => { setMenu(null); editTags(); }}>
             <IconTag /> {i18n.t('k866748d6')}
+          </button>
+          <button
+            onClick={() => {
+              setMenu(null);
+              window.dispatchEvent(new CustomEvent('tuku:deblur', { detail: { item } }));
+            }}
+          >
+            <IconHighlight /> {i18n.t('ka652cfaf')}
           </button>
           <div className="card-ctx-sep" />
           <button onClick={() => { setMenu(null); void copyImage(); }}>

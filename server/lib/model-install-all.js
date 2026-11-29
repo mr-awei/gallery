@@ -41,10 +41,14 @@ export function installAllStatus() {
   return { running: jobId > 0, jobId };
 }
 
-/** 待下载清单：没装、当前也没有在下的 */
+/**
+ * 待下载清单：没装、当前也没有在下的，且只取「推荐」档。
+ * 高级档（老模型、二选一的同族权重）不进队列：一口气下 2GB 里有一半是
+ * 用户根本不会选的模型，这正是「装完不知道装了什么」的来源。
+ */
 export function pendingModels() {
   return listModels().items.filter(
-    (m) => !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+    (m) => m.tier !== 'extra' && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
   );
 }
 
@@ -74,7 +78,7 @@ export function startInstallAll() {
   const queue = pendingModels();
   if (!queue.length) return { ok: false, error: '所有模型都已装好' };
   state = { canceled: false, currentId: '' };
-  const jobId = createJob({ kind: JOB_KIND, title: '下载全部模型', total: queue.length });
+  const jobId = createJob({ kind: JOB_KIND, title: '下载全部推荐模型', total: queue.length });
   void run(jobId, queue);
   return { ok: true, started: true, jobId, total: queue.length };
 }

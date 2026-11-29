@@ -51,9 +51,10 @@ export const KIND_MODEL_PREFERENCE = {
     'ai-realesrgan-x4plus',
   ],
   animal: [
+    'esrgan:4xLSDIR',
+    'esrgan:4xNomos8kSC',
     'esrgan:4x_NMKD-Siax_200k',
     'esrgan:4xHFA2k',
-    'esrgan:4xLSDIR',
     'ai-realesrgan-x4plus',
   ],
   architecture: [
@@ -71,12 +72,13 @@ export const KIND_MODEL_PREFERENCE = {
     'onnx:swin2SR-lightweight-x2-64',
   ],
   other: [
-    // 认不出内容时用通用照片模型；Siax 是二次元向，放第一位会把人像放大成插画
-    'esrgan:RealESRGAN_General_x4_v3',
+    // 认不出内容时用通用照片模型。Siax / General v3 都是被替代的老档，
+    // 只当最后兜底；它们拿到第一顺位会把人像放大成插画
     'esrgan:4xLSDIR',
     'esrgan:4xNomos8kSC',
     'ai-realesrgan-x4plus',
     'onnx:swin2SR-realworld-sr-x4-64-bsrgan-psnr',
+    'esrgan:RealESRGAN_General_x4_v3',
   ],
 };
 

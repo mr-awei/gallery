@@ -10,6 +10,7 @@ import {
   IconDownload,
   IconGear,
   IconGlobe,
+  IconHighlight,
   IconLink,
   IconMoon,
   IconSun,
@@ -34,6 +35,8 @@ interface Props {
   onExportGallery: () => void;
   /** 生成只读分享链接（手机扫码浏览） */
   onShareLink: () => void;
+  /** 对当前选中的图片做锐化 / 去模糊（与灯箱、卡片入口同一个弹窗） */
+  onDeblur: () => void;
 }
 
 export default function TopBar({
@@ -49,6 +52,7 @@ export default function TopBar({
   onBookmark,
   onExportGallery,
   onShareLink,
+  onDeblur,
 }: Props) {
   return (
     <header className="topbar" data-tour="topbar">
@@ -98,6 +102,9 @@ export default function TopBar({
             </div>
           )}
         </div>
+        <button className="icon-btn" onClick={onDeblur} title={i18n.t('ka652cfaf')}>
+          <IconHighlight />
+        </button>
         <button className="icon-btn" onClick={onBookmark} title={i18n.t('kdc09b8c4')}>
           <IconLink />
         </button>

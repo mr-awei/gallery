@@ -982,6 +982,10 @@ export interface EnhanceAiModel {
   label: string;
   desc: string;
   available?: boolean;
+  /** 不可用时的原因（如「未下载：设置 → 下载中心 → 画质增强」） */
+  unavailableReason?: string;
+  /** 分层：core 默认展示，extra 收进「更多模型」 */
+  tier?: 'core' | 'extra';
 }
 
 export interface AiUpscaleStatus {
@@ -996,7 +1000,16 @@ export interface AiUpscaleStatus {
   error: string;
   models: EnhanceAiModel[];
   /** 社区模型（ESRGAN 架构，需单独安装） */
-  community?: { id: string; name: string; label: string; desc: string; scale: number; installed: boolean }[];
+  community?: {
+    id: string;
+    name: string;
+    label: string;
+    desc: string;
+    scale: number;
+    installed: boolean;
+    /** 分层：core 默认展示，extra 收进「显示高级模型」 */
+    tier?: 'core' | 'extra';
+  }[];
   /** Real-CUGAN：带降噪档位，用于两级增强的前置降噪 */
   cugan?: { installed: boolean; usable: boolean | null; error: string; models: string[] };
 }
@@ -1015,6 +1028,8 @@ export interface ModelItem {
   license: string;
   required: boolean;
   pinned: boolean;
+  /** 分层：core 默认展示，extra 折叠在「高级模型」里 */
+  tier?: 'core' | 'extra';
   note?: string;
   installed: boolean;
   removable: boolean;

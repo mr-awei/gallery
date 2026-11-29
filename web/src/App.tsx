@@ -1,8 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import i18n from './i18n';
 
-import { isDesktop, openFolder, openFolderById, quiet } from './api';
-import type { Filters, View, ViewMode } from './types';
+import { api, isDesktop, openFolder, openFolderById, quiet } from './api';
+import type { Filters, ImageItem, View, ViewMode } from './types';
 import GlobalImport from './components/GlobalImport';
 import ScreenshotOverlay from './components/ScreenshotOverlay';
 import LibraryLockScreen from './components/LibraryLockScreen';
@@ -22,6 +22,7 @@ import { useSavedFilters } from './hooks/useSavedFilters';
 import { useSidebarWidth } from './hooks/useSidebarWidth';
 import { useAppKeyBindings } from './hooks/useAppKeyBindings';
 import AppPages from './app/AppPages';
+import DeblurDialog from './components/DeblurDialog';
 import LoadErrorBar from './app/LoadErrorBar';
 import { useThemeAndTour } from './app/useThemeAndTour';
 import { useImportWatch } from './app/useImportWatch';
@@ -258,6 +259,52 @@ export default function App() {
   // effect 25：读取默认增强模型（大图预览里的「画质增强」用它）
   const { enhancingId, enhanceOne } = useEnhance({ patchItem, refreshStats, showToast });
 
+  /* ------------------------- 锐化 / 去模糊（独立入口） ------------------------- */
+  // 灯箱、列表卡片、顶栏右上角三个入口都汇聚到这里：用户不必先想到「放大」才找到去模糊
+  const [deblurItems, setDeblurItems] = useState<ImageItem[] | null>(null);
+  const openDeblur = useCallback(
+    (list: ImageItem[]) => {
+      // 只有位图/动图有「清晰度」这回事，视频/字体/文档混进批量里只会白跑
+      const usable = list.filter((x) => x.mediaKind === 'image' || x.mediaKind === 'gif');
+      if (!usable.length) {
+        showToast(i18n.t('k746c7e11'));
+        return;
+      }
+      setDeblurItems(usable);
+    },
+    [showToast]
+  );
+
+  // 卡片/灯箱用自定义事件桥过来：省得把回调穿过 Gallery → 网格 → Card 三层
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const item = (e as CustomEvent<{ item?: ImageItem }>).detail?.item;
+      if (item) openDeblur([item]);
+    };
+    window.addEventListener('tuku:deblur', onAsk);
+    return () => window.removeEventListener('tuku:deblur', onAsk);
+  }, [openDeblur]);
+
+  const runDeblur = useCallback(
+    async (model: string) => {
+      const list = deblurItems || [];
+      if (!list.length) return;
+      if (list.length === 1) {
+        await enhanceOne(list[0], undefined, model);
+        return;
+      }
+      try {
+        const r = await api.enhanceBatch(list.map((x) => x.id), model);
+        showToast(i18n.t('k6c2cfeab', { p0: r.success }));
+        await load(1, true);
+        refreshStats();
+      } catch (err) {
+        showToast((err as Error).message, 'error');
+      }
+    },
+    [deblurItems, enhanceOne, load, refreshStats, showToast]
+  );
+
   // 点击菜单外部收起工具下拉
   useEffect(() => {
     if (!toolsOpen) return;
@@ -340,6 +387,7 @@ export default function App() {
         onBookmark={() => setBookmarkOpen(true)}
         onExportGallery={() => setExportOpen(true)}
         onShareLink={() => dialogs.setShareOpen(true)}
+        onDeblur={() => openDeblur(items.filter((x) => selected.has(x.id)))}
       />
 
       <div className="app-body">
@@ -561,6 +609,13 @@ export default function App() {
         showToast={showToast}
       />
       </Suspense>
+
+      <DeblurDialog
+        open={!!deblurItems}
+        items={deblurItems || []}
+        onClose={() => setDeblurItems(null)}
+        onRun={runDeblur}
+      />
     </div>
   );
 }

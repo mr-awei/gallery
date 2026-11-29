@@ -238,6 +238,19 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
     };
   }, [onToast, reloadModels]);
 
+  // 下拉只放「本机能用」的模型，并按推荐 / 更多分两段：
+  // 以前把十几个未下载的模型也列成「（未安装）」灰项，用户既选不了也看不出该用哪个
+  const currentModel = settings.enhance?.model || '';
+  const aiModelList = (enhanceModels.ai || []).filter((m) => m.available || m.id === currentModel);
+  const aiModelCore = aiModelList.filter((m) => m.tier !== 'extra');
+  const aiModelExtra = aiModelList.filter((m) => m.tier === 'extra');
+  const repairModelList = (enhanceModels.repair || []).filter((m) => m.available || m.id === currentModel);
+  // 社区模型也只露推荐档；已装的始终露出来（否则没法看到 / 重装 / 删除）
+  const [showExtraModels, setShowExtraModels] = useState(false);
+  const communityAll = aiUp?.community || [];
+  const communityShown = communityAll.filter((m) => showExtraModels || m.tier !== 'extra' || m.installed);
+  const communityHidden = communityAll.length - communityShown.length;
+
   return (
   <Card
     title={i18n.t('kfd5e4c21')}
@@ -305,9 +318,9 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
             </option>
           ))}
         </optgroup>
-        {(enhanceModels.repair || []).length > 0 && (
+        {repairModelList.length > 0 && (
           <optgroup label={i18n.t('k857b0ebb')}>
-            {(enhanceModels.repair || []).map((m: EnhanceAiModel) => (
+            {repairModelList.map((m: EnhanceAiModel) => (
               <option key={m.id} value={m.id} disabled={!m.available}>
                 {m.label}
                 {m.available ? '' : i18n.t('k6e8eee75')}
@@ -315,9 +328,19 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
             ))}
           </optgroup>
         )}
-        {(enhanceModels.ai || []).length > 0 && (
-          <optgroup label={i18n.t('k2444b1fb')}>
-            {(enhanceModels.ai || []).map((m: EnhanceAiModel) => (
+        {aiModelCore.length > 0 && (
+          <optgroup label={i18n.t('k40f0918b')}>
+            {aiModelCore.map((m: EnhanceAiModel) => (
+              <option key={m.id} value={m.id} disabled={!m.available}>
+                {m.label}
+                {m.available ? '' : i18n.t('k6e8eee75')}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {aiModelExtra.length > 0 && (
+          <optgroup label={i18n.t('k5a36007d')}>
+            {aiModelExtra.map((m: EnhanceAiModel) => (
               <option key={m.id} value={m.id} disabled={!m.available}>
                 {m.label}
                 {m.available ? '' : i18n.t('k6e8eee75')}
@@ -447,7 +470,7 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-        {(aiUp?.community || []).map((m: { id: string; label: string; desc: string; installed: boolean }) => (
+        {communityShown.map((m: { id: string; label: string; desc: string; installed: boolean }) => (
           <button
             key={m.id}
             className={`btn sm${m.installed ? '' : ' primary'}`}
@@ -467,6 +490,16 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
             {m.label}
           </button>
         ))}
+        {communityHidden > 0 && (
+          <button className="btn sm ghost" onClick={() => setShowExtraModels(true)}>
+            {i18n.t('k39ec1770', { p0: communityHidden })}
+          </button>
+        )}
+        {communityHidden === 0 && showExtraModels && communityAll.some((m) => m.tier === 'extra') && (
+          <button className="btn sm ghost" onClick={() => setShowExtraModels(false)}>
+            {i18n.t('k11b99f50')}
+          </button>
+        )}
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

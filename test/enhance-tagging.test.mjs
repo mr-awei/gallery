@@ -111,8 +111,8 @@ test('KIND_MODEL_PREFERENCE：文档类优先干净素材的 Swin2SR，产品类
   assert.ok(!KIND_MODEL_PREFERENCE.person.some((id) => id.includes('classical')));
   // 人像首选照片向模型：Siax/HFA2k 是二次元向，放第一会把人磨成插画
   assert.equal(KIND_MODEL_PREFERENCE.person[0], 'esrgan:4xLSDIR');
-  // 认不出内容时首选通用照片模型，而不是二次元向的 Siax
-  assert.equal(KIND_MODEL_PREFERENCE.other[0], 'esrgan:RealESRGAN_General_x4_v3');
+  // 认不出内容时首选通用照片模型（4xLSDIR），而不是二次元向的 Siax / 老款 General v3
+  assert.equal(KIND_MODEL_PREFERENCE.other[0], 'esrgan:4xLSDIR');
 });
 
 test('增强设置迁移：旧默认「标准增强」一次性升级为自动档，手动选回后不再被改', () => {

@@ -22,6 +22,8 @@ export default function DownloadSection({
   const [busy, setBusy] = useState<string>('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
+  /** 「高级模型」默认折叠：默认界面只留推荐档，避免一屏二十多条不知道选谁 */
+  const [showExtra, setShowExtra] = useState(false);
   /** 进度只由 SSE 推送更新，避免「每秒重算目录体积」把主线程拖住 */
   const [live, setLive] = useState<Record<string, { progress: number; message: string }>>({});
   const alive = useRef(true);
@@ -95,12 +97,24 @@ export default function DownloadSection({
     return data.items.some((m) => m.state === 'downloading' || m.state === 'installing') || Object.keys(live).length > 0;
   }, [data, live]);
 
-  /** 还没装、当前也没在下的项：就是「全部下载」要排的队 */
+  /** 还没装、当前也没在下、且属于推荐档的项：就是「全部下载」要排的队 */
   const pendingItems = useMemo(
-    () => (data?.items || []).filter((m) => !m.installed && m.state !== 'downloading' && m.state !== 'installing'),
+    () =>
+      (data?.items || []).filter(
+        (m) => m.tier !== 'extra' && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+      ),
     [data]
   );
   const pendingBytes = useMemo(() => pendingItems.reduce((sum, m) => sum + Number(m.sizeHint || 0), 0), [pendingItems]);
+
+  /** 折叠着的高级模型条数：已装/在下的高级项始终露出来（否则没法校验和删除） */
+  const hiddenExtra = useMemo(
+    () =>
+      (data?.items || []).filter(
+        (m) => m.tier === 'extra' && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+      ).length,
+    [data]
+  );
 
   // 有下载在跑时才短轮询：等它结束（体积/状态要重新 stat）
   useEffect(() => {
@@ -268,6 +282,11 @@ export default function DownloadSection({
           <button className="btn" disabled={checking} onClick={() => void load()}>
             {i18n.t('k694fc5ef')}
           </button>
+          {hiddenExtra > 0 && (
+            <button className="btn" onClick={() => setShowExtra((v) => !v)}>
+              {showExtra ? i18n.t('k11b99f50') : i18n.t('k39ec1770', { p0: hiddenExtra })}
+            </button>
+          )}
           <button
             className="btn"
             disabled={checking}
@@ -291,6 +310,15 @@ export default function DownloadSection({
       {groups.map((g) => {
         const items = (data?.items || []).filter((m) => m.group === g.id);
         if (!items.length) return null;
+        // 推荐档全显示；高级档只在「展开」或「已装/在下」时出现
+        const shown = items.filter(
+          (m) =>
+            m.tier !== 'extra' ||
+            showExtra ||
+            m.installed ||
+            m.state === 'downloading' ||
+            m.state === 'installing'
+        );
         return (
           <div key={g.id} style={{ marginBottom: 18 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
@@ -301,7 +329,7 @@ export default function DownloadSection({
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-3, #8a8f98)', marginBottom: 8 }}>{g.hint}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {items.map((m) => (
+              {shown.map((m) => (
                 <ModelRow
                   key={m.id}
                   item={m}
@@ -362,6 +390,7 @@ function ModelRow({
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</span>
         {item.required && <Badge tone="neutral">{i18n.t('k976a3e8e')}</Badge>}
+        {item.tier === 'extra' && <Badge tone="muted">{i18n.t('kdfac151d')}</Badge>}
         {item.installed && !item.error ? (
           <Badge tone="ok">{i18n.t('k9719fec8')}</Badge>
         ) : (

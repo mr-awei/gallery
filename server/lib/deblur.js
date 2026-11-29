@@ -134,6 +134,28 @@ function blurInto(src, tmp, dst, w, h, k) {
 }
 
 /**
+ * 全变差（heat-flow 近似）去噪一步。
+ * RL 迭代会把噪点也当细节放大，每轮迭代后加这一步把它压回去（TV 正则）。
+ */
+function tvStep(y, w, h, lambda, buf) {
+  const n = w * h;
+  for (let yy = 0; yy < h; yy++) {
+    for (let xx = 0; xx < w; xx++) {
+      const i = yy * w + xx;
+      const l = xx > 0 ? y[i - 1] : y[i];
+      const r = xx + 1 < w ? y[i + 1] : y[i];
+      const u = yy > 0 ? y[i - w] : y[i];
+      const d = yy + 1 < h ? y[i + w] : y[i];
+      buf[i] = l + r + u + d - 4 * y[i];
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const v = y[i] + lambda * buf[i];
+    y[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+}
+
+/**
  * Richardson–Lucy 去卷积（灰度，0~1）。
  *
  * 迭代式：est ← est · (observed / blur(est)) ⊛ kernel，本质是最大似然反卷积。
@@ -142,8 +164,8 @@ function blurInto(src, tmp, dst, w, h, k) {
  * @param {Float32Array} observed 观测图像（0~1）
  * @param {number} w
  * @param {number} h
- * @param {{sigma?:number, iterations?:number, strength?:number, kernel?:Float32Array, tmp?:Float32Array}} [opts]
- *   kernel/tmp 可外部传入复用缓冲区，批量处理同一尺寸时少分配几十 MB
+ * @param {{sigma?:number, iterations?:number, strength?:number, kernel?:Float32Array, tmp?:Float32Array, tv?:number}} [opts]
+ *   kernel/tmp 可外部传入复用缓冲区；tv>0 时每轮加 TV 正则（噪点重的图更稳）
  */
 export function richardsonLucy(observed, w, h, opts = {}) {
   const n = w * h;
@@ -151,12 +173,14 @@ export function richardsonLucy(observed, w, h, opts = {}) {
   const sigma = Number(opts.sigma) || 1;
   const iterations = Math.max(1, Math.min(20, Math.round(Number(opts.iterations) || 4)));
   const strength = Math.max(0, Math.min(1, opts.strength == null ? 1 : Number(opts.strength)));
+  const tv = Math.max(0, Math.min(0.5, Number(opts.tv) || 0));
   const k = opts.kernel && opts.kernel.length ? opts.kernel : gaussianKernel(sigma);
 
   const est = Float32Array.from(observed);
   const conv = opts.tmp && opts.tmp.length >= n ? opts.tmp : new Float32Array(n);
   const tmp = new Float32Array(n);
   const ratio = new Float32Array(n);
+  const tvBuf = tv > 0 ? new Float32Array(n) : null;
 
   for (let it = 0; it < iterations; it++) {
     blurInto(est, tmp, conv, w, h, k);
@@ -169,12 +193,72 @@ export function richardsonLucy(observed, w, h, opts = {}) {
       const v = est[i] * conv[i];
       est[i] = v < 0 ? 0 : v > 1 ? 1 : v;
     }
+    if (tvBuf) tvStep(est, w, h, tv, tvBuf);
   }
   if (strength >= 0.999) return est;
   for (let i = 0; i < n; i++) {
     est[i] = observed[i] + (est[i] - observed[i]) * strength;
   }
   return est;
+}
+
+/**
+ * 两段式锐化：细节层（σ 小）与中频层（σ 大）分别限幅放大后相加。
+ * 比单尺度 USM 更立体（毛发、布料纹理会出来），强边只留轻微光晕。
+ *
+ * @param {Float32Array} src
+ * @param {{amount?:number, sigmaSmall?:number, sigmaBig?:number, clamp?:number}} [opts]
+ */
+export function multiScaleDetail(src, w, h, opts = {}) {
+  const n = w * h;
+  const amount = opts.amount == null ? 1 : Math.max(0, Number(opts.amount));
+  const limit = Math.max(0.01, Number(opts.clamp) || 0.2);
+  const small = gaussianKernel(Number(opts.sigmaSmall) || 0.9);
+  const big = gaussianKernel(Number(opts.sigmaBig) || 2.4);
+  const tmp = new Float32Array(n);
+  const fine = new Float32Array(n);
+  const coarse = new Float32Array(n);
+  blurInto(src, tmp, fine, w, h, small);
+  blurInto(src, tmp, coarse, w, h, big);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let d1 = src[i] - fine[i];
+    let d2 = src[i] - coarse[i];
+    if (d1 > limit) d1 = limit;
+    else if (d1 < -limit) d1 = -limit;
+    if (d2 > limit * 0.7) d2 = limit * 0.7;
+    else if (d2 < -limit * 0.7) d2 = -limit * 0.7;
+    const v = src[i] + amount * (0.65 * d1 + 0.35 * d2);
+    out[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  return out;
+}
+
+/**
+ * 经典 USM 锐化（可分离高斯模糊 + 过冲软限幅）。
+ * 优点是最快；缺点是强边会有光晕，所以把细节增量限幅到 ±clamp。
+ *
+ * @param {Float32Array} src
+ * @param {{sigma?:number, amount?:number, clamp?:number}} [opts]
+ */
+export function unsharpDetail(src, w, h, opts = {}) {
+  const n = w * h;
+  const sigma = Number(opts.sigma) || 1.1;
+  const amount = opts.amount == null ? 0.8 : Math.max(0, Number(opts.amount));
+  const limit = Math.max(0.01, Number(opts.clamp) || 0.2);
+  const k = gaussianKernel(sigma);
+  const tmp = new Float32Array(n);
+  const blur = new Float32Array(n);
+  blurInto(src, tmp, blur, w, h, k);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let d = src[i] - blur[i];
+    if (d > limit) d = limit;
+    else if (d < -limit) d = -limit;
+    const v = src[i] + amount * d;
+    out[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  return out;
 }
 
 /** 每张图允许的浮点运算预算（约 12 亿次乘加）：超了按比例砍迭代，避免 24MP 图卡几分钟 */
@@ -186,7 +270,8 @@ const MAX_PIXELS = 16_000_000;
  * 对一张图做本地锐化/去模糊（不改变分辨率）。
  *
  * @param {string|Buffer} input
- * @param {{width?:number, height?:number, format?:string, kind?:string, metrics?:Record<string, any>}} [opts]
+ * @param {{width?:number, height?:number, format?:string, kind?:string, metrics?:Record<string, any>, algorithm?:string}} [opts]
+ *   algorithm 取 LOCAL_DEBLUR 里的 id：rl（默认）/ rl-tv / guided / usm
  * @returns {Promise<{data:Buffer, info:{width:number,height:number,channels:number}, plan:ReturnType<typeof planDeblur>}>}
  */
 export async function deblurBuffer(input, opts = {}) {
@@ -242,12 +327,7 @@ export async function deblurBuffer(input, opts = {}) {
     luma[i] = (0.2126 * rgb[s] + 0.7152 * rgb[s + 1] + 0.0722 * rgb[s + 2]) / 255;
   }
 
-  const fixed = richardsonLucy(luma, cw, chh, {
-    sigma: plan.sigma,
-    iterations,
-    strength: plan.strength,
-    kernel,
-  });
+  const fixed = runLocalAlgorithm(luma, cw, chh, opts.algorithm, plan, kernel, iterations);
 
   // 细节回注：只把亮度增量加回三个通道，色相/饱和度不变（避免彩色描边）
   const out = Buffer.alloc(n * 3);
@@ -273,147 +353,246 @@ export async function deblurBuffer(input, opts = {}) {
   return { data: encoded.data, info: { width: cw, height: chh, channels: alpha ? 4 : 3 }, plan };
 }
 
-/* ------------------------------ NAFNet ------------------------------ */
-
-/** OpenCV Zoo 的 NAFNet 去模糊权重（MIT）：ONNX 动态尺寸，输入 0~1 的 RGB */
-export const NAFNET = {
-  id: 'deblur:nafnet',
-  repo: 'opencv/deblurring_nafnet',
-  file: 'deblurring_nafnet_2025may.onnx',
-  bytes: 91_736_251,
-  license: 'MIT',
+/** 本地算法清单：id → 实现与文案（接口和 UI 都从这里取，避免两处写死） */
+export const LOCAL_DEBLUR = {
+  'deblur-detail': {
+    id: 'deblur-detail',
+    label: '去模糊 · 反卷积',
+    desc: 'Richardson–Lucy 反卷积，通用默认档；边缘变实，1–2 秒',
+    algo: 'rl',
+  },
+  'deblur-tv': {
+    id: 'deblur-tv',
+    label: '去模糊 · TV 正则',
+    desc: 'RL + 全变差正则，噪点 / 压缩痕迹重时更稳，不会把颗粒放大',
+    algo: 'rl-tv',
+  },
+  'sharpen-multiscale': {
+    id: 'sharpen-multiscale',
+    label: '锐化 · 多尺度',
+    desc: '细节层 + 中频层分别放大，纹理更立体；强边轻微光晕（已限幅）',
+    algo: 'multiscale',
+  },
+  'sharpen-usm': {
+    id: 'sharpen-usm',
+    label: '锐化 · 经典 USM',
+    desc: '最快，适合批量；强边有轻微光晕（已做限幅）',
+    algo: 'usm',
+  },
 };
 
-const NAFNET_DIR = path.join(DATA_DIR, 'ai', 'deblur');
-/** NAFNet 的下采样倍率是 8，块边长取 32 的整数倍最稳（留冗余） */
-const NAFNET_ALIGN = 32;
-/** 分块边长：官方 demo 整图推理；512 在 CPU/内存与接缝之间比较平衡 */
-const NAFNET_TILE = 512;
-const NAFNET_OVERLAP = 64;
+export const LOCAL_DEBLUR_IDS = Object.keys(LOCAL_DEBLUR);
 
-export function nafnetPath() {
-  return path.join(NAFNET_DIR, NAFNET.file);
+/**
+ * 本地算法调度：都在亮度通道上做，色度原样（避免彩色描边）。
+ * @param {Float32Array} luma
+ */
+function runLocalAlgorithm(luma, w, h, modelId, plan, kernel, iterations) {
+  const algo = LOCAL_DEBLUR[modelId]?.algo || 'rl';
+  if (algo === 'usm') {
+    plan.algorithm = algo;
+    return unsharpDetail(luma, w, h, { sigma: 1.1, amount: 0.9 + plan.strength * 0.9, clamp: 0.22 });
+  }
+  if (algo === 'multiscale') {
+    plan.algorithm = algo;
+    return multiScaleDetail(luma, w, h, { amount: 0.9 + plan.strength * 0.9, clamp: 0.2 });
+  }
+  plan.algorithm = algo;
+  return richardsonLucy(luma, w, h, {
+    sigma: plan.sigma,
+    iterations,
+    strength: plan.strength,
+    kernel,
+    tv: algo === 'rl-tv' ? 0.12 : 0,
+  });
+}
+
+/* ------------------------------ NAFNet ------------------------------ */
+
+/**
+ * 可选的 AI 去模糊权重。
+ *
+ * - NAFNet：OpenCV Zoo 官方 ONNX，动态尺寸，GoPro 运动模糊方向综合最均衡；
+ * - Restormer：SOTA Transformer 的 512×512 定长 ONNX 导出（MIT），失焦 / 景深方向
+ *   更强。两者都是 [0,1] 浮点 RGB，分块推理。
+ */
+export const AI_DEBLUR = {
+  'deblur:nafnet': {
+    id: 'deblur:nafnet',
+    name: 'NAFNet',
+    label: 'NAFNet · AI 去模糊',
+    desc: 'OpenCV Zoo 官方 ONNX（MIT，约 88MB），运动模糊 / 手抖恢复更强',
+    repo: 'opencv/deblurring_nafnet',
+    file: 'deblurring_nafnet_2025may.onnx',
+    bytes: 91_736_251,
+    license: 'MIT',
+    tile: 512,
+    overlap: 64,
+    align: 32,
+  },
+  'deblur:restormer': {
+    id: 'deblur:restormer',
+    name: 'Restormer',
+    label: 'Restormer · 失焦修复',
+    desc: 'SOTA Transformer（MIT，约 52MB，512 定长），失焦 / 浅景深方向最好',
+    repo: 'levxme/deblur-models',
+    file: 'restormer-defocus-w16.onnx',
+    bytes: 54_927_306,
+    license: 'MIT',
+    tile: 512,
+    overlap: 64,
+    align: 512,
+  },
+};
+
+export const AI_DEBLUR_IDS = /** @type {(keyof typeof AI_DEBLUR)[]} */ (Object.keys(AI_DEBLUR));
+export const NAFNET = AI_DEBLUR['deblur:nafnet'];
+
+const AI_DEBLUR_DIR = path.join(DATA_DIR, 'ai', 'deblur');
+
+export function aiDeblurPath(id) {
+  const m = AI_DEBLUR[id];
+  if (!m) throw new Error(`未知的 AI 去模糊模型：${id}`);
+  return path.join(AI_DEBLUR_DIR, m.file);
 }
 
 /** 是否已下载（>40MB 视为完整：半截文件不会被当成可用模型） */
-export function nafnetDownloaded() {
+export function aiDeblurDownloaded(id) {
+  if (!AI_DEBLUR[id]) return false;
   try {
-    return fs.statSync(nafnetPath()).size > 40 * 1024 * 1024;
+    return fs.statSync(aiDeblurPath(id)).size > 40 * 1024 * 1024;
   } catch {
     return false;
   }
 }
 
-export const nafnetDownloadState = { downloading: false, progress: 0, message: '', error: '' };
-/** @type {AbortController|null} */
-let nafnetAbort = null;
-/** @type {any} */
-let nafnetSession = null;
+/** 每个模型一份下载状态：下载中心按 id 轮询，互不干扰 */
+const aiState = {};
+for (const id of AI_DEBLUR_IDS) aiState[id] = { downloading: false, progress: 0, message: '', error: '' };
+export function aiDeblurState(id) {
+  return aiState[id] || { downloading: false, progress: 0, message: '', error: '' };
+}
+/** @type {Record<string, AbortController>} */
+const aiAbort = {};
+/** @type {Record<string, any>} */
+const aiSessions = {};
 
-/** 下载 NAFNet 权重（约 88MB），进度写进 nafnetDownloadState */
-export async function installNafnet() {
-  if (nafnetDownloaded()) return { ok: true, ...nafnetDownloadState };
-  nafnetDownloadState.downloading = true;
-  nafnetDownloadState.progress = 0;
-  nafnetDownloadState.error = '';
-  nafnetDownloadState.message = '准备下载…';
-  nafnetAbort = new AbortController();
+/** 下载某个 AI 权重，进度写进该模型自己的状态 */
+export async function installAiDeblur(id) {
+  const m = AI_DEBLUR[id];
+  if (!m) throw new Error(`未知的 AI 去模糊模型：${id}`);
+  const st = aiState[id];
+  if (aiDeblurDownloaded(id)) return { ok: true, ...st };
+  st.downloading = true;
+  st.progress = 0;
+  st.error = '';
+  st.message = '准备下载…';
+  const ac = new AbortController();
+  aiAbort[id] = ac;
   try {
     const r = await downloadModelFile({
       mirrors: ['https://hf-mirror.com/', 'https://huggingface.co/'],
-      repoPath: `${NAFNET.repo}/resolve/main/${NAFNET.file}`,
-      pinKey: `${NAFNET.repo}/${NAFNET.file}`,
-      dest: nafnetPath(),
+      repoPath: `${m.repo}/resolve/main/${m.file}`,
+      pinKey: `${m.repo}/${m.file}`,
+      dest: aiDeblurPath(id),
       minBytes: 40 * 1024 * 1024,
       maxBytes: 200 * 1024 * 1024,
-      signal: nafnetAbort.signal,
+      signal: ac.signal,
       onProgress: (p, done, total) => {
-        nafnetDownloadState.progress = Math.round(p * 100);
-        nafnetDownloadState.message = total
-          ? `下载中 ${nafnetDownloadState.progress}%（${Math.round(done / 1048576)} / ${Math.round(total / 1048576)} MB）`
+        st.progress = Math.round(p * 100);
+        st.message = total
+          ? `下载中 ${st.progress}%（${Math.round(done / 1048576)} / ${Math.round(total / 1048576)} MB）`
           : `下载中 ${Math.round(done / 1048576)} MB`;
       },
     });
-    nafnetDownloadState.message = `已下载（${Math.round(r.size / 1048576)} MB${r.verified ? '，已校验' : ''}）`;
-    return { ok: true, ...nafnetDownloadState };
+    st.message = `已下载（${Math.round(r.size / 1048576)} MB${r.verified ? '，已校验' : ''}）`;
+    return { ok: true, ...st };
   } catch (err) {
     const msg = String(err?.message || err).slice(0, 200);
-    nafnetDownloadState.error = /已取消/.test(msg) ? '' : msg;
-    nafnetDownloadState.message = /已取消/.test(msg) ? '已取消下载' : nafnetDownloadState.message;
-    await fsp.rm(`${nafnetPath()}.part`, { force: true }).catch(() => {});
+    st.error = /已取消/.test(msg) ? '' : msg;
+    st.message = /已取消/.test(msg) ? '已取消下载' : st.message;
+    await fsp.rm(`${aiDeblurPath(id)}.part`, { force: true }).catch(() => {});
     throw err;
   } finally {
-    nafnetDownloadState.downloading = false;
-    nafnetAbort = null;
+    st.downloading = false;
+    delete aiAbort[id];
   }
 }
 
 /** 后台下载（下载中心点一下就返回，进度走 SSE / 轮询） */
-export function startNafnetInstall() {
-  if (nafnetDownloaded()) return { ok: false, error: '已经安装' };
-  if (nafnetDownloadState.downloading) return { ok: true, started: false };
-  installNafnet().catch((err) => console.error('[deblur] NAFNet 下载失败', err?.message || err));
+export function startAiDeblurInstall(id) {
+  if (!AI_DEBLUR[id]) return { ok: false, error: `未知模型：${id}` };
+  if (aiDeblurDownloaded(id)) return { ok: false, error: '已经安装' };
+  if (aiState[id].downloading) return { ok: true, started: false };
+  installAiDeblur(id).catch((err) => console.error(`[deblur] ${id} 下载失败`, err?.message || err));
   return { ok: true, started: true };
 }
 
-export function cancelNafnetInstall() {
+export function cancelAiDeblurInstall(id) {
   try {
-    nafnetAbort?.abort();
+    aiAbort[id]?.abort();
   } catch {
     /* 已结束 */
   }
 }
 
 /** 删除权重（Windows 上会话不释放就删不掉） */
-export async function removeNafnet() {
-  if (nafnetDownloadState.downloading) throw new Error('正在下载，请先取消');
-  const sess = nafnetSession;
-  nafnetSession = null;
+export async function removeAiDeblur(id) {
+  if (!AI_DEBLUR[id]) throw new Error(`未知模型：${id}`);
+  if (aiState[id].downloading) throw new Error('正在下载，请先取消');
+  const sess = aiSessions[id];
+  delete aiSessions[id];
   try {
     await sess?.release?.();
   } catch {
     /* 老版本 runtime 没有 release */
   }
-  await fsp.rm(nafnetPath(), { force: true });
-  await fsp.rm(`${nafnetPath()}.sha256`, { force: true });
+  await fsp.rm(aiDeblurPath(id), { force: true });
+  await fsp.rm(`${aiDeblurPath(id)}.sha256`, { force: true });
   return { ok: true };
 }
 
-async function getNafnetSession() {
-  if (nafnetSession) return nafnetSession;
-  nafnetSession = (async () => {
-    if (!nafnetDownloaded()) {
-      throw new Error('NAFNet 去模糊模型未下载：请到「设置 → 下载中心 → 画质增强」下载（约 88MB）');
+async function getAiSession(id) {
+  const m = AI_DEBLUR[id];
+  if (!m) throw new Error(`未知的 AI 去模糊模型：${id}`);
+  if (aiSessions[id]) return aiSessions[id];
+  aiSessions[id] = (async () => {
+    if (!aiDeblurDownloaded(id)) {
+      throw new Error(`${m.name} 模型未下载：请到「设置 → 下载中心 → 画质增强」下载（约 ${Math.round(m.bytes / 1048576)}MB）`);
     }
-    const check = await verifyModelFileDetailed(nafnetPath(), { minBytes: 40 * 1024 * 1024 });
+    const check = await verifyModelFileDetailed(aiDeblurPath(id), { minBytes: 40 * 1024 * 1024 });
     if (!check.ok) {
-      await fsp.rm(nafnetPath(), { force: true }).catch(() => {});
-      throw new Error(`NAFNet 模型文件损坏（${check.reason || '校验失败'}），已删除，请重新下载`);
+      await fsp.rm(aiDeblurPath(id), { force: true }).catch(() => {});
+      throw new Error(`${m.name} 模型文件损坏（${check.reason || '校验失败'}），已删除，请重新下载`);
     }
     const ort = await import('onnxruntime-node');
     const { createOrtSession } = await import('./onnx-device.js');
-    return createOrtSession(ort, nafnetPath(), 'NAFNet 去模糊');
+    return createOrtSession(ort, aiDeblurPath(id), `${m.name} 去模糊`);
   })().catch((err) => {
-    nafnetSession = null;
+    delete aiSessions[id];
     throw err;
   });
-  return nafnetSession;
+  return aiSessions[id];
 }
 
 const clampByte = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 
 /**
- * NAFNet 分块去模糊（尺寸不变）。
+ * AI 分块去模糊（尺寸不变）。
  *
  * 分块是必须的：整图 4K 直接推理会吃掉几个 GB 内存。块之间 64px 重叠 + 线性羽化，
- * 拼接处看不到接缝；块先补到 32 的整数倍再推理，最后一列/行的多余像素直接裁掉。
+ * 拼接处看不到接缝。NAFNet 是动态尺寸，把块补到 32 的整数倍即可；Restormer 是
+ * 512 定长输入，小块用边缘复制补满 512 再裁掉多余部分。
  *
+ * @param {string} id AI_DEBLUR 里的 id
  * @param {string} inputPath
  * @param {{onProgress?:(p:number, info?:object)=>void, format?:string}} [opts]
  * @returns {Promise<{data:Buffer, width:number, height:number, tiles:number}>}
  */
-export async function nafnetDeblurBuffer(inputPath, { onProgress, format = 'jpeg' } = {}) {
-  const sess = await getNafnetSession();
+export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg' } = {}) {
+  const cfg = AI_DEBLUR[id];
+  if (!cfg) throw new Error(`未知的 AI 去模糊模型：${id}`);
+  const sess = await getAiSession(id);
   const meta = await sharp(inputPath, { failOn: 'none' }).metadata();
   const W = Number(meta.width) || 0;
   const H = Number(meta.height) || 0;
@@ -422,18 +601,18 @@ export async function nafnetDeblurBuffer(inputPath, { onProgress, format = 'jpeg
     throw new Error(`图片 ${W}×${H} 超过 AI 去模糊上限（约 ${Math.round(MAX_PIXELS / 1e6)} 百万像素）`);
   }
 
-  const plan = planSrTiles(W, H, 1, { tile: NAFNET_TILE, overlap: NAFNET_OVERLAP });
+  const plan = planSrTiles(W, H, 1, { tile: cfg.tile, overlap: cfg.overlap });
   const out = new Float32Array(W * H * 3);
   const weights = new Uint8Array(W * H);
-  const ov = NAFNET_OVERLAP;
+  const ov = cfg.overlap;
   const ort = await import('onnxruntime-node');
   const inputName = sess.inputNames?.[0];
   const outputName = sess.outputNames?.[0];
 
   for (let i = 0; i < plan.tiles.length; i++) {
     const t = plan.tiles[i];
-    const padW = Math.ceil(t.w / NAFNET_ALIGN) * NAFNET_ALIGN;
-    const padH = Math.ceil(t.h / NAFNET_ALIGN) * NAFNET_ALIGN;
+    const padW = Math.ceil(t.w / cfg.align) * cfg.align;
+    const padH = Math.ceil(t.h / cfg.align) * cfg.align;
     let p = sharp(inputPath, { failOn: 'none' })
       .removeAlpha()
       .toColourspace('srgb')
@@ -458,7 +637,7 @@ export async function nafnetDeblurBuffer(inputPath, { onProgress, format = 'jpeg
     const tensor = res[outputName];
     const dims = tensor.dims;
     if (!dims || dims.length !== 4 || dims[0] !== 1 || dims[1] !== 3) {
-      throw new Error(`NAFNet 输出形状异常：${JSON.stringify(dims)}`);
+      throw new Error(`${cfg.name} 输出形状异常：${JSON.stringify(dims)}`);
     }
     const ow = dims[3];
     const oh = dims[2];
@@ -524,42 +703,63 @@ export async function nafnetDeblurBuffer(inputPath, { onProgress, format = 'jpeg
 
 /* ------------------------------ 状态与清单 ------------------------------ */
 
-/** 供「设置 → 画质增强」与下载中心使用 */
+/** 是否是细节修复模型（本地算法或可下载的 AI 权重） */
+export function isDeblurModelId(id) {
+  const key = String(id || '');
+  return Boolean(LOCAL_DEBLUR[key]) || Boolean(AI_DEBLUR[key]);
+}
+
+/** 是否是 AI 权重（需要先下载） */
+export function isAiDeblurModel(id) {
+  return Boolean(AI_DEBLUR[String(id || '')]);
+}
+
+function fileSize(p) {
+  try {
+    return fs.statSync(p).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** 供「设置 → 画质增强」「下载中心」与入口弹窗使用 */
 export function deblurModels() {
-  return [
-    {
-      id: 'deblur-detail',
-      name: 'deblur-detail',
-      label: '锐化去模糊 · 本地算法',
-      desc: 'Richardson–Lucy 反卷积 + 边缘保护回注，不改变分辨率；适合「分辨率够高但发糊」的图',
+  const local = LOCAL_DEBLUR_IDS.map((id) => {
+    const m = LOCAL_DEBLUR[id];
+    return {
+      id,
+      name: id,
+      label: m.label,
+      desc: `${m.desc}；不改变分辨率`,
       maxScale: 1,
       available: true,
-    },
-    {
-      id: NAFNET.id,
-      name: 'NAFNet',
-      label: 'NAFNet · AI 去模糊',
-      desc: 'OpenCV Zoo 官方 ONNX（MIT，约 88MB），分块推理；运动模糊、失焦恢复更强',
+    };
+  });
+  const ai = AI_DEBLUR_IDS.map((id) => {
+    const m = AI_DEBLUR[id];
+    const ok = aiDeblurDownloaded(id);
+    return {
+      id,
+      name: m.name,
+      label: m.label,
+      desc: `${m.desc}；不改变分辨率`,
       maxScale: 1,
-      available: nafnetDownloaded(),
-      unavailableReason: nafnetDownloaded() ? '' : '未下载：设置 → 下载中心 → 画质增强',
-    },
-  ];
+      available: ok,
+      unavailableReason: ok ? '' : '未下载：设置 → 下载中心 → 画质增强',
+    };
+  });
+  return [...local, ...ai];
 }
 
 export function deblurStatus() {
-  return {
-    nafnet: {
-      downloaded: nafnetDownloaded(),
-      size: (() => {
-        try {
-          return fs.statSync(nafnetPath()).size;
-        } catch {
-          return 0;
-        }
-      })(),
-      ...nafnetDownloadState,
-    },
-    models: deblurModels(),
-  };
+  /** @type {Record<string, any>} */
+  const ai = {};
+  for (const id of AI_DEBLUR_IDS) {
+    ai[id] = {
+      downloaded: aiDeblurDownloaded(id),
+      size: fileSize(aiDeblurPath(id)),
+      ...aiDeblurState(id),
+    };
+  }
+  return { ai, models: deblurModels() };
 }

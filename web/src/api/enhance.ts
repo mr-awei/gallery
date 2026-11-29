@@ -70,11 +70,13 @@ export const enhanceAPI = {
     request<{ ok: boolean; gpu: string | null; error: string }>('/api/ai/upscale/selftest', { method: 'POST' }),
   enhanceImage: (id: number, model: string, standard?: string) =>
     // noop=true 表示已达标、文件没被改动，前端不能再报「已增强至 W×H」
+    // 超时放宽到 10 分钟：细节修复（NAFNet）在 4K 上要跑几十秒，默认 20s 会先被前端 abort
     request<{ ok: boolean; noop?: boolean; message?: string; item: ImageItem }>('/api/enhance/' + id, {
       method: 'POST',
       body: JSON.stringify({ model, standard }),
+      timeoutMs: 600000,
     }),
-  enhanceBatch: (ids: number[], model: string, standard?: string) =>
+  enhanceBatch: (ids: number[], model: string, standard?: string, timeoutMs = 600000) =>
     request<{
       ok: boolean;
       success: number;
@@ -83,7 +85,7 @@ export const enhanceAPI = {
       results: { id: number; ok: boolean; noop?: boolean; error?: string }[];
     }>(
       '/api/enhance/batch',
-      { method: 'POST', body: JSON.stringify({ ids, model, standard }) }
+      { method: 'POST', body: JSON.stringify({ ids, model, standard }), timeoutMs }
     ),
   rotateImage: (id: number, dir: 'cw' | 'ccw') =>
     request<{ ok: boolean; item: ImageItem; nonDestructive?: boolean; editOps?: number }>(

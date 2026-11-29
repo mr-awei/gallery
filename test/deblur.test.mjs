@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gaussianKernel, richardsonLucy, planDeblur } from '../server/lib/deblur.js';
+import {
+  gaussianKernel,
+  richardsonLucy,
+  planDeblur,
+  multiScaleDetail,
+  unsharpDetail,
+  deblurModels,
+  isDeblurModelId,
+  LOCAL_DEBLUR_IDS,
+  AI_DEBLUR_IDS,
+} from '../server/lib/deblur.js';
 import { MODEL_CATALOG, catalogItem } from '../server/lib/model-catalog.js';
 
 /**
@@ -133,4 +143,87 @@ test('下载中心清单：NAFNet 去模糊条目可被解析，且标注为不�
   assert.ok(/不改变分辨率/.test(item.note || ''), '说明里应写清它与超分的区别');
   // id 不能和已有条目撞车
   assert.equal(MODEL_CATALOG.filter((m) => m.id === 'deblur:nafnet').length, 1);
+});
+
+/* ---------------------- 多算法（本地 + AI）-------------------------- */
+
+test('deblurModels：本地 4 档 + AI 2 档齐全，id 唯一且都被 isDeblurModelId 认领', () => {
+  const models = deblurModels();
+  assert.ok(models.length >= 6, `细节修复模型太少：${models.length}`);
+  const ids = models.map((m) => m.id);
+  assert.equal(new Set(ids).size, ids.length, '模型 id 有重复');
+  for (const id of ['deblur-detail', 'deblur-tv', 'sharpen-multiscale', 'sharpen-usm']) {
+    assert.ok(ids.includes(id), `缺少本地算法 ${id}`);
+  }
+  assert.ok(ids.includes('deblur:nafnet') && ids.includes('deblur:restormer'), '缺少 AI 权重');
+  for (const m of models) {
+    assert.ok(isDeblurModelId(m.id), `${m.id} 没有被 isDeblurModelId 识别`);
+    assert.equal(m.maxScale, 1, '细节修复不能放大');
+    assert.ok(m.available === true || typeof m.unavailableReason === 'string', '不可用时必须给出原因');
+  }
+  // 所有本地算法必须立即可用；AI 档允许未下载
+  for (const id of LOCAL_DEBLUR_IDS) {
+    assert.equal(models.find((m) => m.id === id)?.available, true, `${id} 不需要下载，应该始终可用`);
+  }
+  for (const id of AI_DEBLUR_IDS) assert.ok(isDeblurModelId(id));
+  assert.equal(isDeblurModelId('esrgan:4xLSDIR'), false, '不能把超分模型当细节修复');
+});
+
+test('multiScaleDetail：细节层 + 中频层叠加，边缘比单尺度更陡且不出界', () => {
+  const w = 96;
+  const h = 64;
+  const src = blurredStep(w, h, 2);
+  const out = multiScaleDetail(src, w, h, { amount: 2, clamp: 0.2 });
+  assert.ok(peakSlope(out, w, h) > peakSlope(src, w, h) * 1.15, '多尺度锐化没有增强边缘');
+  for (let i = 0; i < out.length; i++) assert.ok(out[i] >= 0 && out[i] <= 1);
+});
+
+test('unsharpDetail：经典 USM 同样锐化边缘，且过冲被限幅', () => {
+  const w = 96;
+  const h = 64;
+  const src = blurredStep(w, h, 2);
+  const out = unsharpDetail(src, w, h, { sigma: 1.1, amount: 1.5, clamp: 0.1 });
+  assert.ok(peakSlope(out, w, h) > peakSlope(src, w, h) * 1.1);
+  // 限幅 0.1：任何像素相对原图的变化不应超过 amount*clamp
+  for (let i = 0; i < out.length; i++) {
+    assert.ok(Math.abs(out[i] - src[i]) <= 1.5 * 0.1 + 1e-6, `过冲未被限幅：${out[i] - src[i]}`);
+  }
+});
+
+test('richardsonLucy + TV：噪点图上 TV 正则确实更收敛，同时保留边缘', () => {
+  const w = 64;
+  const h = 64;
+  // 右半边带确定性「噪点」，左半边是暗场
+  const noisy = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const base = x < w / 2 ? 0.2 : 0.7;
+      noisy[y * w + x] = base + 0.03 * Math.sin(x * 12.9898 + y * 78.233);
+    }
+  }
+  const plain = richardsonLucy(noisy, w, h, { sigma: 1.2, iterations: 6, strength: 1 });
+  const tv = richardsonLucy(noisy, w, h, { sigma: 1.2, iterations: 6, strength: 1, tv: 0.12 });
+  const std = (arr, from) => {
+    let s = 0;
+    let s2 = 0;
+    let n = 0;
+    for (let i = from; i < arr.length; i++) {
+      s += arr[i];
+      s2 += arr[i] * arr[i];
+      n++;
+    }
+    const mean = s / n;
+    return Math.sqrt(Math.max(0, s2 / n - mean * mean));
+  };
+  assert.ok(std(tv, 0) < std(plain, 0), 'TV 正则应该压低噪点');
+  // 边缘不能被一起抹平
+  assert.ok(tv[32 * w + 20] < tv[32 * w + 50]);
+});
+
+test('下载中心清单：Restormer 失焦模型也在列，许可证与体积对得上', () => {
+  const item = catalogItem('deblur:restormer');
+  assert.ok(item, '清单里缺少 deblur:restormer');
+  assert.equal(item.group, 'upscale');
+  assert.equal(item.license, 'MIT');
+  assert.ok(item.sizeHint > 50_000_000 && item.sizeHint < 60_000_000, '体积提示与 52.4MB 不符');
 });

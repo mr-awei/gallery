@@ -23,6 +23,22 @@ test('清单：每个条目字段完整，id 唯一', () => {
   }
 });
 
+test('清单：每个条目都有分层，且推荐档里必须能覆盖每个功能', () => {
+  for (const m of MODEL_CATALOG) {
+    assert.ok(m.tier === 'core' || m.tier === 'extra', `${m.id} 的分层不合法：${m.tier}`);
+    if (m.required) assert.equal(m.tier, 'core', `${m.id} 是功能必需权重，不该被折叠进高级档`);
+  }
+  // 每个分组都要有推荐项，否则下载中心默认展开后那组是空的
+  for (const g of MODEL_GROUPS) {
+    assert.ok(
+      MODEL_CATALOG.some((m) => m.group === g.id && m.tier === 'core'),
+      `分组 ${g.id} 没有任何推荐项`
+    );
+  }
+  // 高级档不能是空集：否则「显示高级模型」的折叠入口失去意义（被替代的老模型要留下来兼容）
+  assert.ok(MODEL_CATALOG.some((m) => m.tier === 'extra'), '至少要有一个高级档条目');
+});
+
 test('清单：id 前缀与分组一致（分发靠前缀，错了就永远装不上）', () => {
   const prefixOf = {
     // deblur: 是「细节修复」（去模糊/锐化）的权重，和超分同属画质增强分组

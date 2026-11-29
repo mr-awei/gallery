@@ -15,7 +15,7 @@ export const MODEL_GROUPS = [
   {
     id: 'upscale',
     label: '画质增强 / 超分',
-    hint: 'Real-ESRGAN、Real-CUGAN 走 ncnn + Vulkan（吃显卡）；Swin2SR 走 ONNX（纯 CPU）。社区 .param 与内置模型同属 ESRGAN 架构，可直接互换',
+    hint: 'Real-ESRGAN、Real-CUGAN 走 ncnn + Vulkan（吃显卡）；Swin2SR 走 ONNX（纯 CPU）。社区 .param 与内置模型同属 ESRGAN 架构，可直接互换。默认只列推荐档，被替代的老模型与同族二选一收在「高级模型」里',
   },
   { id: 'matting', label: '去背景 / 抠图', hint: '轻量档秒出，精细档专治发丝与半透明边缘' },
   { id: 'face', label: '人物聚类', hint: 'SCRFD 检测 + ArcFace 512 维特征，两个权重一起装' },
@@ -29,7 +29,7 @@ export const MODEL_GROUPS = [
  * - `pinned: true` 表示与 KNOWN_SHA256 清单比对（可信校验）；false 只能与本机 sidecar 自洽
  * - `note` 用于写「为什么要这个体积 / 能换什么」这类决策说明
  */
-export const MODEL_CATALOG = [
+const CATALOG = [
   // ── 画质增强 ─────────────────────────────────────────────
   {
     id: 'upscale:realesrgan',
@@ -58,34 +58,37 @@ export const MODEL_CATALOG = [
     id: 'esrgan:4x_NMKD-Siax_200k',
     group: 'upscale',
     name: 'NMKD-Siax 200k',
-    desc: '真人照片首选：画质与速度平衡，伪影少',
+    desc: '二次元/插画向，边缘干净；真人照片不如 4xLSDIR 自然',
     sizeHint: 32_000_000,
     source: 'upscayl/custom-models',
     license: 'CC-BY-NC-SA（非商用）',
     required: false,
     pinned: true,
+    note: '已降级：2020 年的二次元向权重，真人照片会出现磨皮感，通用场景请换 4xLSDIR / 4xNomos8kSC；保留只为兼容已下载的旧配置',
   },
   {
     id: 'esrgan:RealESRGAN_General_WDN_x4_v3',
     group: 'upscale',
     name: 'General WDN v3',
-    desc: '带去噪，压缩噪点重的图更干净',
+    desc: '自带去噪的通用 4x，压缩噪点重的图更干净',
     sizeHint: 33_000_000,
     source: 'upscayl/custom-models',
     license: 'CC-BY-NC-SA（非商用）',
     required: false,
     pinned: true,
+    note: '已降级：它的「去噪 + 超分」一体做法已被「Real-CUGAN 前置降噪 → 4xNomos8kSC」两级流程取代（噪点不再被当成细节放大）；保留只为兼容旧配置',
   },
   {
     id: 'esrgan:4x_NMKD-Superscale-SP_178000_G',
     group: 'upscale',
     name: 'NMKD Superscale SP',
-    desc: '通用放大，过渡自然',
+    desc: '2020 年的通用档，过渡自然但细节偏软',
     sizeHint: 33_000_000,
     source: 'upscayl/custom-models',
     license: 'CC-BY-NC-SA（非商用）',
     required: false,
     pinned: true,
+    note: '已降级：通用放大已被 4xNomos8kSC（更锐）与 4xLSDIR（更稳）全面超越，不再默认推荐',
   },
   {
     id: 'esrgan:4xLSDIRplusC',
@@ -97,6 +100,7 @@ export const MODEL_CATALOG = [
     license: 'CC-BY-NC-SA（非商用）',
     required: false,
     pinned: true,
+    note: '高级档：与 4xLSDIR 同源，边缘更硬但更容易在高对比处出白边，产品/logo 图想要更利落时可换它；日常用 4xLSDIR 就够',
   },
   {
     id: 'esrgan:4xNomos8kSC',
@@ -113,12 +117,13 @@ export const MODEL_CATALOG = [
     id: 'esrgan:4xHFA2k',
     group: 'upscale',
     name: 'HFA2k',
-    desc: '平滑自然，抑制伪影',
+    desc: '平滑自然，抑制伪影；二次元/插画向',
     sizeHint: 31_000_000,
     source: 'upscayl/custom-models',
     license: 'CC-BY-NC-SA（非商用）',
     required: false,
     pinned: true,
+    note: '高级档：和 Siax 用途重叠（二次元平滑），真人照片请用 4xLSDIR',
   },
   {
     id: 'esrgan:4xLSDIR',
@@ -152,6 +157,7 @@ export const MODEL_CATALOG = [
     license: 'BSD-3-Clause',
     required: false,
     pinned: true,
+    note: '高级档：极速兜底用，画质低于 4xLSDIR；要快又想要更好的画质选 4xLSDIRCompactC3',
   },
   {
     id: 'onnx:swin2SR-lightweight-x2-64',
@@ -163,6 +169,7 @@ export const MODEL_CATALOG = [
     license: 'Apache-2.0',
     required: false,
     pinned: false,
+    note: '已降级：与「Swin2SR 经典 ×2」用途重叠且质量更低，换成经典 ×2 即可；只在追求极限速度时保留',
   },
   {
     id: 'onnx:swin2SR-compressed-sr-x4-48',
@@ -207,6 +214,19 @@ export const MODEL_CATALOG = [
     license: 'Apache-2.0',
     required: false,
     pinned: false,
+    note: '高级档：与经典 ×2 二选一（同一模型族，×2 更省内存、接缝更少），只有确实要一次放大 4 倍时才用它',
+  },
+  {
+    id: 'deblur:restormer',
+    group: 'upscale',
+    name: 'Restormer 去模糊',
+    desc: '细节修复档的失焦/景深恢复引擎，SOTA Transformer，512 定长分块推理',
+    sizeHint: 54_927_306,
+    source: 'levxme/deblur-models（restormer-defocus-w16.onnx，52.4MB；原模型 swz30/Restormer）',
+    license: 'MIT',
+    required: false,
+    pinned: false,
+    note: '不改变分辨率，只恢复被模糊抹掉的边缘。失焦、浅景深方向强于 NAFNet，速度也更稳定；下载后在「锐化 / 去模糊」里可选',
   },
   {
     id: 'deblur:nafnet',
@@ -308,7 +328,7 @@ export const MODEL_CATALOG = [
     license: 'Apache-2.0',
     required: false,
     pinned: false,
-    note: '标准模型：同一件东西换角度/换光时更容易排到最前。装上后自动优先使用 base 并重建索引（small 的旧向量会清理）；不需要时删掉即退回 small',
+    note: '标准模型：同一件东西换角度/换光时更容易排到最前。属进阶档——small 已能满足日常检索，base 多吃约 3 倍算力；装上后自动优先使用 base 并重建索引（small 的旧向量会清理），删掉即退回 small',
   },
   {
     id: 'semantic:siglip-base-patch16-224',
@@ -323,6 +343,35 @@ export const MODEL_CATALOG = [
     note: 'SigLIP 用 sigmoid 损失训练，天然适合「一张图多个标签」；CLIP 的余弦只能靠 softmax 硬凑阈值。装上后本地打标自动切换，未装则退回 CLIP，不影响既有功能',
   },
 ];
+
+/**
+ * 分级：只影响「默认露不露面」，不改变能不能用。
+ *
+ * 判据是「这一档还有没有别的模型替代不了的用途」：
+ * - 被更强模型完全覆盖的老模型（Siax / Superscale / WDN / General v3）降为 extra，
+ *   保留只是为了兼容已经下载过它们的旧配置，不再占默认界面；
+ * - 同一用途的二选一（classical x2 与 x4、lightweight 与 classical）只留一档；
+ * - 进阶/吃算力但收益有限的（dinov2-base、LSDIRplusC、HFA2k）也放 extra。
+ *
+ * 每个 extra 的后代关系写在条目 note 里，用户展开时能直接看到「该换成谁」。
+ */
+const ADVANCED_IDS = new Set([
+  'esrgan:4x_NMKD-Siax_200k',
+  'esrgan:RealESRGAN_General_WDN_x4_v3',
+  'esrgan:4x_NMKD-Superscale-SP_178000_G',
+  'esrgan:RealESRGAN_General_x4_v3',
+  'esrgan:4xLSDIRplusC',
+  'esrgan:4xHFA2k',
+  'onnx:swin2SR-lightweight-x2-64',
+  'onnx:swin2SR-classical-sr-x4-64',
+  'semantic:dinov2-base',
+]);
+
+/** 对外清单：tier='core' 默认展示，'extra' 折叠在「高级模型」里 */
+export const MODEL_CATALOG = CATALOG.map((m) => ({
+  ...m,
+  tier: ADVANCED_IDS.has(m.id) ? 'extra' : 'core',
+}));
 
 /** 按 id 取条目 */
 export function catalogItem(id) {

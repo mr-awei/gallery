@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { DATA_DIR } from './config.js';
 import { httpFetch } from './http.js';
 import { KNOWN_ZIP_SHA256 } from './model-fetch.js';
+import { catalogItem } from './lib/model-catalog.js';
 
 /**
  * 真·AI 超分：Real-ESRGAN（ncnn + Vulkan 版，免 Python / 免 CUDA）
@@ -40,22 +41,22 @@ export const COMMUNITY_MODELS = [
   {
     id: 'esrgan:4x_NMKD-Siax_200k',
     name: '4x_NMKD-Siax_200k',
-    label: 'NMKD-Siax 200k（真人照片首选）',
-    desc: '画质与速度的最佳平衡，伪影少',
+    label: 'NMKD-Siax 200k（二次元/插画向）',
+    desc: '边缘干净，真人照片不如 4xLSDIR 自然',
     scale: 4,
   },
   {
     id: 'esrgan:RealESRGAN_General_WDN_x4_v3',
     name: 'RealESRGAN_General_WDN_x4_v3',
-    label: 'General WDN v3（通用 + 去噪）',
-    desc: '带去噪，压缩噪点重的图更干净',
+    label: 'General WDN v3（老款去噪超分）',
+    desc: '去噪与超分一体，已被「CUGAN 降噪 + Nomos8kSC」替代',
     scale: 4,
   },
   {
     id: 'esrgan:4x_NMKD-Superscale-SP_178000_G',
     name: '4x_NMKD-Superscale-SP_178000_G',
-    label: 'NMKD Superscale SP',
-    desc: '通用放大，过渡自然',
+    label: 'NMKD Superscale SP（老款通用档）',
+    desc: '过渡自然但细节偏软，已被 4xNomos8kSC / 4xLSDIR 超越',
     scale: 4,
   },
   {
@@ -200,7 +201,12 @@ export function communityInstalled(name) {
 }
 
 export function listCommunityModels() {
-  return COMMUNITY_MODELS.map((m) => ({ ...m, installed: communityInstalled(m.name) }));
+  return COMMUNITY_MODELS.map((m) => ({
+    ...m,
+    // 分层只在下载中心那份清单里定义，这里跟着取，避免两处各写一份「谁是推荐」
+    tier: catalogItem(m.id)?.tier || 'core',
+    installed: communityInstalled(m.name),
+  }));
 }
 
 /**

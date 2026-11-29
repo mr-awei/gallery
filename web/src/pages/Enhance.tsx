@@ -33,8 +33,8 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
   const [models, setModels] = useState<{
     builtin: EnhanceModel[];
     remote: EnhanceRemoteService[];
-    ai: { id: string; label: string; desc: string; available?: boolean }[];
-    repair?: { id: string; label: string; desc: string; available?: boolean }[];
+    ai: { id: string; label: string; desc: string; available?: boolean; tier?: 'core' | 'extra' }[];
+    repair?: { id: string; label: string; desc: string; available?: boolean; tier?: 'core' | 'extra' }[];
     aiInstalled: boolean;
   }>({ builtin: [], remote: [], ai: [], repair: [], aiInstalled: false });
   const [aiStatus, setAiStatus] = useState<AiUpscaleStatus | null>(null);
@@ -76,10 +76,13 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     targetRef.current = nextTarget;
     setModels(md);
     // 默认优先用 AI 超分模型：内置模型只是插值放大（像素变多但不产生新细节），
-    // AI 才会真正合成细节。已装社区模型时优先 NMKD-Siax 200k（真人照片画质最佳）
+    // AI 才会真正合成细节。已装社区模型时优先 4xLSDIR：通用照片最稳，
+    // 而老的 NMKD-Siax 是二次元向权重，放大真人会磨皮成插画感
     const aiUsable = md.ai.filter((m: { available?: boolean }) => m.available);
     const preferred =
-      aiUsable.find((m: { id: string }) => m.id === 'esrgan:4x_NMKD-Siax_200k') || aiUsable[0];
+      aiUsable.find((m: { id: string }) => m.id === 'esrgan:4xLSDIR') ||
+      aiUsable.find((m: { tier?: string }) => m.tier !== 'extra') ||
+      aiUsable[0];
     setModel(
       (m) => m || (md.aiInstalled ? preferred?.id || md.ai[0]?.id : '') || std.config.model || md.builtin[0]?.id || ''
     );
@@ -225,6 +228,12 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
   };
 
   const standardLabel = standards.find((s) => s.key === target)?.label || target;
+  // 下拉只列「这台机器上真能跑」的模型：未下载的二十多项全列出来，
+  // 用户看到的是一长串「（未安装）」，既选不了也看不出推荐哪个。
+  // 已装的高阶模型收进「更多模型」，默认视线只落在推荐档。
+  const aiOptions = models.ai.filter((m) => m.available || m.id === model);
+  const aiCore = aiOptions.filter((m) => m.tier !== 'extra');
+  const aiExtra = aiOptions.filter((m) => m.tier === 'extra');
   // 内置四档只是插值 + 锐化，必须自己把话说清楚：像素变多但在「细节」上没有增益
   const builtinModel = models.builtin.find((m) => m.id === model);
   const modelDesc =
@@ -273,14 +282,24 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
                 </option>
               ))}
             </optgroup>
-            <optgroup label={i18n.t('k2444b1fb')}>
-              {models.ai.map((m) => (
+            <optgroup label={i18n.t('k40f0918b')}>
+              {aiCore.map((m) => (
                 <option key={m.id} value={m.id} disabled={!m.available}>
                   {m.label}
                   {m.available ? '' : i18n.t('k6e8eee75')}
                 </option>
               ))}
             </optgroup>
+            {aiExtra.length > 0 && (
+              <optgroup label={i18n.t('k5a36007d')}>
+                {aiExtra.map((m) => (
+                  <option key={m.id} value={m.id} disabled={!m.available}>
+                    {m.label}
+                    {m.available ? '' : i18n.t('k6e8eee75')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {(models.repair || []).length > 0 && (
               <optgroup label={i18n.t('k857b0ebb')}>
                 {(models.repair || []).map((m) => (

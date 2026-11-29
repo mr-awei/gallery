@@ -312,8 +312,7 @@ export function isAutoEnhance(modelId) {
 
 /** 细节修复（锐化 / 去模糊）模型：不做放大，只恢复边缘 */
 export function isDeblurModel(modelId) {
-  const id = String(modelId || '');
-  return id === 'deblur-detail' || id === deblur.NAFNET.id;
+  return deblur.isDeblurModelId(modelId);
 }
 
 /**
@@ -335,8 +334,8 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
     /* 缓存读取失败按通用处理 */
   }
 
-  if (modelId === deblur.NAFNET.id) {
-    const r = await deblur.nafnetDeblurBuffer(row.abs_path, { onProgress: opts.onProgress, format });
+  if (deblur.isAiDeblurModel(modelId)) {
+    const r = await deblur.aiDeblurBuffer(modelId, row.abs_path, { onProgress: opts.onProgress, format });
     return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
   }
 
@@ -345,6 +344,7 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
     height: meta.height,
     format,
     kind,
+    algorithm: modelId,
   });
   return writeEnhancedBuffer(id, row, r.data, r.info);
 }

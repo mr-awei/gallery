@@ -4,6 +4,7 @@ import * as aiUpscale from '../ai-upscale.js';
 import * as enhanceJob from '../enhance-job.js';
 import * as lib from '../library.js';
 import { buildEnhancePlan, installedUpscaleModels, isDeblurModel } from '../lib/enhance.js';
+import { catalogItem } from '../lib/model-catalog.js';
 import * as deblur from '../lib/deblur.js';
 import * as srDeep from '../sr-deep.js';
 import { getSettings } from '../db.js';
@@ -50,13 +51,16 @@ let upscaleChecking = false;
       // 第二档（transformers/Swin2SR）走的是另一套运行库，是否可点要单独判
       const deep = srDeep.srStatus();
       const deepRuntime = srDeep.srRuntimeStatus();
+      // 分层跟着下载中心那份清单走，避免两处各写一套「谁是推荐」而漂移；
+      // 运行库内置档 / CUGAN 这类不在清单里的引擎一律按推荐处理
+      const tierOf = (id) => catalogItem(id)?.tier || 'core';
       res.json({
         builtin: lib.ENHANCE_MODELS,
         remote: cfg.remoteServices || [],
         // 内置 Real-ESRGAN 模型 + 社区模型（未安装的会标注，可在设置页一键安装）
         ai: [
-          ...ai.models.map((m) => ({ ...m, available: aiUsable })),
-          ...ai.community.map((m) => ({ ...m, available: aiUsable && m.installed })),
+          ...ai.models.map((m) => ({ ...m, available: aiUsable, tier: tierOf(m.id) })),
+          ...ai.community.map((m) => ({ ...m, available: aiUsable && m.installed, tier: tierOf(m.id) })),
           ...ai.cugan.models.map((name) => ({
             id: `cugan:${name}`,
             name,
@@ -64,6 +68,7 @@ let upscaleChecking = false;
             desc: '带降噪档位，适合噪点重的图（两级流程自动使用）',
             maxScale: 4,
             available: aiUsable && ai.cugan.installed,
+            tier: 'core',
           })),
           // 第二档：Transformer 系（高画质·慢），首次使用自动下载模型
           ...deep.models.map((m) => ({
@@ -74,10 +79,11 @@ let upscaleChecking = false;
             maxScale: m.scale,
             available: m.available,
             unavailableReason: m.unavailableReason,
+            tier: tierOf(m.id),
           })),
         ],
         // 细节修复（锐化 / 去模糊）：不放大尺寸，专门处理「分辨率够高但发糊」的图
-        repair: deblur.deblurModels(),
+        repair: deblur.deblurModels().map((m) => ({ ...m, tier: tierOf(m.id) })),
         aiInstalled: ai.installed,
         cugan: ai.cugan,
         deepRuntime,

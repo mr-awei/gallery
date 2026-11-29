@@ -74,6 +74,7 @@ import {
   IconType,
   IconWallpaper,
   IconWand,
+  IconHighlight,
 } from './Icons';
 
 /**
@@ -258,8 +259,8 @@ export default function Lightbox({
   const [enhanceModelPick, setEnhanceModelPick] = useState('ai-auto');
   const [enhanceModelList, setEnhanceModelList] = useState<{
     builtin: { id: string; label: string; desc?: string }[];
-    ai: { id: string; label: string; desc?: string; available?: boolean }[];
-    repair: { id: string; label: string; desc?: string; available?: boolean }[];
+    ai: { id: string; label: string; desc?: string; available?: boolean; tier?: 'core' | 'extra' }[];
+    repair: { id: string; label: string; desc?: string; available?: boolean; tier?: 'core' | 'extra' }[];
     remote: { id: string; name: string }[];
   }>({ builtin: [], ai: [], repair: [], remote: [] });
   // 底部详情：默认只留一行摘要，要看完整字段再展开；选择记在本地，下次还按上次的样子
@@ -1076,6 +1077,14 @@ export default function Lightbox({
     )?.desc ||
     enhanceModelList.remote.find((r) => `remote:${r.id}` === enhanceModelPick)?.name ||
     '';
+  // 与增强页同一套规则：只列本机真能跑的模型（当前选中项例外），
+  // 推荐档放前面，旧的/二选一的高级档收进「更多模型」，下拉不再一长串灰项
+  const lbAiOptions = enhanceModelList.ai.filter((m) => m.available !== false || m.id === enhanceModelPick);
+  const lbAiCore = lbAiOptions.filter((m) => m.tier !== 'extra');
+  const lbAiExtra = lbAiOptions.filter((m) => m.tier === 'extra');
+  const lbRepairOptions = enhanceModelList.repair.filter(
+    (m) => m.available !== false || m.id === enhanceModelPick
+  );
   const openEnhanceDialog = () => {
     // 不再因为「已到最高档」直接拦住：细节修复（去模糊）与分辨率无关，8K 的糊图也要能修
     if (!isImage || enhancing || rotating) return;
@@ -1130,6 +1139,16 @@ export default function Lightbox({
       disabled: !isImage || !!rotating || !!enhancing,
       group: 'edit',
       run: () => openEnhanceDialog(),
+    },
+    {
+      key: 'deblur',
+      label: i18n.t('ka652cfaf'),
+      icon: <IconHighlight />,
+      title: i18n.t('ka652cfaf'),
+      disabled: !isImage || !!rotating || !!enhancing,
+      group: 'edit',
+      // 与卡片、顶栏共用一个弹窗：事件由 App 统一接住，这里不管批量/单张的差别
+      run: () => window.dispatchEvent(new CustomEvent('tuku:deblur', { detail: { item } })),
     },
     {
       key: 'edit-ops',
@@ -2039,9 +2058,9 @@ export default function Lightbox({
                       </option>
                     ))}
                   </optgroup>
-                  {enhanceModelList.repair.length > 0 && (
+                  {lbRepairOptions.length > 0 && (
                     <optgroup label={i18n.t('k857b0ebb')}>
-                      {enhanceModelList.repair.map((m) => (
+                      {lbRepairOptions.map((m) => (
                         <option key={m.id} value={m.id} disabled={m.available === false}>
                           {m.label}
                           {m.available === false ? i18n.t('k6e8eee75') : ''}
@@ -2049,9 +2068,19 @@ export default function Lightbox({
                       ))}
                     </optgroup>
                   )}
-                  {enhanceModelList.ai.length > 0 && (
-                    <optgroup label={i18n.t('k2444b1fb')}>
-                      {enhanceModelList.ai.map((m) => (
+                  {lbAiCore.length > 0 && (
+                    <optgroup label={i18n.t('k40f0918b')}>
+                      {lbAiCore.map((m) => (
+                        <option key={m.id} value={m.id} disabled={m.available === false}>
+                          {m.label}
+                          {m.available === false ? i18n.t('k6e8eee75') : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {lbAiExtra.length > 0 && (
+                    <optgroup label={i18n.t('k5a36007d')}>
+                      {lbAiExtra.map((m) => (
                         <option key={m.id} value={m.id} disabled={m.available === false}>
                           {m.label}
                           {m.available === false ? i18n.t('k6e8eee75') : ''}
