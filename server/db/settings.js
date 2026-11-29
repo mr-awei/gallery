@@ -215,7 +215,8 @@ export const DEFAULT_SETTINGS = {
     standard: '2k', // 目标画质（默认 2K）：2k|2k+|3k|3k+|4k|4k+|5k|5k+|6k|6k+|7k|7k+|8k|8k+|custom
     customWidth: 1920, // standard='custom' 时生效
     customHeight: 1080,
-    model: 'sharp-standard', // 默认增强模型（见 server/enhance.js 内置模型）
+    model: 'ai-auto', // 默认增强模型（auto = 识别内容后选 AI 模型；旧版默认是 sharp-standard 纯插值）
+    autoMigrated: false, // 已把旧默认值迁移到自动档（用户手动选回的模型不再被覆盖）
     remoteServices: [], // 用户配置的线上免费增强服务（可选，软件负责上传/下载/覆盖原文件）
   },
   // 非破坏性编辑：开着时裁切/旋转/调色只记操作链，原图保持字节不变，
@@ -250,6 +251,23 @@ let settingsCache = null;
 /** 切库后调用：storageDir 随库变化，缓存必须失效 */
 export function resetSettingsCache() {
   settingsCache = null;
+}
+
+/**
+ * 增强设置归一化 + 旧默认值迁移。
+ *
+ * 1.2.32 及以前 enhance.model 的默认值是 sharp-standard（纯插值，不补任何细节）。
+ * 老用户设置里已经落库了这个值，升级后即使装了 AI 模型也仍然走 1 秒插值，
+ * 表现就是「分辨率到了、还是糊、文件几乎没变大」。这里只在用户从未手动选过
+ * 模型（没有 autoMigrated 标记）时迁移一次；迁移后手动选回标准增强不会再被改。
+ */
+export function normalizeEnhanceSettings(raw) {
+  const enhance = { ...DEFAULT_SETTINGS.enhance, ...(raw || {}) };
+  if (enhance.model === 'sharp-standard' && !enhance.autoMigrated) {
+    enhance.model = 'ai-auto';
+    enhance.autoMigrated = true;
+  }
+  return enhance;
 }
 
 export function getSettings() {
@@ -295,6 +313,7 @@ export function getSettings() {
   };
   // 采集源是「键值开关」，老版本存下的对象里没有新加的源，这里补齐默认值
   merged.sources = { ...DEFAULT_SETTINGS.sources, ...(stored.sources || {}) };
+  merged.enhance = normalizeEnhanceSettings(stored.enhance);
   // 微博 Cookie 入库为密文（见 saveSettings），这里解密成明文供服务端内部使用；
   // HTTP 出口由 /api/settings 脱敏，明文永不下发前端
   if (merged.weiboCookie) merged.weiboCookie = decryptSecret(merged.weiboCookie);

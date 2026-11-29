@@ -169,11 +169,34 @@ export function listCuganModels() {
     .map((d) => d.name);
 }
 
-/** 社区模型是否已安装（param + bin 齐全） */
+/**
+ * 合法的 ncnn 模型 bin 都在 1MB 以上（哪怕是 1.2MB 的 Compact 网络）。
+ * 镜像挂掉时 gh-proxy 会返回 200 + 一个 2KB 的 HTML 错误页，
+ * 旧逻辑只校验「大于 1KB」，于是坏文件被当成模型装好，自动档选中后必然失败。
+ */
+const MIN_MODEL_BIN = 256 * 1024;
+
+function readHead(file, bytes = 512) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const n = fs.readSync(fd, buf, 0, bytes, 0);
+    return buf.subarray(0, n);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** 社区模型是否已安装且文件真的能用（param + 合法 bin） */
 export function communityInstalled(name) {
-  return (
-    fs.existsSync(path.join(MODELS_DIR, `${name}.param`)) && fs.existsSync(path.join(MODELS_DIR, `${name}.bin`))
-  );
+  try {
+    const bin = path.join(MODELS_DIR, `${name}.bin`);
+    if (fs.statSync(bin).size < MIN_MODEL_BIN) return false;
+    // ncnn param 是文本，首行固定魔数 7767517；HTML 错误页过不了这一关
+    return /^7767517/.test(readHead(path.join(MODELS_DIR, `${name}.param`), 16).toString('latin1'));
+  } catch {
+    return false;
+  }
 }
 
 export function listCommunityModels() {
@@ -458,6 +481,22 @@ async function verifyDownloaded(dest, url) {
   if (size < 1024) {
     await fsp.rm(dest, { force: true }).catch(() => {});
     throw new Error('下载文件过小，疑似不完整');
+  }
+  // 镜像失败时常见「HTTP 200 + HTML 错误页」：必须当成下载失败，换下一个源
+  const head = readHead(dest, 512);
+  const sniff = head.toString('utf8').replace(/^\uFEFF/, '').trimStart().toLowerCase();
+  if (sniff.startsWith('<!doctype') || sniff.startsWith('<html')) {
+    await fsp.rm(dest, { force: true }).catch(() => {});
+    throw new Error('下载到的是网页而不是模型文件（镜像错误页）');
+  }
+  const ext = path.extname(new URL(url).pathname).toLowerCase();
+  if (ext === '.bin' && size < MIN_MODEL_BIN) {
+    await fsp.rm(dest, { force: true }).catch(() => {});
+    throw new Error(`模型 bin 只有 ${Math.round(size / 1024)}KB，明显不完整`);
+  }
+  if (ext === '.param' && !/^7767517/.test(head.toString('latin1'))) {
+    await fsp.rm(dest, { force: true }).catch(() => {});
+    throw new Error('param 不是有效的 ncnn 模型（文件头不符）');
   }
   if (url.endsWith('.zip')) {
     const fd = await fsp.open(dest, 'r');

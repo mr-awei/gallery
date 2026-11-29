@@ -21,9 +21,11 @@ import { degradationProfile } from './degrade.js';
 /** 内容类型 → 模型优先级（前面的没装就往后取） */
 export const KIND_MODEL_PREFERENCE = {
   person: [
-    'esrgan:4x_NMKD-Siax_200k',
-    'esrgan:4xHFA2k',
+    // 人像优先照片向模型：Siax/HFA2k 是二次元向，放大亚洲人像容易磨皮成插画感
     'esrgan:4xLSDIR',
+    'esrgan:4xNomos8kSC',
+    'esrgan:4xHFA2k',
+    'esrgan:4x_NMKD-Siax_200k',
     'ai-realesrgan-x4plus',
     'onnx:swin2SR-realworld-sr-x4-64-bsrgan-psnr',
   ],
@@ -69,9 +71,10 @@ export const KIND_MODEL_PREFERENCE = {
     'onnx:swin2SR-lightweight-x2-64',
   ],
   other: [
-    'esrgan:4x_NMKD-Siax_200k',
+    // 认不出内容时用通用照片模型；Siax 是二次元向，放第一位会把人像放大成插画
     'esrgan:RealESRGAN_General_x4_v3',
     'esrgan:4xLSDIR',
+    'esrgan:4xNomos8kSC',
     'ai-realesrgan-x4plus',
     'onnx:swin2SR-realworld-sr-x4-64-bsrgan-psnr',
   ],

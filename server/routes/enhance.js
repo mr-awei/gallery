@@ -203,19 +203,39 @@ let upscaleChecking = false;
       try {
         const settings = getSettings().enhance || {};
         let item;
+        // 实际用了哪个模型要能从结果里看到：自动档会改写成具体模型，
+        // 以前只回 item，用户只能靠「快得像没跑」猜，排查时无从下手
+        let appliedModel = model || settings.model || 'ai-auto';
+        const startedAt = Date.now();
         if (model.startsWith('remote:')) {
           const svc = (settings.remoteServices || []).find((s) => `remote:${s.id}` === model);
           if (!svc) return res.status(400).json({ error: '指定的线上服务不存在' });
           item = await lib.enhanceImageRemote(id, svc);
         } else {
-          item = await lib.enhanceImage(id, model || settings.model || 'ai-auto', {
+          item = await lib.enhanceImage(id, appliedModel, {
             standard: req.body?.standard,
+            onPlan: (plan) => {
+              appliedModel = plan.model;
+            },
           });
         }
         // 已达标时底层什么都不做：如实回 noop，别让前端弹「已增强至 W×H」却没变化
         const noop = Boolean(item && item.noop);
         if (noop) delete item.noop; // 标记只在本层用，不混进 ImageItem
-        res.json({ ok: true, noop, message: noop ? '已是目标分辨率，无需增强' : '', item });
+        const elapsed = Date.now() - startedAt;
+        if (!noop) {
+          console.log(
+            `[enhance] id=${id} model=${appliedModel} -> ${item.width}x${item.height} ${Math.round(elapsed / 1000)}s`
+          );
+        }
+        res.json({
+          ok: true,
+          noop,
+          message: noop ? '已是目标分辨率，无需增强' : '',
+          model: appliedModel,
+          elapsed,
+          item,
+        });
       } catch (err) {
         res.status(500).json({ error: err.message || '增强失败' });
       }

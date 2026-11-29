@@ -17,6 +17,7 @@ import {
   decideSiglipContentKind,
 } from '../server/lib/content-type.js';
 import { MODEL_CATALOG, catalogItem } from '../server/lib/model-catalog.js';
+import { normalizeEnhanceSettings } from '../server/db/settings.js';
 import * as siglip from '../server/lib/siglip.js';
 import * as instance from '../server/lib/instance-embed.js';
 
@@ -108,6 +109,26 @@ test('KIND_MODEL_PREFERENCE：文档类优先干净素材的 Swin2SR，产品类
   assert.ok(KIND_MODEL_PREFERENCE.landscape.includes('esrgan:4xLSDIR'));
   // 人像不应把文档修复模型排进来（会把皮肤磨成纸）
   assert.ok(!KIND_MODEL_PREFERENCE.person.some((id) => id.includes('classical')));
+  // 人像首选照片向模型：Siax/HFA2k 是二次元向，放第一会把人磨成插画
+  assert.equal(KIND_MODEL_PREFERENCE.person[0], 'esrgan:4xLSDIR');
+  // 认不出内容时首选通用照片模型，而不是二次元向的 Siax
+  assert.equal(KIND_MODEL_PREFERENCE.other[0], 'esrgan:RealESRGAN_General_x4_v3');
+});
+
+test('增强设置迁移：旧默认「标准增强」一次性升级为自动档，手动选回后不再被改', () => {
+  const legacy = normalizeEnhanceSettings({ model: 'sharp-standard', standard: '4k' });
+  assert.equal(legacy.model, 'ai-auto');
+  assert.equal(legacy.autoMigrated, true);
+  assert.equal(legacy.standard, '4k', '迁移不能丢目标画质');
+
+  // 用户迁移后明确选回插值：有标记就不能再覆盖
+  const explicit = normalizeEnhanceSettings({ model: 'sharp-standard', autoMigrated: true });
+  assert.equal(explicit.model, 'sharp-standard');
+
+  // 其他模型原样保留
+  const manual = normalizeEnhanceSettings({ model: 'esrgan:4xLSDIR' });
+  assert.equal(manual.model, 'esrgan:4xLSDIR');
+  assert.equal(manual.autoMigrated, false);
 });
 
 test('chooseEnhanceModel：按优先级取「真正装了」的第一个，不认清单里的幻觉', () => {
