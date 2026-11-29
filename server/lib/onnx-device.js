@@ -119,6 +119,16 @@ export function gpuCandidate() {
   return false;
 }
 
+/**
+ * transformers.js（CLIP / Swin2SR）的 GPU 默认关：
+ * WebGPU/DML 在这类机器上不是抛 JS 异常，而是直接把进程打死（0xC0000005），
+ * JS 层没有 catch 的机会。裸 onnxruntime 会话仍有 GPU 回退（见 createOrtSession）。
+ * 确认驱动没问题可显式打开：TUKU_GPU_TRANSFORMERS=1。
+ */
+export function transformersGpuAllowed(env = process.env) {
+  return /^(1|true|on|yes)$/i.test(String(env.TUKU_GPU_TRANSFORMERS || '').trim());
+}
+
 /** 给 transformers.js 的 device：'auto' 会按 dml/cuda → cpu 的顺序挑 */
 export function preferredDevice() {
   return gpuCandidate() ? 'auto' : 'cpu';
@@ -156,10 +166,14 @@ export function gpuStatus() {
     disabledForSession: gpuDisabled,
     /** 非空：这台机器的显卡后端已被判定不可用（含上次启动原生崩溃的记录） */
     blockedReason,
+    /** transformers.js 是否允许用 GPU（默认否，见 TUKU_GPU_TRANSFORMERS） */
+    transformersGpu: transformersGpuAllowed(),
     /** 结论落在哪个文件，方便用户手动恢复 */
     stateFile: blockedReason ? statePath(userRoot) : '',
     note: candidate
-      ? `${fallbackLabel()} 优先，失败自动回退 CPU`
+      ? transformersGpuAllowed()
+        ? `${fallbackLabel()} 优先，失败自动回退 CPU`
+        : 'onnxruntime 会话优先显卡；transformers.js 默认 CPU（避免原生崩溃，可用 TUKU_GPU_TRANSFORMERS=1 开启）'
       : blockedReason
         ? `已禁用显卡后端：${blockedReason}`
         : '该平台没有可用的 GPU 执行器，走 CPU',
@@ -199,7 +213,11 @@ export async function createOrtSession(ort, file, label = '') {
  * @returns {Promise<T>}
  */
 export async function withDevicePreference(create, label = '') {
-  if (gpuCandidate()) {
+  /**
+   * transformers.js 的 WebGPU/DML 原生崩溃 catch 不到，默认不让它上显卡；
+   * 裸 onnxruntime（createOrtSession）仍有 GPU 尝试 + JS 异常回退。
+   */
+  if (gpuCandidate() && transformersGpuAllowed()) {
     console.info(`[gpu] 正在用${fallbackLabel()}加载模型${label ? `（${label}）` : ''}；若这行之后进程直接消失，就是显卡后端原生崩溃`);
     writeGpuProbe(userRoot);
     try {

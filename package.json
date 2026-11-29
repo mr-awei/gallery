@@ -16,8 +16,8 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "dev": "concurrently -n server,web,app -c magenta,cyan,green \"node server/index.js\" \"vite\" \"electron . --dev-url=http://localhost:5173\"",
-    "dev:web": "concurrently -n server,web -c magenta,cyan \"node server/index.js\" \"vite\"",
+    "dev": "concurrently -n server,web,app -c magenta,cyan,green \"node scripts/dev-server.mjs\" \"vite\" \"electron . --dev-url=http://localhost:5173\"",
+    "dev:web": "concurrently -n server,web -c magenta,cyan \"node scripts/dev-server.mjs\" \"vite\"",
     "dev:server": "node server/index.js",
     "build": "vite build",
     "start": "node server/index.js",

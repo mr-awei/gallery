@@ -216,7 +216,8 @@ export class ServerHost extends EventEmitter {
    * 让重启（以及之后每次启动）直接走 CPU。否则就是「启动即崩 → 重启 → 又崩」的死循环，
    * 用户看到的正是「图库启动失败 / ERR_CONNECTION_RESET」。
    *
-   * 记录里带版本号：升级后 server/lib/onnx-device.js 会自动作废它并重试显卡。
+   * 记录里同时带 noAutoRetry：原生崩溃与版本无关，升级后不再自动重试，
+   * 否则就是「启动即崩 → 重启 → 又崩」的死循环。要恢复由用户手动删除状态文件。
    * @param {number} code 子进程退出码
    * @param {number | null} uptimeSec 存活秒数（写进原因，便于判断是启动期还是推理期崩的）
    */
@@ -228,6 +229,7 @@ export class ServerHost extends EventEmitter {
     this.env = { ...this.env, TUKU_FORCE_CPU: '1' };
     writeDeviceState(userRoot, {
       gpuDisabled: true,
+      noAutoRetry: true,
       reason,
       at: new Date().toISOString(),
       code,
