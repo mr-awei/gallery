@@ -157,15 +157,19 @@ export function collectProbes() {
       ? { state: 'downloading', progress: clampProgress(dl.progress), message: dl.message || '', error: dl.error || '' }
       : {}),
   };
-  const idl = instance.downloadState;
-  probes['semantic:dinov2-small'] = {
-    installed: instance.instanceDownloaded(),
-    size: dirBytes(instance.instanceCacheDir()),
-    path: instance.instanceCacheDir(),
-    ...(idl.downloading
-      ? { state: 'downloading', progress: clampProgress(idl.progress), message: idl.message || '', error: idl.error || '' }
-      : {}),
-  };
+  // DINOv2 两个规格都列出：small 是默认（快），base 是标准（768 维、更准）。
+  // 装了 base 会优先使用 base，无需额外开关。
+  for (const key of Object.keys(instance.INSTANCE_MODELS)) {
+    const st = instance.downloadStates[key] || {};
+    probes[`semantic:dinov2-${key}`] = {
+      installed: instance.instanceDownloaded(key),
+      size: dirBytes(instance.instanceCacheDir(key)),
+      path: instance.instanceCacheDir(key),
+      ...(st.downloading
+        ? { state: 'downloading', progress: clampProgress(st.progress), message: st.message || '', error: st.error || '' }
+        : {}),
+    };
+  }
   const sdl = siglip.downloadState;
   probes['semantic:siglip-base-patch16-224'] = {
     installed: siglip.siglipDownloaded(),
@@ -229,13 +233,16 @@ export function modelsSnapshot() {
       message: clip.downloadState.message || '',
     });
   }
-  if (instance.downloadState.downloading) {
-    items.push({
-      id: 'semantic:dinov2-small',
-      state: 'downloading',
-      progress: clampProgress(instance.downloadState.progress),
-      message: instance.downloadState.message || '',
-    });
+  for (const key of Object.keys(instance.INSTANCE_MODELS)) {
+    const st = instance.downloadStates[key];
+    if (st?.downloading) {
+      items.push({
+        id: `semantic:dinov2-${key}`,
+        state: 'downloading',
+        progress: clampProgress(st.progress),
+        message: st.message || '',
+      });
+    }
   }
   if (siglip.downloadState.downloading) {
     items.push({
@@ -282,9 +289,10 @@ export async function installModel(id) {
   if (id === 'semantic:clip-vit-b32') {
     return await clip.startClipInstall();
   }
-  if (id === 'semantic:dinov2-small') {
-    if (instance.instanceDownloaded()) return { ok: false, error: '已经安装' };
-    return await instance.startInstanceInstall();
+  if (id === 'semantic:dinov2-small' || id === 'semantic:dinov2-base') {
+    const key = id.endsWith('base') ? 'base' : 'small';
+    if (instance.instanceDownloaded(key)) return { ok: false, error: '已经安装' };
+    return await instance.startInstanceInstall(key);
   }
   if (id === 'semantic:siglip-base-patch16-224') {
     if (siglip.siglipDownloaded()) return { ok: false, error: '已经安装' };
@@ -309,7 +317,12 @@ export function cancelModel(id) {
     face.cancelFaceInstall();
     return { ok: true };
   }
-  if (id === 'semantic:clip-vit-b32' || id === 'semantic:dinov2-small' || id === 'semantic:siglip-base-patch16-224') {
+  if (
+    id === 'semantic:clip-vit-b32' ||
+    id === 'semantic:dinov2-small' ||
+    id === 'semantic:dinov2-base' ||
+    id === 'semantic:siglip-base-patch16-224'
+  ) {
     return { ok: false, error: 'transformers 的下载不支持中止，请等它结束' };
   }
   return { ok: false, error: '这一项无法取消' };
@@ -330,7 +343,8 @@ export async function removeModel(id) {
   else if (id.startsWith('matting:')) await matting.removeMatting(id.slice('matting:'.length));
   else if (id === 'face:buffalo-l') await face.removeFaceModels();
   else if (id === 'semantic:clip-vit-b32') await clip.removeClipModel();
-  else if (id === 'semantic:dinov2-small') await instance.removeInstanceModel();
+  else if (id === 'semantic:dinov2-small') await instance.removeInstanceModel('small');
+  else if (id === 'semantic:dinov2-base') await instance.removeInstanceModel('base');
   else if (id === 'semantic:siglip-base-patch16-224') await siglip.removeSiglipModel();
   else return { ok: false, error: '这一项没有删除入口' };
 

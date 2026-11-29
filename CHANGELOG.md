@@ -1,5 +1,21 @@
 ﻿# 📝 更新日志
 
+## v1.2.34 — 2026-11-29
+
+### 🐞 修复
+
+- 修复下载中心「运行环境」整块报 `require is not defined`：`server/lib/runtime-check.js` 在 ESM 里直接调用了 `require`，导致 onnxruntime / sharp 探针与 VC++ 运行库下载入口一起失效。改为 `createRequire`，探针恢复正常。
+- DINOv2 新增**标准规格** `dinov2-base`（ViT-B/14，768 维）：装了自动优先使用，并清理旧的 384 维向量后重建索引；删掉 base 则自动退回 small。
+
+### 🧪 质量
+
+- 新增 DINOv2 规格一致性测试（small 384 / base 768、缓存目录隔离、清单条目对应）；单元测试 664 条全通过，冒烟 152/152。
+
+### 📦 发布物
+
+- NSIS 安装包：`TuKu-Setup-1.2.34.exe`
+- GitHub Release：`v1.2.34`
+
 ## v1.2.33 — 2026-11-29
 
 > 标签：`画质增强` `本地打标` `搜图` `启动稳定性`

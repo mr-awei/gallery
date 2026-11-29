@@ -24,8 +24,27 @@ import { openIndex } from './clip-index.js';
 import { scanBuckets } from './clip-scan.js';
 import { decodableImageInput } from './decodable-image.js';
 
-export const INSTANCE_MODEL_ID = 'onnx-community/dinov2-small';
-export const INSTANCE_DIM = 384;
+/**
+ * 可用的实例检索模型。
+ *
+ * 为什么默认 small：这是给「桌面 CPU、十万级图库」做的取舍 —— ViT-S/14 比 base 快约 3 倍，
+ * 向量只有 384 维（索引体积减半），日常照片的实例区分已经够用。
+ * base 是 DINOv2 的「标准」规格（ViT-B/14，768 维），细粒度区分更准，
+ * 但每张图算力约 3 倍、向量体积翻倍。这里两个都支持：
+ * 装了 base 就自动优先用 base，没装则用 small；不需要额外设置项。
+ */
+export const INSTANCE_MODELS = {
+  small: { id: 'onnx-community/dinov2-small', dim: 384, label: 'DINOv2-small', sizeHint: 23_000_000 },
+  base: { id: 'onnx-community/dinov2-base', dim: 768, label: 'DINOv2-base', sizeHint: 88_000_000 },
+};
+export const DEFAULT_INSTANCE_KEY = 'small';
+/** 当前应使用的模型：base 权重在盘上就优先 base（更强的检索质量） */
+export function activeInstanceKey() {
+  return instanceDownloaded('base') ? 'base' : DEFAULT_INSTANCE_KEY;
+}
+/** 兼容旧引用：真正的模型与维度按 activeInstanceKey() 决定 */
+export const INSTANCE_MODEL_ID = INSTANCE_MODELS.small.id;
+export const INSTANCE_DIM = INSTANCE_MODELS.small.dim;
 
 let transformersPromise = null;
 async function getTransformers() {
@@ -41,19 +60,29 @@ async function getTransformers() {
   return transformersPromise;
 }
 
-let extractorPromise = null;
+/** 当前加载中的抽取器（key 变了要重新加载：small 384 维、base 768 维，句柄不能混用） */
+let extractor = null; // { key, promise }
+let loadedKey = '';
 let extractorReady = false;
 let loadError = '';
 
-export const downloadState = { downloading: false, progress: 0, message: '', error: '' };
+/** 每个模型各自的下载进度（下载中心会同时展示两个条目） */
+export const downloadStates = {
+  small: { downloading: false, progress: 0, message: '', error: '' },
+  base: { downloading: false, progress: 0, message: '', error: '' },
+};
 
-export function instanceCacheDir() {
-  return path.join(MODEL_CACHE_DIR, INSTANCE_MODEL_ID);
+export function instanceCacheDir(key = activeInstanceKey()) {
+  const spec = INSTANCE_MODELS[key] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY];
+  return path.join(MODEL_CACHE_DIR, spec.id);
 }
 
-/** 权重是否已落地（onnx 大于 1MB 才算完整，半截文件不算） */
-export function instanceDownloaded() {
-  const dir = instanceCacheDir();
+/**
+ * 权重是否已落地（onnx 大于 1MB 才算完整，半截文件不算）。
+ * key 省略时看「当前应使用的模型」，调用方（状态探测）不需要关心 small/base 细节。
+ */
+export function instanceDownloaded(key = activeInstanceKey()) {
+  const dir = instanceCacheDir(key);
   try {
     return fs.readdirSync(dir, { recursive: true }).some((f) => {
       const name = String(f);
@@ -77,86 +106,134 @@ export function instanceError() {
   return loadError;
 }
 
-function onProgress(p) {
+function onProgress(key, p) {
+  const state = downloadStates[key];
+  if (!state) return;
+  const spec = INSTANCE_MODELS[key];
+  const tag = spec?.label || 'DINOv2';
   if (p?.status === 'progress' && p.total) {
-    downloadState.progress = Math.round((p.loaded / p.total) * 100);
-    downloadState.message = `DINOv2 ${p.file || ''} ${downloadState.progress}%`.trim();
+    state.progress = Math.round((p.loaded / p.total) * 100);
+    state.message = `${tag} ${p.file || ''} ${state.progress}%`.trim();
   } else if (p?.status === 'done' && p.file) {
-    downloadState.message = `DINOv2 ${p.file} 完成`;
+    state.message = `${tag} ${p.file} 完成`;
   }
 }
 
-async function getExtractor() {
-  if (!extractorPromise) {
+/** 释放当前抽取器（切换模型前必须做：ONNX 会话占着内存与文件句柄） */
+async function disposeExtractor() {
+  const cur = extractor;
+  extractor = null;
+  extractorReady = false;
+  loadedKey = '';
+  if (cur) {
+    const p = await cur.promise.catch(() => null);
+    try {
+      await p?.dispose?.();
+    } catch {
+      /* 句柄未释放时由上层重试，不在这里吞掉真实错误 */
+    }
+  }
+}
+
+async function getExtractor(key = activeInstanceKey()) {
+  const spec = INSTANCE_MODELS[key] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY];
+  if (extractor && extractor.key !== key) await disposeExtractor();
+  if (!extractor) {
     extractorReady = false;
     const { pipeline: tfPipeline } = await getTransformers();
-    extractorPromise = withDevicePreference(
-      (device) =>
-        tfPipeline('image-feature-extraction', INSTANCE_MODEL_ID, {
-          dtype: 'q8',
-          device,
-          progress_callback: onProgress,
+    extractor = {
+      key,
+      promise: withDevicePreference(
+        (device) =>
+          tfPipeline('image-feature-extraction', spec.id, {
+            dtype: 'q8',
+            device,
+            progress_callback: (p) => onProgress(key, p),
+          }),
+        `${spec.label} 图像塔`
+      )
+        .then((p) => {
+          loadedKey = key;
+          extractorReady = true;
+          // 维度换了（small↔base）旧向量就不可比：清掉重算，避免「搜索突然全不中」
+          purgeStaleVectors(spec.dim);
+          return p;
+        })
+        .catch((err) => {
+          loadError = err?.message || String(err);
+          extractorReady = false;
+          extractor = null;
+          loadedKey = '';
+          throw err;
         }),
-      'DINOv2 图像塔'
-    )
-      .then((p) => {
-        extractorReady = true;
-        return p;
-      })
-      .catch((err) => {
-        loadError = err?.message || String(err);
-        extractorReady = false;
-        extractorPromise = null;
-        throw err;
-      });
+    };
   }
-  return extractorPromise;
+  return extractor.promise;
 }
 
-/** 下载中心：主动加载（首次即触发下载） */
-export async function startInstanceInstall() {
-  if (downloadState.downloading) return { ok: true, started: false };
-  downloadState.downloading = true;
-  downloadState.progress = 0;
-  downloadState.error = '';
-  downloadState.message = '准备下载 DINOv2…';
+/**
+ * 清掉与当前模型维度不一致的向量。
+ * 向量是派生数据，删掉可由补算重建；留着则会被当成「已建模」永远不重算，
+ * 检索结果直接变成空 —— 宁可重算，也不要静默错误。
+ */
+function purgeStaleVectors(dim) {
+  try {
+    const n = Number(db.prepare('DELETE FROM instance_vec WHERE dim <> ?').run(dim)?.changes || 0);
+    if (n > 0) console.log(`[instance] 模型维度为 ${dim}，清理 ${n} 条旧维度向量，稍后补算`);
+    if (n > 0) {
+      for (const index of indexes.values()) {
+        try {
+          index.invalidate();
+        } catch {
+          /* 索引会按需重建 */
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[instance] 清理旧维度向量失败（下次启动重试）：', err?.message || err);
+  }
+}
+
+/** 下载中心：主动加载指定模型（首次即触发下载） */
+export async function startInstanceInstall(key = DEFAULT_INSTANCE_KEY) {
+  const spec = INSTANCE_MODELS[key] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY];
+  const state = downloadStates[key] || downloadStates[DEFAULT_INSTANCE_KEY];
+  if (state.downloading) return { ok: true, started: false };
+  state.downloading = true;
+  state.progress = 0;
+  state.error = '';
+  state.message = `准备下载 ${spec.label}…`;
   (async () => {
     try {
-      await getExtractor();
-      downloadState.progress = 100;
-      downloadState.message = 'DINOv2 已就绪';
+      await getExtractor(key);
+      state.progress = 100;
+      state.message = `${spec.label} 已就绪`;
       // 装完就补建索引：用户装这个模型就是为了用以图搜图，
       // 不主动建索引的话第一次搜索会「什么都没搜到」，看起来像坏了
       setTimeout(() => {
         startBackfill().catch(() => {});
       }, 3000);
     } catch (err) {
-      downloadState.error = String(err?.message || err).slice(0, 200);
-      downloadState.message = '下载失败';
+      state.error = String(err?.message || err).slice(0, 200);
+      state.message = '下载失败';
     } finally {
-      downloadState.downloading = false;
+      state.downloading = false;
     }
   })();
   return { ok: true, started: true };
 }
 
-export async function removeInstanceModel() {
-  if (downloadState.downloading) throw new Error('正在下载，请稍后再试');
-  const p = extractorPromise ? await extractorPromise.catch(() => null) : null;
-  extractorPromise = null;
-  extractorReady = false;
-  try {
-    await p?.dispose?.();
-  } catch {
-    /* 删除失败由下面的 rm 如实反馈 */
-  }
-  await fsp.rm(instanceCacheDir(), { recursive: true, force: true });
+export async function removeInstanceModel(key = activeInstanceKey()) {
+  const state = downloadStates[key] || downloadStates[DEFAULT_INSTANCE_KEY];
+  if (state.downloading) throw new Error('正在下载，请稍后再试');
+  if (loadedKey === key) await disposeExtractor();
+  await fsp.rm(instanceCacheDir(key), { recursive: true, force: true });
   return { ok: true };
 }
 
-export async function instanceLoad() {
+export async function instanceLoad(key = activeInstanceKey()) {
   try {
-    await getExtractor();
+    await getExtractor(key);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: loadError || err?.message || String(err) };
@@ -171,15 +248,17 @@ function normalizeInPlace(v) {
   return v;
 }
 
-/** 路径 / Buffer → 384 维归一化特征（RAW/PSD 走内嵌预览，与 CLIP 同一策略） */
+/** 路径 / Buffer → 归一化 CLS 特征（384 维 small / 768 维 base） */
 export async function embedImage(input) {
-  const extractor = await getExtractor();
+  const pipe = await getExtractor();
+  const key = loadedKey || activeInstanceKey();
+  const spec = INSTANCE_MODELS[key] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY];
   const src = typeof input === 'string' ? await decodableImageInput(input, { width: 512 }) : input;
   const blob = Buffer.isBuffer(src) ? new Blob([/** @type {any} */ (src)]) : src;
-  // 不依赖 pipeline 的 pooling 选项：实测这个 DINOv2 ONNX 会直接返回
-  // [1, tokens, 384] 的完整 token 矩阵（98688 个数），传了 pooling 也不生效。
+  // 不依赖 pipeline 的 pooling 选项：实测 DINOv2 ONNX 会直接返回
+  // [1, tokens, dim] 的完整 token 矩阵，传了 pooling 也不生效。
   // 因此自己取 CLS token（第 0 个）再归一化 —— 与 DINOv2 官方检索做法一致。
-  const out = await extractor(blob);
+  const out = await pipe(blob);
   const data = out.data instanceof Float32Array ? out.data : new Float32Array(out.data);
   const dims = Array.isArray(out.dims) ? out.dims : [1, data.length];
   let vec;
@@ -190,8 +269,8 @@ export async function embedImage(input) {
   } else {
     vec = Float32Array.from(data);
   }
-  if (vec.length !== INSTANCE_DIM) {
-    throw new Error(`DINOv2 输出维度异常：期望 ${INSTANCE_DIM}，实际 ${vec.length}`);
+  if (vec.length !== spec.dim) {
+    throw new Error(`${spec.label} 输出维度异常：期望 ${spec.dim}，实际 ${vec.length}`);
   }
   return normalizeInPlace(vec);
 }
@@ -423,7 +502,9 @@ export function backfillStatus() {
     error: backfillState.error,
     cancelled: backfillState.cancelled,
     indexed: embeddingCount(),
-    model: INSTANCE_MODEL_ID,
+    model: (INSTANCE_MODELS[loadedKey || activeInstanceKey()] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY]).id,
+    modelKey: loadedKey || activeInstanceKey(),
+    dim: (INSTANCE_MODELS[loadedKey || activeInstanceKey()] || INSTANCE_MODELS[DEFAULT_INSTANCE_KEY]).dim,
     ready: extractorReady,
     loadError,
   };

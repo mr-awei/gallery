@@ -28,9 +28,21 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import https from 'node:https';
+import http from 'node:http';
+import { createRequire } from 'node:module';
 import { execFileSync, spawn } from 'node:child_process';
 import { URL } from 'node:url';
 import { DATA_DIR } from '../config.js';
+
+/**
+ * ESM 里没有全局 require。
+ * 以前这个文件直接写 require('node:module') / require('sharp')，Node 会抛
+ * `require is not defined`，导致下载中心顶部「运行环境」整块报错、
+ * 用户点下载只看到一条红色 toast —— 看起来像「下载坏了」，其实是环境检测本身没跑起来。
+ * 原生模块探针必须同步 require（它要捕获 DLL 加载失败），所以统一走 createRequire。
+ */
+const require = createRequire(import.meta.url);
 
 /** 安装器缓存目录：下载完放这里，避免每次重新下 */
 const CACHE_DIR = path.join(DATA_DIR, '.installer-cache');
@@ -71,9 +83,7 @@ const NATIVE_PROBES = [
     label: 'ONNX Runtime',
     desc: 'AI 语义搜图 / AI 超分 的推理引擎；依赖 VC++ Runtime + DirectML / CPU。',
     probe: () => {
-      const { createRequire } = require('node:module');
-      const req = createRequire(import.meta.url);
-      const ort = req('onnxruntime-node');
+      const ort = /** @type {any} */ (require('onnxruntime-node'));
       // 成功加载 ≠ 能建会话，但能加载说明 DLL 链完整
       return { ok: true, version: String(ort?.version || ort?.env?.versions?.onnx || 'ok') };
     },
@@ -200,7 +210,7 @@ export function downloadInstaller(id, { onProgress } = /** @type {{onProgress?: 
 
   return new Promise((resolve, reject) => {
     const isHttps = comp.installerUrl.startsWith('https');
-    const mod = isHttps ? require('node:https') : require('node:http');
+    const mod = isHttps ? https : http;
     const url = new URL(comp.installerUrl);
 
     const req = mod.get({

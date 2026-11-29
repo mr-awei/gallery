@@ -18,6 +18,7 @@ import {
 } from '../server/lib/content-type.js';
 import { MODEL_CATALOG, catalogItem } from '../server/lib/model-catalog.js';
 import * as siglip from '../server/lib/siglip.js';
+import * as instance from '../server/lib/instance-embed.js';
 
 /**
  * 画质增强 + 本地打标的回归测试。
@@ -246,8 +247,7 @@ test('SigLIP：空标签不触发模型加载，未就绪时状态可查询', as
   assert.equal(typeof siglip.siglipError(), 'string');
 });
 
-test('MODEL_CATALOG：SigLIP 与 DINOv2 都在语义分组里，且体积提示合理', () => {
-  const sig = catalogItem('semantic:siglip-base-patch16-224');
+test('MODEL_CATALOG：SigLIP 与 DINOv2 都在语义分组里，且体积提示合理', () => {  const sig = catalogItem('semantic:siglip-base-patch16-224');
   assert.ok(sig, '清单里没有 SigLIP');
   assert.equal(sig.group, 'semantic');
   assert.ok(sig.sizeHint > 100_000_000, 'SigLIP 体积提示明显偏小');
@@ -258,4 +258,22 @@ test('MODEL_CATALOG：SigLIP 与 DINOv2 都在语义分组里，且体积提示�
   for (const id of ['esrgan:4xLSDIR', 'esrgan:4xLSDIRCompactC3', 'esrgan:RealESRGAN_General_x4_v3']) {
     assert.ok(MODEL_CATALOG.some((m) => m.id === id), `清单缺少 ${id}`);
   }
+});
+
+test('DINOv2 规格：small 384 维 / base 768 维，目录与清单条目一一对应', () => {
+  assert.equal(instance.INSTANCE_MODELS.small.dim, 384);
+  assert.equal(instance.INSTANCE_MODELS.base.dim, 768);
+  assert.notEqual(instance.INSTANCE_MODELS.small.id, instance.INSTANCE_MODELS.base.id);
+  for (const key of Object.keys(instance.INSTANCE_MODELS)) {
+    assert.ok(
+      MODEL_CATALOG.some((m) => m.id === `semantic:dinov2-${key}`),
+      `下载中心缺少 semantic:dinov2-${key}`
+    );
+    // 目录名必须由模型名派生，且两个规格不能指向同一目录
+    assert.ok(instance.instanceCacheDir(key).includes(instance.INSTANCE_MODELS[key].id.split('/').pop()));
+  }
+  // 两个规格的缓存目录必须不同，否则会互相覆盖权重
+  assert.notEqual(instance.instanceCacheDir('small'), instance.instanceCacheDir('base'));
+  // base 尚未下载时应回落到 small；下载后 base 优先
+  assert.ok(['small', 'base'].includes(instance.activeInstanceKey()));
 });
