@@ -208,6 +208,18 @@ export const MODEL_CATALOG = [
     required: false,
     pinned: false,
   },
+  {
+    id: 'deblur:nafnet',
+    group: 'upscale',
+    name: 'NAFNet 去模糊',
+    desc: '细节修复档的 AI 引擎：运动模糊 / 失焦恢复，不改变分辨率',
+    sizeHint: 91_736_251,
+    source: 'opencv/deblurring_nafnet（deblurring_nafnet_2025may.onnx，91.7MB）',
+    license: 'MIT',
+    required: false,
+    pinned: false,
+    note: '不改变分辨率，只把被模糊抹掉的边缘找回来（超分是另一件事：把像素变多）。下载后「画质增强 → 模型」里出现 NAFNet 选项，未下载时仍有本地反卷积算法可用',
+  },
 
   // ── 去背景 ───────────────────────────────────────────────
   {

@@ -17,6 +17,7 @@ import * as upscaler from '../ai-upscale.js';
 import * as matting from '../matting.js';
 import * as face from '../face.js';
 import * as srDeep from '../sr-deep.js';
+import * as deblur from './deblur.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
 import * as siglip from './siglip.js';
@@ -116,6 +117,24 @@ export function collectProbes() {
     };
   }
 
+  // ── 细节修复：NAFNet 去模糊 ─────────────────────────────
+  const db = deblur.deblurStatus();
+  probes['deblur:nafnet'] = {
+    installed: db.nafnet.downloaded,
+    size: db.nafnet.size,
+    path: path.dirname(deblur.nafnetPath()),
+    ...(db.nafnet.downloading
+      ? {
+          state: 'downloading',
+          progress: clampProgress(db.nafnet.progress),
+          message: db.nafnet.message || '',
+          error: db.nafnet.error || '',
+        }
+      : db.nafnet.error
+        ? { error: db.nafnet.error }
+        : {}),
+  };
+
   // ── 抠图：三档 ────────────────────────────────────────
   const mt = matting.mattingStatus();
   for (const p of mt.profiles || []) {
@@ -207,6 +226,15 @@ export function modelsSnapshot() {
       items.push({ id, state: 'downloading', progress: clampProgress(sr.progress), message: sr.message || '' });
     }
   }
+  const db = deblur.nafnetDownloadState;
+  if (db.downloading) {
+    items.push({
+      id: 'deblur:nafnet',
+      state: 'downloading',
+      progress: clampProgress(db.progress),
+      message: db.message || '',
+    });
+  }
   const mt = matting.mattingStatus();
   if (mt.downloading) {
     items.push({
@@ -279,6 +307,9 @@ export async function installModel(id) {
   if (id.startsWith('onnx:')) {
     return await srDeep.startSrLoad(id);
   }
+  if (id === 'deblur:nafnet') {
+    return deblur.startNafnetInstall();
+  }
   if (id.startsWith('matting:')) {
     return await matting.startMattingInstall(id.slice('matting:'.length));
   }
@@ -313,6 +344,10 @@ export function cancelModel(id) {
     matting.cancelMattingInstall();
     return { ok: true };
   }
+  if (id === 'deblur:nafnet') {
+    deblur.cancelNafnetInstall();
+    return { ok: true };
+  }
   if (id === 'face:buffalo-l') {
     face.cancelFaceInstall();
     return { ok: true };
@@ -340,6 +375,7 @@ export async function removeModel(id) {
   else if (id === 'upscale:realcugan') await upscaler.removeUpscaleRuntime('realcugan');
   else if (id.startsWith('esrgan:')) await upscaler.removeCommunityModel(id);
   else if (id.startsWith('onnx:')) await srDeep.removeSrModel(id);
+  else if (id === 'deblur:nafnet') await deblur.removeNafnet();
   else if (id.startsWith('matting:')) await matting.removeMatting(id.slice('matting:'.length));
   else if (id === 'face:buffalo-l') await face.removeFaceModels();
   else if (id === 'semantic:clip-vit-b32') await clip.removeClipModel();

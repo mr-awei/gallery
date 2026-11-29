@@ -118,7 +118,7 @@ interface Props {
   onReplaceItem: (item: ImageItem) => void;
   /** 标注数量变化，父级更新图库卡片的角标 */
   onAnnotCount?: (id: number, n: number) => void;
-  onEnhance: (item: ImageItem, standard?: string) => void;
+  onEnhance: (item: ImageItem, standard?: string, model?: string) => void;
   enhancing?: boolean;
   /** 标记已看后回传，父级同步列表状态（未看过角标会消失） */
   onViewed?: (item: ImageItem) => void;
@@ -254,6 +254,14 @@ export default function Lightbox({
   const [enhanceOpen, setEnhanceOpen] = useState(false);
   const [enhanceStandards, setEnhanceStandards] = useState<EnhanceStandard[]>([]);
   const [enhanceTarget, setEnhanceTarget] = useState('');
+  // 灯箱里也要能选模型：默认跟设置一致，但允许这一张临时换（自动档/超分/细节修复）
+  const [enhanceModelPick, setEnhanceModelPick] = useState('ai-auto');
+  const [enhanceModelList, setEnhanceModelList] = useState<{
+    builtin: { id: string; label: string; desc?: string }[];
+    ai: { id: string; label: string; desc?: string; available?: boolean }[];
+    repair: { id: string; label: string; desc?: string; available?: boolean }[];
+    remote: { id: string; name: string }[];
+  }>({ builtin: [], ai: [], repair: [], remote: [] });
   // 底部详情：默认只留一行摘要，要看完整字段再展开；选择记在本地，下次还按上次的样子
   const [infoOpen, setInfoOpen] = useState(() => localStorage.getItem('tuku:lb-info') === '1');
   // 素材工具箱（检查器 / OCR / 来源 / 版本 / 多区域裁切）；点开后只加载当前页签的数据
@@ -1060,16 +1068,39 @@ export default function Lightbox({
 
   // 已到 8K+ 才真正没有更高目标；其余情况都让用户自己选增强到哪一档
   const enhanceMaxed = !!isImage && (item.width || 0) >= 8192 && (item.height || 0) >= 4608;
+  /** 细节修复模型：不改变分辨率，因此不要求选目标画质（已到 8K 的糊图也能用） */
+  const enhanceIsRepair = enhanceModelPick === 'deblur-detail' || enhanceModelPick === 'deblur:nafnet';
+  const enhancePickDesc =
+    [...enhanceModelList.builtin, ...enhanceModelList.repair, ...enhanceModelList.ai].find(
+      (m) => m.id === enhanceModelPick
+    )?.desc ||
+    enhanceModelList.remote.find((r) => `remote:${r.id}` === enhanceModelPick)?.name ||
+    '';
   const openEnhanceDialog = () => {
-    if (!isImage || enhancing || rotating || enhanceMaxed) return;
-    api
-      .enhanceStandards()
-      .then((s) => {
+    // 不再因为「已到最高档」直接拦住：细节修复（去模糊）与分辨率无关，8K 的糊图也要能修
+    if (!isImage || enhancing || rotating) return;
+    // 画质与模型一起取：模型列表拉不到时下拉框只剩插值档，用户会以为「没有 AI 模型」
+    Promise.all([api.enhanceStandards(), api.enhanceModels()])
+      .then(([s, m]) => {
         const usable = s.standards
           .filter((st) => st.key !== 'custom' && (item.width || 0) < Number(st.width) && (item.height || 0) < Number(st.height))
           .sort((a, b) => Number(a.width) - Number(b.width));
         setEnhanceStandards(usable);
         setEnhanceTarget(usable[0]?.key || '8k+');
+        setEnhanceModelList({
+          builtin: m.builtin || [],
+          ai: m.ai || [],
+          repair: m.repair || [],
+          remote: m.remote || [],
+        });
+        // 默认用设置里的模型；设置指向的模型已不可用（如线上服务被删）时退回自动档
+        const wanted = s.config?.model || 'ai-auto';
+        const known =
+          (m.builtin || []).some((x) => x.id === wanted) ||
+          (m.ai || []).some((x) => x.id === wanted && x.available !== false) ||
+          (m.repair || []).some((x) => x.id === wanted && x.available !== false) ||
+          (m.remote || []).some((x) => `remote:${x.id}` === wanted);
+        setEnhanceModelPick(known ? wanted : 'ai-auto');
         setEnhanceOpen(true);
       })
       .catch((err) => onChangeToast?.((err as Error).message));
@@ -1096,7 +1127,7 @@ export default function Lightbox({
       label: enhancing ? i18n.t('k15b69940') : i18n.t('kfd5e4c21'),
       icon: <IconWand />,
       title: enhanceMaxed ? i18n.t('k21418af7') : i18n.t('k650731de'),
-      disabled: !isImage || !!rotating || !!enhancing || enhanceMaxed,
+      disabled: !isImage || !!rotating || !!enhancing,
       group: 'edit',
       run: () => openEnhanceDialog(),
     },
@@ -1994,22 +2025,75 @@ export default function Lightbox({
                 {i18n.t('k3089d772', { p0: item.width, p1: item.height })}
               </div>
               <div className="field">
-                <label>{i18n.t('kac78e34e')}</label>
+                <label>{i18n.t('k8000f187')}</label>
                 <select
                   className="select"
                   style={{ width: '100%' }}
-                  value={enhanceTarget}
-                  onChange={(e) => setEnhanceTarget(e.target.value)}
+                  value={enhanceModelPick}
+                  onChange={(e) => setEnhanceModelPick(e.target.value)}
                 >
-                  {enhanceStandards.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
+                  <optgroup label={i18n.t('ka86133b1')}>
+                    {enhanceModelList.builtin.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {enhanceModelList.repair.length > 0 && (
+                    <optgroup label={i18n.t('k857b0ebb')}>
+                      {enhanceModelList.repair.map((m) => (
+                        <option key={m.id} value={m.id} disabled={m.available === false}>
+                          {m.label}
+                          {m.available === false ? i18n.t('k6e8eee75') : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {enhanceModelList.ai.length > 0 && (
+                    <optgroup label={i18n.t('k2444b1fb')}>
+                      {enhanceModelList.ai.map((m) => (
+                        <option key={m.id} value={m.id} disabled={m.available === false}>
+                          {m.label}
+                          {m.available === false ? i18n.t('k6e8eee75') : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {enhanceModelList.remote.length > 0 && (
+                    <optgroup label={i18n.t('k9ec2b4af')}>
+                      {enhanceModelList.remote.map((r) => (
+                        <option key={r.id} value={`remote:${r.id}`}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                {enhancePickDesc && (
+                  <div className="hint" style={{ marginTop: 4 }}>
+                    {enhancePickDesc}
+                  </div>
+                )}
               </div>
+              {!enhanceIsRepair && enhanceStandards.length > 0 && (
+                <div className="field">
+                  <label>{i18n.t('kac78e34e')}</label>
+                  <select
+                    className="select"
+                    style={{ width: '100%' }}
+                    value={enhanceTarget}
+                    onChange={(e) => setEnhanceTarget(e.target.value)}
+                  >
+                    {enhanceStandards.map((s) => (
+                      <option key={s.key} value={s.key}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="hint" style={{ marginTop: 8 }}>
-                {i18n.t('kc0aa8acf')}
+                {enhanceIsRepair ? i18n.t('k34de09f7') : i18n.t('kc0aa8acf')}
               </div>
             </div>
             <div className="modal-foot">
@@ -2018,11 +2102,12 @@ export default function Lightbox({
               </button>
               <button
                 className="btn primary"
-                disabled={!enhanceTarget}
+                disabled={!enhanceIsRepair && !enhanceTarget}
                 onClick={() => {
-                  const chosen = enhanceTarget;
+                  const chosen = enhanceIsRepair ? undefined : enhanceTarget;
+                  const picked = enhanceModelPick;
                   setEnhanceOpen(false);
-                  onEnhance(item, chosen);
+                  onEnhance(item, chosen, picked);
                 }}
               >
                 {i18n.t('k4d7006d8')}

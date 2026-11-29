@@ -25,7 +25,8 @@ test('清单：每个条目字段完整，id 唯一', () => {
 
 test('清单：id 前缀与分组一致（分发靠前缀，错了就永远装不上）', () => {
   const prefixOf = {
-    upscale: ['upscale:', 'esrgan:', 'onnx:'],
+    // deblur: 是「细节修复」（去模糊/锐化）的权重，和超分同属画质增强分组
+    upscale: ['upscale:', 'esrgan:', 'onnx:', 'deblur:'],
     matting: ['matting:'],
     face: ['face:'],
     semantic: ['semantic:'],

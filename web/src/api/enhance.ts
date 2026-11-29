@@ -21,6 +21,8 @@ export const enhanceAPI = {
       builtin: EnhanceModel[];
       remote: EnhanceRemoteService[];
       ai: EnhanceAiModel[];
+      /** 细节修复（锐化 / 去模糊）：不改变分辨率 */
+      repair?: EnhanceAiModel[];
       aiInstalled: boolean;
     }>('/api/enhance/models'),
   enhanceRemoteTest: (service: EnhanceRemoteService) =>

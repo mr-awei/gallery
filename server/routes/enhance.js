@@ -1,9 +1,10 @@
-﻿// @ts-check
+﻿﻿// @ts-check
 // 画质增强路由：内置标准档位、AI 超分、Swin2SR、cugan、matting、线上服务测试（从 app.js 拆出）
 import * as aiUpscale from '../ai-upscale.js';
 import * as enhanceJob from '../enhance-job.js';
 import * as lib from '../library.js';
-import { buildEnhancePlan, installedUpscaleModels } from '../lib/enhance.js';
+import { buildEnhancePlan, installedUpscaleModels, isDeblurModel } from '../lib/enhance.js';
+import * as deblur from '../lib/deblur.js';
 import * as srDeep from '../sr-deep.js';
 import { getSettings } from '../db.js';
 import { logOp } from '../oplog.js';
@@ -75,6 +76,8 @@ let upscaleChecking = false;
             unavailableReason: m.unavailableReason,
           })),
         ],
+        // 细节修复（锐化 / 去模糊）：不放大尺寸，专门处理「分辨率够高但发糊」的图
+        repair: deblur.deblurModels(),
         aiInstalled: ai.installed,
         cugan: ai.cugan,
         deepRuntime,
@@ -228,10 +231,16 @@ let upscaleChecking = false;
             `[enhance] id=${id} model=${appliedModel} -> ${item.width}x${item.height} ${Math.round(elapsed / 1000)}s`
           );
         }
+        // 细节修复不改变分辨率：不能沿用「已增强至 W×H」这种听起来像放大的提示
+        const deblurred = isDeblurModel(appliedModel);
         res.json({
           ok: true,
           noop,
-          message: noop ? '已是目标分辨率，无需增强' : '',
+          message: noop
+            ? '已是目标分辨率，无需增强'
+            : deblurred
+              ? `细节修复完成（${item.width}×${item.height}，分辨率未改变）`
+              : '',
           model: appliedModel,
           elapsed,
           item,

@@ -34,8 +34,9 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     builtin: EnhanceModel[];
     remote: EnhanceRemoteService[];
     ai: { id: string; label: string; desc: string; available?: boolean }[];
+    repair?: { id: string; label: string; desc: string; available?: boolean }[];
     aiInstalled: boolean;
-  }>({ builtin: [], remote: [], ai: [], aiInstalled: false });
+  }>({ builtin: [], remote: [], ai: [], repair: [], aiInstalled: false });
   const [aiStatus, setAiStatus] = useState<AiUpscaleStatus | null>(null);
   const [model, setModel] = useState('');
   const [processing, setProcessing] = useState<Set<number>>(new Set());
@@ -280,6 +281,16 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
                 </option>
               ))}
             </optgroup>
+            {(models.repair || []).length > 0 && (
+              <optgroup label={i18n.t('k857b0ebb')}>
+                {(models.repair || []).map((m) => (
+                  <option key={m.id} value={m.id} disabled={!m.available}>
+                    {m.label}
+                    {m.available ? '' : i18n.t('k6e8eee75')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {models.remote.length > 0 && (
               <optgroup label={i18n.t('k9ec2b4af')}>
                 {models.remote.map((r) => (

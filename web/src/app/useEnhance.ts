@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+﻿﻿import { useCallback, useEffect, useState } from 'react';
 import { api, quiet } from '../api';
 import { ensureHardware, hardwareFeatureForModel } from '../lib/hardware';
 import type { ImageItem } from '../types';
@@ -28,24 +28,23 @@ export function useEnhance({ patchItem, refreshStats, showToast }: Options) {
       .catch(quiet);
   }, []);
 
-  /** 大图预览中直接增强：按指定目标画质（默认取设置）放大并覆盖原文件 */
+  /** 大图预览中直接增强：按指定目标画质（默认取设置）放大并覆盖原文件。
+   *  model 不传则用设置里的默认模型（灯箱里可以临时换模型，不写回设置）。 */
   const enhanceOne = useCallback(
-    async (item: ImageItem, standard?: string) => {
+    async (item: ImageItem, standard?: string, model?: string) => {
+      const chosenModel = model || enhanceModel || 'ai-auto';
       // 默认模型可能被设成 AI 档：开跑前过一遍硬件门槛，不够就先把原因摊开
-      if (!(await ensureHardware(hardwareFeatureForModel(enhanceModel || 'ai-auto')))) return;
+      if (!(await ensureHardware(hardwareFeatureForModel(chosenModel)))) return;
       setEnhancingId(item.id);
       try {
-        const { item: updated, noop } = await api.enhanceImage(
-          item.id,
-          enhanceModel || 'ai-auto',
-          standard
-        );
+        const { item: updated, noop, message } = await api.enhanceImage(item.id, chosenModel, standard);
         patchItem(updated);
-        // 已达标时服务端不会改动文件（noop），不能谎报「已增强至 W×H」
+        // 已达标时服务端不会改动文件（noop），不能谎报「已增强至 W×H」；
+        // 细节修复不改变分辨率，用服务端给的说明（否则「已增强至 1920×1080」会让人以为没生效）
         showToast(
           noop
             ? i18n.t('k532bf855', { p0: updated.width, p1: updated.height })
-            : i18n.t('kcfc980d6', { p0: updated.width, p1: updated.height })
+            : message || i18n.t('kcfc980d6', { p0: updated.width, p1: updated.height })
         );
         refreshStats();
       } catch (err) {

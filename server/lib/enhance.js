@@ -1,4 +1,4 @@
-﻿// @ts-check
+﻿﻿// @ts-check
 // 画质增强：内置模型清单、标准档位判定、本地/AI 超分调用、线上增强服务与连通性测试（从 library.js 拆出）
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -16,7 +16,8 @@ import { runSr, srModelOf, srStatus } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
 import { isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
 import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
-import { classifyImage } from './content-detect.js';
+import { classifyImage, cachedContent } from './content-detect.js';
+import * as deblur from './deblur.js';
 import { measureDegradation, bytesPerPixel } from './degrade.js';
 import { planEnhance } from './enhance-plan.js';
 import { withDetailFinish, encode } from './detail-finish.js';
@@ -136,6 +137,10 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   const row = getImage(id);
   if (!row || !row.abs_path) throw new Error('图片不存在');
   if (!fs.existsSync(row.abs_path)) throw new Error('本地文件不存在（可能已被移动或删除）');
+
+  // 细节修复（锐化 / 去模糊）与目标分辨率无关：分辨率已经很够但画面发糊的图，
+  // 再放大只会把模糊一起放大，这里保持原尺寸只把边缘找回来（不能走下面的「已达标」早退）
+  if (isDeblurModel(modelId)) return enhanceImageDeblur(id, row, String(modelId), opts);
 
   const settings = getSettings();
   const target = getStandardResolution(
@@ -303,6 +308,45 @@ function parseAiModel(modelId) {
 export function isAutoEnhance(modelId) {
   const id = String(modelId || '').trim();
   return !id || id === 'auto' || id === 'ai-auto';
+}
+
+/** 细节修复（锐化 / 去模糊）模型：不做放大，只恢复边缘 */
+export function isDeblurModel(modelId) {
+  const id = String(modelId || '');
+  return id === 'deblur-detail' || id === deblur.NAFNET.id;
+}
+
+/**
+ * 细节修复入口：保持原分辨率，只把被模糊抹掉的边缘找回来。
+ * - deblur:nafnet → NAFNet 分块推理（AI，需要先下载权重）
+ * - deblur-detail → Richardson–Lucy 反卷积 + 亮度细节回注（本地，秒级）
+ */
+async function enhanceImageDeblur(id, row, modelId, opts = {}) {
+  // 细节修复的耗时与分辨率成正比、内部没有逐块回调，先报「说不清进度」而不是一直 0%
+  opts.onProgress?.(0, { indeterminate: true });
+  const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
+  const format = meta.format || 'jpeg';
+  // 内容类型只影响参数（文档收着做、人像偏保守），缓存里有就直接用，没有按通用处理
+  let kind = 'other';
+  try {
+    const cached = cachedContent(id);
+    if (cached?.kind) kind = cached.kind;
+  } catch {
+    /* 缓存读取失败按通用处理 */
+  }
+
+  if (modelId === deblur.NAFNET.id) {
+    const r = await deblur.nafnetDeblurBuffer(row.abs_path, { onProgress: opts.onProgress, format });
+    return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
+  }
+
+  const r = await deblur.deblurBuffer(row.abs_path, {
+    width: meta.width,
+    height: meta.height,
+    format,
+    kind,
+  });
+  return writeEnhancedBuffer(id, row, r.data, r.info);
 }
 
 /** 本机可用的超分资源（供自动档做模型选择；探测失败一律当「没有」） */

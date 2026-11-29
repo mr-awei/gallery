@@ -131,10 +131,12 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
     builtin: EnhanceModel[];
     remote: EnhanceRemoteService[];
     ai?: EnhanceAiModel[];
+    repair?: EnhanceAiModel[];
   }>({
     builtin: [],
     remote: [],
     ai: [],
+    repair: [],
   });
   const [aiUp, setAiUp] = useState<AiUpscaleStatus | null>(null);
   // 第二档：Transformer 超分（Swin2SR）模型状态
@@ -303,6 +305,16 @@ export default function EnhanceSection({ settings, patch, onToast }: Props) {
             </option>
           ))}
         </optgroup>
+        {(enhanceModels.repair || []).length > 0 && (
+          <optgroup label={i18n.t('k857b0ebb')}>
+            {(enhanceModels.repair || []).map((m: EnhanceAiModel) => (
+              <option key={m.id} value={m.id} disabled={!m.available}>
+                {m.label}
+                {m.available ? '' : i18n.t('k6e8eee75')}
+              </option>
+            ))}
+          </optgroup>
+        )}
         {(enhanceModels.ai || []).length > 0 && (
           <optgroup label={i18n.t('k2444b1fb')}>
             {(enhanceModels.ai || []).map((m: EnhanceAiModel) => (

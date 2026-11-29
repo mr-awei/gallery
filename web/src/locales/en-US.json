@@ -5031,5 +5031,7 @@
   "ka4e6adde": "Retries automatically once the service is back",
   "k68ec9557": "Pick colors from an image",
   "kf8f6d0cd": "Extracted {{p0}} · matched by color",
-  "k31871a04": "Could not read the image"
+  "k31871a04": "Could not read the image",
+  "k857b0ebb": "Detail repair (no upscaling)",
+  "k34de09f7": "Keeps the original resolution and only restores blurred edges; use a super-resolution model to enlarge"
 }
