@@ -232,25 +232,24 @@ test('类型权重：同类 1.0、跨类 0.9、表里没有的标签不打折', 
   assert.equal(tagKindWeight('婚礼', 'other'), 1);
 });
 
-test('decideSiglipContentKind：阈值边界与加成上限', () => {
-  const near = (p) =>
+test('decideSiglipContentKind：份额门槛与加成上限', () => {
+  const only = (p) =>
     decideSiglipContentKind({
       scores: { person: 0, landscape: 0, product: p, food: 0, animal: 0, architecture: 0, anime: 0, document: 0 },
     });
-  // 刚好过绝对门槛，且第二名接近 0 → 接受
-  assert.equal(near(0.06).kind, 'product');
-  // 差一点到门槛 → 不硬猜
-  assert.equal(near(0.059).kind, 'other');
+  // 只有 product 有值 → 份额 100%，接受（SigLIP 绝对值再小也能判）
+  assert.equal(only(0.0006).kind, 'product');
+  assert.equal(only(0.0000005).kind, 'product');
 
-  // 相对领先不足 2.2 倍 → other
+  // 两类接近（份额差 < 0.12）→ other
   const close = decideSiglipContentKind({
-    scores: { person: 0, landscape: 0.2, product: 0.12, food: 0, animal: 0, architecture: 0, anime: 0, document: 0 },
+    scores: { person: 0, landscape: 0.2, product: 0.18, food: 0, animal: 0, architecture: 0, anime: 0, document: 0 },
   });
   assert.equal(close.kind, 'other');
 
-  // 动漫先验加成后可以反超，但最多加到 1 为止
+  // 动漫先验能把略领先的 anime 拉开，但置信度不会超过 1
   const anime = decideSiglipContentKind({
-    scores: { person: 0, landscape: 0.1, product: 0, food: 0, animal: 0, architecture: 0, anime: 0.05, document: 0 },
+    scores: { person: 0, landscape: 0.09, product: 0, food: 0, animal: 0, architecture: 0, anime: 0.1, document: 0 },
     animeHint: 0.2,
   });
   assert.equal(anime.kind, 'anime');

@@ -26,7 +26,7 @@ import { CONTENT_KINDS, OTHER_KIND, kindPrompts, scoreByKinds, decideContentKind
  * 用「是否已下载」而不是「是否已加载」：加载状态每次重启都会变，缓存会来回失效。
  */
 function modelTag() {
-  return siglip.siglipDownloaded() ? 'clip-vit-b32/view2/v1+siglip/v2' : 'clip-vit-b32/view2/v1';
+  return siglip.siglipDownloaded() ? 'clip-vit-b32/view2/v1+siglip-share/v3' : 'clip-vit-b32/view2/v1';
 }
 /** 中心裁切比例：主体通常落在画面中部，62% 能把主体放大又不会裁掉说明性背景 */
 const CENTER_CROP = 0.62;
@@ -182,17 +182,14 @@ export async function classifyImage({ imageId = 0, absPath = '', force = false, 
   const scores = scoreByKinds(merged);
 
   const prior = id ? facePrior(id) : { faceCount: 0, faceAreaRatio: 0 };
-  let chosen = decideContentKind({ scores, ...prior });
-  let engine = 'clip';
   /**
-   * 二次判定：CLIP 判成 other 或置信度不足时，让 SigLIP 再看一眼。
-   *
-   * 只在「CLIP 没把握」时跑，理由有两条：
-   * 1. SigLIP 要过 40 条短语，成本比 CLIP 高；
-   * 2. CLIP 有把握时换引擎只会引入不一致，而不是提升。
-   * SigLIP 也判不出（other）就保留 CLIP 的结论 —— 两边都没把握时，other 更诚实。
+   * SigLIP 优先：它的文本塔对「人物 / 产品 / 二次元」的区分远好于当前缓存的 CLIP 权重
+   * （实测人像 person 份额 0.98、product 0.01；CLIP 各类余弦几乎一样平）。
+   * 装了 SigLIP 就直接主判；SigLIP 也没把握时再退回 CLIP，两个都判不出才归 other。
    */
-  if (siglip.siglipDownloaded() && (chosen.kind === OTHER_KIND.id || chosen.confidence < 0.5)) {
+  let chosen = null;
+  let engine = 'clip';
+  if (siglip.siglipDownloaded()) {
     try {
       const load = await siglip.siglipLoad();
       if (load.ok) {
@@ -204,9 +201,10 @@ export async function classifyImage({ imageId = 0, absPath = '', force = false, 
         }
       }
     } catch (err) {
-      console.warn('[content] SigLIP 二次判定失败，沿用 CLIP 结论：', err?.message || err);
+      console.warn('[content] SigLIP 判定失败，退回 CLIP：', err?.message || err);
     }
   }
+  if (!chosen) chosen = decideContentKind({ scores, ...prior });
   const payload = {
     kind: chosen.kind,
     label: chosen.label,

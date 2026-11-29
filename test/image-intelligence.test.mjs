@@ -89,27 +89,33 @@ test('标签与内容类型相容：人物照不出现产品类标签', () => {
   assert.ok(tagKindWeight('人像', 'person') > tagKindWeight('抽象', 'person'));
 });
 
-test('decideSiglipContentKind：SigLIP 概率量大，靠「下限 + 相对领先」判定', () => {
-  // 强匹配：动物 0.28，其余接近 0（实测老虎图就是这种分布）
+test('decideSiglipContentKind：先归一化份额，再按份额判定', () => {
+  // 实测老虎图：animal 0.28，其余接近 0，归一化后几乎 100%
   const animal = decideSiglipContentKind({
     scores: { person: 0.0001, landscape: 0.0002, product: 0, food: 0, animal: 0.28, architecture: 0, anime: 0, document: 0 },
   });
   assert.equal(animal.kind, 'animal');
-  assert.ok(animal.confidence > 0.2);
+  assert.ok(animal.confidence > 0.9);
 
-  // 两个类别都低迷且接近：不硬猜
+  // 三个类别接近：归一化后仍没有明显领先 → 不硬猜
   const vague = decideSiglipContentKind({
     scores: { person: 0.05, landscape: 0.045, product: 0.03, food: 0, animal: 0, architecture: 0, anime: 0, document: 0 },
   });
   assert.equal(vague.kind, 'other');
 
-  // 人脸证据能把接近的 person 抬上来（产品 0.06，人 0.05 + 人脸加成）
+  // 人脸证据能把接近的 person 抬上来（产品份额略高，但人 + 人脸加成后反超）
   const face = decideSiglipContentKind({
     scores: { person: 0.05, product: 0.06, landscape: 0, food: 0, animal: 0, architecture: 0, anime: 0, document: 0 },
     faceCount: 1,
     faceAreaRatio: 0.05,
   });
   assert.equal(face.kind, 'person');
+
+  // 截图里嵌着人脸缩略图：person 份额高，但 document 份额 ≥ 0.12 时按文档处理
+  const shot = decideSiglipContentKind({
+    scores: { person: 0.7, document: 0.157, product: 0.07, landscape: 0, food: 0, animal: 0.03, architecture: 0, anime: 0.03 },
+  });
+  assert.equal(shot.kind, 'document');
 });
 
 test('kindLabel 对未知类型回落到「其他」', () => {

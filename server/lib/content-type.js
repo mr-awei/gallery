@@ -227,33 +227,56 @@ export function decideContentKind({ scores = {}, faceCount = 0, faceAreaRatio = 
 /**
  * SigLIP 版类别判定：输入是「每个类别的平均匹配概率」（sigmoid 输出，0~1）。
  *
- * 与 CLIP 版的区别：SigLIP 的概率是每类独立校准过的，不需要 softmax 温度；
- * 但绝对量级偏小（正确类别常见 0.05~0.6，错误类别多在 0.001~0.01），
- * 所以门槛用「绝对下限 + 相对领先」：top ≥ 0.06 且至少领先第二名 2.2 倍。
- * 这条规则只在 CLIP 没把握时才用来做二次判定，因此宁可保守（判不出就 other）。
+ * 关键点：SigLIP 的 sigmoid 概率**没有跨类的统一量级**。
+ * 实测一张明确人像：person 0.00097、landscape 0.0000005、product 0.000014 —— 
+ * 正确类别只领先 2000 倍，但绝对值连 0.001 都不到。旧规则用「top ≥ 0.06」
+ * 做绝对门槛，于是 SigLIP 永远判 other，装了也白装（人物照全落到「其他」）。
+ * 这里先按各类概率之和归一化成「份额」，再用与 CLIP 相同的
+ * 「top ≥ 0.35 且领先第二名 ≥ 0.12」门槛；人脸证据在份额空间里加成。
  *
  * @param {{scores?: Record<string, number>, faceCount?: number, faceAreaRatio?: number, animeHint?: number}} [input]
  */
 export function decideSiglipContentKind({ scores = {}, faceCount = 0, faceAreaRatio = 0, animeHint = 0 } = {}) {
   const raw = Object.create(null);
-  for (const k of KIND_IDS) raw[k] = Math.max(0, Number(scores[k]) || 0);
+  let total = 0;
+  for (const k of KIND_IDS) {
+    raw[k] = Math.max(0, Number(scores[k]) || 0);
+    total += raw[k];
+  }
+  const share = Object.create(null);
+  for (const k of KIND_IDS) share[k] = total > 0 ? raw[k] / total : 0;
+  if (animeHint > 0) share.anime = Math.min(1, share.anime + Math.min(0.2, Number(animeHint) || 0));
   if (Number(faceCount) > 0) {
-    raw.person = Math.min(
+    // 有脸就是硬证据：直接把人物份额抬到及格线以上，再按人脸占比加分
+    share.person = Math.min(
       1,
-      raw.person + 0.1 + Math.min(0.18, Math.sqrt(Math.max(0, Number(faceAreaRatio) || 0)) * 0.7)
+      share.person + 0.25 + Math.min(0.35, Math.sqrt(Math.max(0, Number(faceAreaRatio) || 0)) * 1.0)
     );
   }
-  if (animeHint > 0) raw.anime = Math.min(1, raw.anime + Math.min(0.2, Number(animeHint) || 0));
-  const ranked = KIND_IDS.map((k) => ({ kind: k, p: raw[k] })).sort((a, b) => b.p - a.p);
+  const ranked = KIND_IDS.map((k) => ({ kind: k, p: share[k] })).sort((a, b) => b.p - a.p);
   const top = ranked[0];
   const second = ranked[1]?.p || 0;
-  const ok = top.p >= 0.06 && top.p >= second * 2.2;
-  const kind = ok ? top.kind : OTHER_KIND.id;
+  const margin = top.p - second;
+  /**
+   * 文档优先：截图/扫描件里经常嵌着人脸缩略图（截图一张聊天记录也会判成 person 0.7），
+   * 但整张图的主体是文字与界面，应该走文档模型（Swin2SR）而不是人像模型。
+   * 实测人像照 document 份额 < 0.005，截图则 ≥ 0.1，用 0.12 做分界不会误伤。
+   */
+  if (share.document >= 0.12) {
+    return {
+      kind: 'document',
+      label: kindLabel('document'),
+      confidence: Number(share.document.toFixed(4)),
+      margin: 0,
+      scores: Object.fromEntries(ranked.map((r) => [r.kind, Number(r.p.toFixed(4))])),
+    };
+  }
+  const kind = top.p >= 0.35 && margin >= 0.12 ? top.kind : OTHER_KIND.id;
   return {
     kind,
     label: kindLabel(kind),
     confidence: kind === OTHER_KIND.id ? 0 : Number(top.p.toFixed(4)),
-    margin: Number((top.p - second).toFixed(4)),
+    margin: Number(margin.toFixed(4)),
     scores: Object.fromEntries(ranked.map((r) => [r.kind, Number(r.p.toFixed(4))])),
   };
 }
