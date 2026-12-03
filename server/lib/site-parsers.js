@@ -18,6 +18,7 @@ export function parseCommonsSearch(json, options = {}) {
   const raw = json?.query?.pages;
   const pages = Array.isArray(raw) ? raw : Object.values(raw || {});
   const min = Number(options.minLongSide) || 0;
+  const maxBytes = Number(options.maxBytes) || 0;
   const out = [];
   for (const p of pages) {
     const info = Array.isArray(p?.imageinfo) ? p.imageinfo[0] : null;
@@ -26,7 +27,16 @@ export function parseCommonsSearch(json, options = {}) {
     const height = Number(info.height) || 0;
     const long = Math.max(width, height);
     if (min && long > 0 && long < min) continue;
-    out.push({ url: info.url, width, height, title: String(p?.title || '') });
+    /**
+     * 请求里带了 iiurlwidth，大图会拿到 thumb.wikimedia.org 的缩略地址：
+     * Commons 原图动辄 10~20MB，弱网/代理下 20 秒必超时；缩略图体积通常只有 1/3~1/5。
+     * 小图（本来就没超过目标宽度）的 thumburl 仍是原图地址，照常使用。
+     */
+    const thumb = typeof info.thumburl === 'string' && /\/thumb\//i.test(info.thumburl) ? info.thumburl : '';
+    const url = thumb || info.url;
+    // 没有缩略图可退、原图又超过单张大小上限：下载必然被丢弃，提前跳过
+    if (maxBytes && !thumb && Number(info.size) > maxBytes) continue;
+    out.push({ url, width, height, title: String(p?.title || '') });
   }
   return out;
 }

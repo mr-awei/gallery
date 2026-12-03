@@ -460,16 +460,20 @@ export function register(app, ctx) {
    */
   app.get('/api/sources', (_req, res) => {
     const settings = getSettings();
+    // 需要登录凭据的源（目前只有微博）是否已配置：前端据此把「需配置」改成「已配置」，
+    // 否则登录成功、Cookie 也存好了，界面上却还挂着「需配置」
+    const weiboReady = !!String(settings.weiboCookie || '').trim();
     const sources = Object.values(SOURCES).map((s) => ({
       key: s.key,
       label: s.label,
       hint: s.hint || '',
       needsCookie: !!s.needsCookie,
+      configured: s.needsCookie ? weiboReady : undefined,
       kind: 'crawl',
       enabled: !!settings.sources?.[s.key],
     }));
     // 本地导入不是「采集源」，但筛选器/统计里是一等公民，一起下发省得前端再写死一份
-    sources.push({ key: 'local', label: '本地导入', hint: '', needsCookie: false, kind: 'import', enabled: true });
+    sources.push({ key: 'local', label: '本地导入', hint: '', needsCookie: false, configured: true, kind: 'import', enabled: true });
     res.json({
       sources,
       limits: { maxPages: CRAWL_LIMITS.MAX_PAGES, maxConcurrency: CRAWL_LIMITS.MAX_CONCURRENCY },

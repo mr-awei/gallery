@@ -8,8 +8,10 @@
  * 并且**手动逐跳跟随重定向**——否则「公网地址 302 到 127.0.0.1」就能绕过首跳校验。
  * 本地大模型（Ollama）与自建增强服务跑在回环/局域网，这些通道显式传 allowPrivate。
  *
- * 注意：Electron 的 net.fetch 会把 headers 里的 Referer 当作禁用头直接拦截
- * （net::ERR_BLOCKED_BY_CLIENT），因此统一改用标准的 `referrer` 选项。
+ * 注意：Electron 的 net.fetch **忽略** `init.referrer`（httpbin 回显为空），但会把
+ * headers 里的 `Referer` 正常发出去（Electron 44 实测）。以前把 Referer 抽到 `referrer`
+ * 选项里，等于所有请求都不带 Referer —— 微博图床等防盗链站点因此成片 403。
+ * 现在优先用 `Referer` 头；仅当运行环境明确拦截该头时才退回 `referrer` 选项。
  */
 import { assertSafeUrl } from './lib/safe-url.js';
 
@@ -54,11 +56,22 @@ function extractReferer(headers) {
 async function rawFetch(url, init, headers, referer) {
   const net = await electronNet();
   if (net) {
-    return net.fetch(url, {
-      ...init,
-      headers,
-      ...(referer ? { referrer: referer } : {}),
-    });
+    const send = (withHeader) =>
+      net.fetch(url, {
+        ...init,
+        // net.fetch 不认 init.referrer；Referer 必须放在 headers 里才会真正发出去
+        headers: withHeader && referer ? { ...headers, Referer: referer } : headers,
+      });
+    try {
+      return await send(true);
+    } catch (err) {
+      // 个别 Electron 版本会把 Referer 当禁用头直接拦掉（net::ERR_BLOCKED_BY_CLIENT）：
+      // 退回标准的 referrer 选项，至少让不依赖 Referer 的站点继续可用
+      if (referer && /ERR_BLOCKED_BY_CLIENT|blocked by client/i.test(String(err?.message || ''))) {
+        return net.fetch(url, { ...init, headers, referrer: referer });
+      }
+      throw err;
+    }
   }
   // Node 原生 fetch：Referer 作为普通头即可
   return fetch(url, {

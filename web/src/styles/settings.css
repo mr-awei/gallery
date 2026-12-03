@@ -247,6 +247,12 @@
   border: 1px solid rgba(251, 191, 36, 0.3);
   white-space: nowrap;
 }
+/* 凭据已就绪：从「需配置」变成绿色「已配置」，明确告诉用户内置登录确实生效了 */
+.src-hint.ok {
+  color: var(--ok);
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.3);
+}
 .section-title {
   font-size: 14px;
   font-weight: 600;

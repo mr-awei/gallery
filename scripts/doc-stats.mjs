@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 把 verify 的实跑统计回写进 docs/验证统计.html。
+ * 把 verify 的实跑统计回写进 docs/TuKu-文档.html。
  *
  * 数字以前靠手抄，上一版抄错后台账就失去信用；现在各环节跑完把数字写进
  * docs/.verify-stats.json，这一页只留 data-stat 占位符，verify 最后一步统一渲染。
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATS_PATH = path.join(ROOT, 'docs', '.verify-stats.json');
-const DOC_PATH = path.join(ROOT, 'docs', '验证统计.html');
+const DOC_PATH = path.join(ROOT, 'docs', 'TuKu-文档.html');
 
 export function readStats() {
   try {

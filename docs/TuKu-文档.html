@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图库 TuKu · 完整文档 v1.2.40</title>
+<meta name="description" content="图库 TuKu 单页文档：功能地图、画质增强、架构与数据流、更新机制、发版流程与常见问题。">
+<style>
+  :root{
+    --bg:#f6f6fb;--panel:#fff;--ink:#1b1b2c;--muted:#666a85;--line:#eae6f3;
+    --soft:#f5f2fc;--code-bg:#211d33;--code-ink:#e8e3f7;
+    --pink:#e11d74;--purple:#7c3aed;--blue:#2563eb;--cyan:#0891b2;
+    --green:#16a34a;--amber:#d97706;--red:#dc2626;
+    --shadow:0 12px 34px rgba(72,42,142,.08);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.75 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  a{color:var(--purple);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{background:var(--code-bg);color:var(--code-ink);padding:2px 7px;border-radius:6px;
+    font:12.5px/1.6 "Cascadia Code",Consolas,"Courier New",monospace;white-space:nowrap}
+  pre{margin:14px 0;background:var(--code-bg);color:var(--code-ink);border-radius:14px;
+    padding:16px 18px;overflow:auto;font:13px/1.7 "Cascadia Code",Consolas,monospace}
+  pre code{background:none;padding:0;color:inherit;white-space:pre}
+
+  /* ---------- Hero ---------- */
+  .hero{position:relative;overflow:hidden;padding:62px 24px 74px;
+    background:linear-gradient(135deg,#fde7f3 0%,#e9e4ff 46%,#dcf3ff 100%)}
+  .hero:before,.hero:after{content:"";position:absolute;border-radius:50%;filter:blur(2px);opacity:.55}
+  .hero:before{width:320px;height:320px;right:-80px;top:-120px;background:radial-gradient(circle,#ffd6ea,transparent 70%)}
+  .hero:after{width:260px;height:260px;left:-90px;bottom:-130px;background:radial-gradient(circle,#cfe3ff,transparent 70%)}
+  .hero-in{max-width:1160px;margin:auto;position:relative;z-index:1}
+  .kicker{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;
+    letter-spacing:.14em;color:#7b3fa8;text-transform:uppercase;margin-bottom:10px}
+  h1{font-size:clamp(34px,5vw,52px);line-height:1.12;margin:0 0 12px;letter-spacing:-1.2px}
+  .grad{background:linear-gradient(90deg,var(--pink),var(--purple) 55%,var(--blue));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:18px;line-height:1.65;color:#4a4463;max-width:780px;margin:0 0 22px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;
+    color:#fff;font-size:12.5px;font-weight:700;box-shadow:0 6px 16px rgba(80,50,150,.16)}
+  .c1{background:linear-gradient(135deg,#f43f5e,#e11d74)}
+  .c2{background:linear-gradient(135deg,#8b5cf6,#7c3aed)}
+  .c3{background:linear-gradient(135deg,#3b82f6,#2563eb)}
+  .c4{background:linear-gradient(135deg,#10b981,#16a34a)}
+  .c5{background:linear-gradient(135deg,#f59e0b,#d97706)}
+
+  /* ---------- Shell ---------- */
+  .shell{max-width:1160px;margin:0 auto;padding:34px 24px 90px;
+    display:grid;grid-template-columns:218px minmax(0,1fr);gap:34px;align-items:start}
+  .toc{position:sticky;top:18px;align-self:start;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:14px;box-shadow:var(--shadow);min-width:0}
+  .toc h4{margin:4px 6px 10px;font-size:11.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+  .toc a{display:flex;gap:9px;align-items:center;padding:7px 10px;border-radius:9px;
+    font-size:13.5px;font-weight:600;color:#565270;transition:.15s}
+  .toc a span{font-size:11px;color:#a29bbd;font-weight:800;min-width:14px}
+  .toc a:hover{background:var(--soft);color:var(--purple);text-decoration:none}
+  .toc a.active{background:linear-gradient(90deg,#f3e8ff,#e8f2ff);color:var(--purple)}
+  .toc .ver{margin:12px 6px 2px;padding-top:10px;border-top:1px dashed var(--line);
+    font-size:11.5px;color:var(--muted);line-height:1.6}
+
+  main{min-width:0}
+  section{margin:0 0 54px;scroll-margin-top:20px}
+  h2{font-size:25px;line-height:1.3;margin:0 0 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  h2 .badge{font-size:11px;font-weight:800;color:#6d28d9;background:#f0e9ff;padding:3px 10px;border-radius:999px;letter-spacing:.04em}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+  h3{font-size:16.5px;margin:26px 0 10px}
+  p{margin:0 0 12px}
+
+  /* ---------- Cards & grids ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(248px,1fr));gap:14px}
+  .grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px 18px;
+    box-shadow:var(--shadow);transition:transform .18s,box-shadow .18s;min-width:0}
+  .card:hover{transform:translateY(-3px);box-shadow:0 18px 40px rgba(72,42,142,.13)}
+  .card h3{margin:0 0 6px;font-size:15.5px}
+  .card p{margin:0;color:#55516b;font-size:13.5px;line-height:1.65}
+  .tag{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:6px;margin-bottom:8px;letter-spacing:.02em}
+  .t-green{background:#dcfce7;color:#166534}
+  .t-blue{background:#dbeafe;color:#1e40af}
+  .t-amber{background:#fef3c7;color:#92400e}
+  .t-purple{background:#ede9fe;color:#5b21b6}
+  .t-cyan{background:#cffafe;color:#155e75}
+
+  /* ---------- Tables ---------- */
+  .table-wrap{overflow-x:auto;border-radius:14px;box-shadow:var(--shadow);background:var(--panel);border:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);min-width:520px}
+  th{background:linear-gradient(90deg,#f3e8ff,#e0f2fe);text-align:left;padding:11px 14px;font-weight:800;font-size:12.5px;color:#3f3a5c;white-space:nowrap}
+  td{padding:10px 14px;border-top:1px solid #f2eefa;vertical-align:top;line-height:1.65}
+  tbody tr:hover td{background:#fbfaff}
+  td code{font-size:11.5px}
+
+  /* ---------- Flow chips ---------- */
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:9px;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+  .node{padding:9px 14px;border-radius:11px;color:#fff;font-weight:700;font-size:12.5px;line-height:1.45;box-shadow:0 6px 16px rgba(0,0,0,.1)}
+  .n1{background:linear-gradient(135deg,#f43f5e,#e11d74)}
+  .n2{background:linear-gradient(135deg,#a855f7,#7c3aed)}
+  .n3{background:linear-gradient(135deg,#3b82f6,#2563eb)}
+  .n4{background:linear-gradient(135deg,#06b6d4,#0891b2)}
+  .n5{background:linear-gradient(135deg,#10b981,#16a34a)}
+  .n6{background:linear-gradient(135deg,#f59e0b,#d97706)}
+  .arrow{color:#a99fc9;font-weight:900;font-size:15px}
+
+  /* ---------- Notes ---------- */
+  .note{border-left:4px solid var(--purple);background:#f7f4ff;padding:12px 16px;border-radius:0 12px 12px 0;margin:14px 0;font-size:13.5px;line-height:1.7}
+  .note.warn{border-color:var(--amber);background:#fffbeb}
+  .note.ok{border-color:var(--green);background:#f0fdf4}
+  .note b{color:#3f3a5c}
+
+  /* ---------- Ladder ---------- */
+  .ladder{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+  .lv{padding:8px 13px;border-radius:10px;font-weight:800;color:#fff;font-size:12.5px}
+  .plus{outline:2px dashed rgba(255,255,255,.72);outline-offset:2px}
+  .ladder .cap{width:100%;font-size:12px;color:var(--muted);margin-top:4px}
+
+  /* ---------- SVG diagrams ---------- */
+  .dg{width:100%;height:auto;display:block;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+  .dg text{font-family:inherit}
+  .dg .lane{fill:#faf8ff;stroke:#e7e1f5;stroke-width:1.4;stroke-dasharray:6 5}
+  .dg .lane-name{fill:#6d28d9;font-size:13px;font-weight:800}
+  .dg .box{fill:#fff;stroke:#ddd6ee;stroke-width:1.4}
+  .dg .box-2{fill:#f7f4ff;stroke:#ddd6ee;stroke-width:1.4}
+  .dg .t{fill:#232134;font-size:13px;font-weight:700}
+  .dg .s{fill:#6b6785;font-size:10.5px}
+  .dg .edge{stroke:#ada2cf;stroke-width:1.8;fill:none}
+  .dg .edge-label{fill:#6b6785;font-size:10.5px;font-weight:600}
+  .dg .step{fill:#fff;stroke:#ddd6ee;stroke-width:1.4}
+  .dg .step-t{fill:#232134;font-size:12px;font-weight:700}
+  .dg .step-n{fill:#7c3aed;font-size:11px;font-weight:800}
+
+  /* ---------- Stats ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px 16px;box-shadow:var(--shadow);min-width:0}
+  .stat.summary{grid-column:1/-1;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;
+    background:linear-gradient(135deg,#fbf7ff,#f0f8ff)}
+  .stat.summary b{font-size:22px;letter-spacing:-.4px}
+  @media (max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:480px){.stats{grid-template-columns:1fr}}
+  .stat .k{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:6px}
+  .stat b{display:block;font-size:17px;color:#2b2547;letter-spacing:-.2px}
+  .stat .d{display:block;font-size:11.5px;color:var(--muted);margin-top:3px}
+  .stat b i{font-style:normal;color:var(--purple)}
+
+  /* ---------- Checklist ---------- */
+  .check{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .check li{position:relative;padding:9px 14px 9px 40px;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;font-size:13.5px;line-height:1.6}
+  .check li:before{content:"";position:absolute;left:14px;top:14px;width:14px;height:14px;
+    border:2px solid #c9c1e2;border-radius:4px}
+
+  /* ---------- FAQ ---------- */
+  details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 16px;margin:9px 0;transition:.15s}
+  details[open]{box-shadow:var(--shadow);border-color:#ded6f2}
+  summary{list-style:none;cursor:pointer;padding:13px 0;font-weight:700;font-size:14px;display:flex;gap:10px;align-items:flex-start;line-height:1.6}
+  summary::-webkit-details-marker{display:none}
+  summary:before{content:"+";flex:0 0 auto;width:18px;height:18px;border-radius:6px;background:var(--soft);
+    color:var(--purple);font-weight:900;font-size:14px;line-height:18px;text-align:center;margin-top:2px}
+  details[open] summary:before{content:"–"}
+  details .a{margin:0 0 14px;color:#4d4965;font-size:13.5px;line-height:1.75;padding-left:28px}
+
+  /* ---------- Footer ---------- */
+  footer{border-top:1px solid var(--line);padding:30px 24px 46px;text-align:center;color:var(--muted);font-size:13px}
+  footer b{color:#3f3a5c}
+  .tree{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+    font:12.5px/1.85 "Cascadia Code",Consolas,monospace;color:#4a4560;overflow:auto;box-shadow:var(--shadow);white-space:pre-wrap}
+  .tree b{color:var(--purple);font-weight:700}
+  .tree i{color:#8b869f;font-style:normal}
+
+  @media (max-width:620px){
+    .grid.four{grid-template-columns:1fr}
+    code{white-space:normal;overflow-wrap:anywhere}
+    pre{font-size:12px}
+  }
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr;padding-top:18px;gap:20px}
+    .toc{position:sticky;top:0;z-index:20;border-radius:0 0 14px 14px;padding:8px}
+    .toc h4,.toc .ver{display:none}
+    .toc nav{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+    .toc a{white-space:nowrap;font-size:12.5px;padding:6px 10px}
+    .toc a span{display:none}
+    section{scroll-margin-top:66px}
+    h2{font-size:22px}
+    .hero{padding:44px 20px 56px}
+  }
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-in">
+    <div class="kicker">📚 单页文档 · v1.2.40</div>
+    <h1>🖼️ 图库 <span class="grad">TuKu</span> 完整文档</h1>
+    <p class="lead">本地优先的素材管理 / 图片库工具 —— 原图永远留在你自己的硬盘上。功能、架构、更新与发版都在这一页，往下滚即可。</p>
+    <div class="chips">
+      <span class="chip c1">🏷 v1.2.40</span>
+      <span class="chip c2">🪟 Windows 10/11 x64</span>
+      <span class="chip c3">⚡ Electron 44.4.5 · Node ≥22.5</span>
+      <span class="chip c4">🧪 721 单测通过</span>
+      <span class="chip c5">🔌 离线可用</span>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="toc">
+    <h4>本页目录</h4>
+    <nav>
+      <a href="#start"><span>01</span>快速开始</a>
+      <a href="#features"><span>02</span>功能地图</a>
+      <a href="#enhance"><span>03</span>画质增强</a>
+      <a href="#restore"><span>04</span>锐化 / 去模糊</a>
+      <a href="#arch"><span>05</span>架构与数据流</a>
+      <a href="#update"><span>06</span>更新机制</a>
+      <a href="#release"><span>07</span>发版与安装包</a>
+      <a href="#quality"><span>08</span>验证与质量</a>
+      <a href="#faq"><span>09</span>常见问题</a>
+    </nav>
+    <div class="ver">适用于 <b>v1.2.40</b><br>文档与代码同版本发布</div>
+  </aside>
+
+  <main>
+
+    <!-- ============ 01 快速开始 ============ -->
+    <section id="start">
+      <h2>🚀 快速开始 <span class="badge">3 分钟上手</span></h2>
+      <p class="sub">安装版开箱即用；也可以从源码跑起来。图库只读你指定的目录，不会移动、改名或上传原图。</p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="tag t-green">安装版 · 推荐</span>
+          <h3>① 下载安装包</h3>
+          <p>打开 GitHub Releases 下载 <code>TuKu-Setup-&lt;版本&gt;.exe</code>，双击安装。默认装到当前用户，不需要管理员权限。</p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">首次启动</span>
+          <h3>② 选图片文件夹</h3>
+          <p>只索引这个目录。索引与缩略图在后台生成，大图库首启会慢一些，之后只做增量检查。</p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">源码运行</span>
+          <h3>③ 或从仓库启动</h3>
+          <p>要求 Node ≥ 22.5：<code>npm install</code> → <code>npm run dev</code>（server + vite + electron）。只想看网页界面用 <code>npm run dev:web</code>。</p>
+        </div>
+      </div>
+
+      <div class="note ok">✅ <b>数据在你手里</b>：数据库、缩略图、模型、热更包都在 <code>%APPDATA%\TuKu</code>；卸载应用不删这些，彻底清理需手动删除该目录（删前先备份图库）。</div>
+
+      <h3>上手四条建议</h3>
+      <div class="grid four">
+        <div class="card"><h3>先扫完再筛</h3><p>让索引与缩略图先建完，后面所有筛选、搜索、时间线都会快很多。</p></div>
+        <div class="card"><h3>采集先 3~5 页</h3><p>页数太多容易被站点风控；失败项可以单独重采，不必重搜关键词。</p></div>
+        <div class="card"><h3>增强先试一张</h3><p>AI 档单张从数秒到数十秒，先确认风格再批量。</p></div>
+        <div class="card"><h3>热更不用管</h3><p>后台替换完会弹提示，不需要点安装、不需要重启。</p></div>
+      </div>
+    </section>
+
+    <!-- ============ 02 功能地图 ============ -->
+    <section id="features">
+      <h2>🧩 功能地图 <span class="badge">13 个模块</span></h2>
+      <p class="sub">标签含义：🟩 开箱即用 ｜ 🟦 需要本地模型 ｜ 🟧 需要联网 ｜ 🟪 高级玩法。每个模块都标了主要代码位置。</p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>🖼️ 图库与瀑布流</h3>
+          <p>增量扫描、缩略图按 id 分 256 桶、虚拟滚动；按尺寸/颜色/来源/评分筛选。灯箱带 1920 预览档，<b>按住 0.2 秒看原图</b>，松手即回。代码：<code>web/src/components/MasonryGrid.tsx</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-amber">🟧 联网</span>
+          <h3>🕳 多源采集</h3>
+          <p>必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 豆瓣 / 贴吧等；边搜边下、死链记忆、主备地址自动切换、只重采失败项；连续失败自动熔断，零结果不再刷屏。代码：<code>server/crawler.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🔍 以图搜图与语义检索</h3>
+          <p>pHash + DINOv2（实例）+ CLIP（语义）三通道；查询图按「整图 + 翻转 + 中心裁切」多视图融合；支持自然语言搜图、从图片取色。代码：<code>server/search.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🪄 画质增强</h3>
+          <p>目标画质 2K → 8K+；先识别内容再选模型，Swin2SR 分块推理不缩图；模型分「推荐 / 高级」两层。代码：<code>server/lib/enhance-service.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>✨ 细节修复（锐化 / 去模糊）</h3>
+          <p>不改变分辨率，只把糊掉的边缘找回来；自动档按内容挑 AI 模型，否则走盲选 PSF 的高迭代反卷积。<b>质量优先，不做假延时</b>。</p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>🖌 水印与相框</h3>
+          <p>23 种水印 + 20 种相框；EXIF 品牌/型号/镜头/参数/时间/地点自动填，本机字体与三级地点选择，批量走后台任务。代码：<code>server/lib/watermark.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>👤 人物与人脸</h3>
+          <p>SCRFD 检测 + ArcFace 512 维特征本地聚类，可改名/合并/改派；坐标存归一化比例，RAW/HEIC 走内嵌预览解码。代码：<code>server/face/</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>📅 时间线与地点</h3>
+          <p>按拍摄时间聚合，<b>不再拿入库时间兜底</b>；月份导航、无 EXIF 列表、一键重建；GPS 聚类成地点并支持地图框选。代码：<code>server/routes/timeline.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-purple">🟪 高级</span>
+          <h3>🧩 无限画布</h3>
+          <p>moodboard、便签、形状、箭头、模板；空格/中键拖动平移、滚轮缩放，导出 PNG / PDF。代码：<code>web/src/pages/CanvasBoard.tsx</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🏷 标签 / 智能文件夹 / 清单</h3>
+          <p>本地打标（SigLIP 概率，未装退回 CLIP）+ 按内容类型收口（人物照不打「白底图」）；规则化自动归类、批量打标、保存筛选。代码：<code>server/lib/local-tags.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>🖥 壁纸与屏保</h3>
+          <p>多屏适配、竖图合成不裁切、定时轮播、动态壁纸（本地页面）与空闲屏保。代码：<code>server/wallpaper.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-amber">🟧 联网</span>
+          <h3>📱 局域网投送</h3>
+          <p>手机扫码上传（令牌轮换、端口不变）；只读分享链接可设范围、密码、有效期与是否允许下载。代码：<code>server/lib/lan.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-purple">🟪 高级</span>
+          <h3>🔌 插件 / Open API / MCP</h3>
+          <p>插件白名单脚本（子进程隔离）、<code>/api/v1</code> Bearer Token 三级权限、MCP stdio 服务接 Claude Desktop / Cursor。代码：<code>plugins/</code>、<code>server/mcp-server.mjs</code></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 03 画质增强 ============ -->
+    <section id="enhance">
+      <h2>🪄 画质增强 <span class="badge">2K 默认 · 8K+ 上限</span></h2>
+      <p class="sub">目标画质一共 14 档。「+」档在原档基础上留一点余量，避免刚好差一两个像素被判未达标；自定义档按比例收敛到 8K+ 以内。</p>
+
+      <div class="ladder">
+        <span class="lv" style="background:#2563eb">2K</span><span class="lv plus" style="background:#3b82f6">2K+</span>
+        <span class="lv" style="background:#0891b2">3K</span><span class="lv plus" style="background:#06b6d4">3K+</span>
+        <span class="lv" style="background:#7c3aed">4K</span><span class="lv plus" style="background:#8b5cf6">4K+</span>
+        <span class="lv" style="background:#c026d3">5K</span><span class="lv plus" style="background:#d946ef">5K+</span>
+        <span class="lv" style="background:#e11d74">6K</span><span class="lv plus" style="background:#f43f5e">6K+</span>
+        <span class="lv" style="background:#ea580c">7K</span><span class="lv plus" style="background:#f97316">7K+</span>
+        <span class="lv" style="background:#15803d">8K</span><span class="lv plus" style="background:#22c55e">8K+</span>
+        <span class="cap">默认预设 2K ｜ 最高 8K+（8192×4608）</span>
+      </div>
+
+      <h3>为什么 4K 以上要跑好几轮</h3>
+      <p>一次把 2K 拉到 8K，插值/超分要「猜」太多像素，边缘会发糊、涂抹。现在把总倍率拆成多轮，单轮不超过 2 倍（AI 用整数倍率），轮间用无损 PNG 传递，最后一轮才锐化。</p>
+      <div class="flow">
+        <span class="node n1">选目标画质</span><span class="arrow">→</span>
+        <span class="node n2">重读磁盘元数据</span><span class="arrow">→</span>
+        <span class="node n3">纯函数规划链路</span><span class="arrow">→</span>
+        <span class="node n4">每轮推理（≤2×）</span><span class="arrow">→</span>
+        <span class="node n5">无损 PNG 传递</span><span class="arrow">→</span>
+        <span class="node n6">精确贴合目标尺寸</span><span class="arrow">→</span>
+        <span class="node n3">锐化 + 原格式编码</span><span class="arrow">→</span>
+        <span class="node n5">备份后写回</span>
+      </div>
+      <div class="note">内存保护线 1.8 亿像素：中间产物超限会停下，把剩余差值交给最终贴合，尺寸仍然准确。所有图走同一条「按需降噪 → 分块或多轮 → 贴合目标」链路，批量任务可随时停止并立刻打断正在推理的那一张。</div>
+
+      <h3>模型分层（推荐档 / 高级档）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>类型</th><th>推荐档</th><th>特点</th></tr></thead>
+          <tbody>
+            <tr><td>🟩 插值</td><td>标准 / 二次元 / 柔和 / 细节 / 自动</td><td>sharp lanczos3 / cubic，离线可用，<b>只增像素不产生新细节</b></td></tr>
+            <tr><td>🟦 AI 超分</td><td>4xLSDIR（照片通用、人像首选）、4xNomos8kSC（风景/建筑）、4xLSDIRCompactC3（1.2MB 轻快档）、Real-ESRGAN 内置三档、Real-CUGAN</td><td>降噪前置 + 多轮超分，Vulkan 加速</td></tr>
+            <tr><td>🟦 Transformer</td><td>Swin2SR 压缩修复 ×4、真实世界 ×4、经典 ×2</td><td>伪影更少但慢；<b>320px 分块 + 32px 重叠推理，大图不再先缩图</b></td></tr>
+            <tr><td>🟧 线上</td><td>自建 / HF / DeepAI 服务</td><td>需自备 Key，上传 → 下载 → 覆盖</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">
+        <b>高级档默认折叠，不影响能不能用。</b>NMKD-Siax（二次元向）、General WDN v3（已被「CUGAN 降噪 + Nomos8kSC」取代）、NMKD Superscale、General v3（极速兜底）、LSDIRplusC（更硬边）、HFA2k、Swin2SR 轻量 ×2 / 经典 ×4 等，每个都写明「该换成谁」，只为兼容已下载的旧配置。下载中心的「下载推荐模型」只排队推荐档，不再一次拉全部二十多项。
+      </div>
+
+      <h3>内容识别 → 自动选型</h3>
+      <div class="grid four">
+        <div class="card"><h3>9 类内容</h3><p>人物 / 风景 / 产品 / 美食 / 动物 / 建筑 / 动漫 / 文档 / 其他。装了 SigLIP 以它为主判（概率归一化成份额，<code>top ≥ 0.35 且领先 ≥ 0.12</code>），CLIP 双视图 + 人脸先验兜底。</p></div>
+        <div class="card"><h3>模型跟着内容走</h3><p>人物/动物/认不出 → 4xLSDIR；风光建筑 → Nomos8kSC / Swin2SR 真实世界；产品文档 → LSDIR Compact / 经典 Swin2SR；动漫 → 动漫专用。只看「装没装」，不看分层。</p></div>
+        <div class="card"><h3>补细节不无脑锐化</h3><p>先测模糊 / 噪点 / 压缩块 / 平坦区：噪点重先降噪并把锐化压到 45%，文档压到最低；自动档一律不开 CLAHE（会出油画感），只做亮度通道 USM。</p></div>
+        <div class="card"><h3>截图不被人脸带偏</h3><p>只看文档份额 ≥ 0.12 就按文档处理，避免截图里嵌的人脸缩略图把整张图判成人像。</p></div>
+      </div>
+      <div class="note warn">⚠️ 增强会覆盖写回原文件；写回前自动留备份，可在设置里开启「非破坏性编辑」。</div>
+    </section>
+
+    <!-- ============ 04 细节修复 ============ -->
+    <section id="restore">
+      <h2>✨ 锐化 / 去模糊 <span class="badge">不改分辨率</span></h2>
+      <p class="sub">独立的第二件事：图不糊、只是放大后发糊时用它。入口有三处——大图灯箱工具栏、列表卡片悬浮按钮 / 右键菜单、右上角顶栏图标，打开的是同一个弹窗，默认「自动 · 最佳效果」。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>档位</th><th>算法</th><th>适用</th></tr></thead>
+          <tbody>
+            <tr><td><b>自动 · 最佳效果</b></td><td>有 AI 权重时按内容/模糊程度挑 NAFNet 或 Restormer，并做翻转精修；否则走高质量反卷积</td><td>默认档，质量优先</td></tr>
+            <tr><td>去模糊 · 反卷积</td><td>Richardson–Lucy：局部块盲选 PSF（重构一致性 + 边缘增益），迭代 18–32 次，极糊图二次精修</td><td>通用，边缘明显变实</td></tr>
+            <tr><td>锐化 · 多尺度</td><td>细节层 + 中频层分别放大</td><td>纹理更立体，强边轻微光晕（已限幅）</td></tr>
+            <tr><td>NAFNet（AI）</td><td>OpenCV Zoo 官方 ONNX（MIT，91.7MB），512 块 / 96px 重叠羽化 + 翻转 TTA</td><td>运动模糊 / 手抖</td></tr>
+            <tr><td>Restormer（AI）</td><td>SOTA Transformer（MIT，54.9MB，512 定长），翻转 TTA</td><td>失焦 / 浅景深方向最强</td></tr>
+            <tr><td>去模糊 · TV 正则</td><td>RL + 全变差</td><td>噪点、压缩痕迹重的图更稳</td></tr>
+            <tr><td>锐化 · 经典 USM</td><td>单尺度 USM</td><td>最快，适合批量</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note ok">
+        <b>质量优先，不做假延时。</b>多出来的时间都花在真实计算上：4 个候选模糊核各用 16 次迭代逐个试、迭代 18–32 次、AI 翻转 TTA 双向平均、极糊图二次精修、AI 输出后 0.5 档限幅细节回注。实测 16MP 本地反卷积约 13 秒，AI 档单张几十秒到几分钟；单张请求没有逐块进度，处理期间不要关闭窗口；批量单张超时 10 分钟。
+      </div>
+      <div class="grid">
+        <div class="card"><h3>只在亮度通道处理</h3><p>色度原样保留，避免彩色描边；透明 PNG/WebP 保留 alpha，按原格式编码；文档类自动收敛力度防文字白边。</p></div>
+        <div class="card"><h3>可随时停</h3><p>批量任务点「停止增强」会立刻打断正在推理的那一张，已完成的图保持结果，任务卡如实显示成功 / 跳过 / 失败。</p></div>
+      </div>
+    </section>
+
+    <!-- ============ 05 架构 ============ -->
+    <section id="arch">
+      <h2>🏗 架构与数据流 <span class="badge">开发者</span></h2>
+      <p class="sub">窗口只负责展示；SQLite、sharp、采集、AI 全在独立服务进程里。原生模块崩了只重启服务进程，窗口消息循环不受影响。</p>
+
+      <svg class="dg" viewBox="0 0 900 460" role="img" aria-label="进程模型：Electron 主进程与服务端子进程">
+        <defs>
+          <marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#ada2cf"/>
+          </marker>
+        </defs>
+        <rect class="lane" x="24" y="22" width="380" height="248" rx="18"/>
+        <text class="lane-name" x="46" y="50">Electron 主进程 · electron/main.js</text>
+        <rect class="box" x="44" y="64" width="160" height="56" rx="11"/>
+        <text class="t" x="124" y="87" text-anchor="middle">窗口 BrowserWindow</text>
+        <text class="s" x="124" y="106" text-anchor="middle">React 渲染层 / 大图 / 画布</text>
+        <rect class="box" x="224" y="64" width="160" height="56" rx="11"/>
+        <text class="t" x="304" y="87" text-anchor="middle">托盘 / 壁纸 / 屏保</text>
+        <text class="s" x="304" y="106" text-anchor="middle">快捷键 / 更新 / 截图</text>
+        <rect class="box-2" x="44" y="144" width="340" height="58" rx="11"/>
+        <text class="t" x="214" y="167" text-anchor="middle">IPC 闸门</text>
+        <text class="s" x="214" y="187" text-anchor="middle">调用方校验 · Token · 权限白名单</text>
+        <rect class="box" x="44" y="218" width="340" height="36" rx="9"/>
+        <text class="s" x="214" y="241" text-anchor="middle">单实例 · 窗口位置记忆 · 下载拦截</text>
+
+        <rect class="lane" x="496" y="22" width="380" height="400" rx="18"/>
+        <text class="lane-name" x="518" y="50">服务端子进程 · server/standalone.js</text>
+        <rect class="box" x="516" y="64" width="340" height="54" rx="11"/>
+        <text class="t" x="686" y="87" text-anchor="middle">Express :3001</text>
+        <text class="s" x="686" y="105" text-anchor="middle">只绑 127.0.0.1 · 417 个路由</text>
+        <rect class="box" x="516" y="138" width="160" height="58" rx="11"/>
+        <text class="t" x="596" y="161" text-anchor="middle">SQLite</text>
+        <text class="s" x="596" y="180" text-anchor="middle">gallery.db · 版本迁移</text>
+        <rect class="box" x="696" y="138" width="160" height="58" rx="11"/>
+        <text class="t" x="776" y="161" text-anchor="middle">worker 线程</text>
+        <text class="s" x="776" y="180" text-anchor="middle">缩略图 / 向量 / 人脸</text>
+        <rect class="box" x="516" y="216" width="340" height="54" rx="11"/>
+        <text class="t" x="686" y="239" text-anchor="middle">素材目录</text>
+        <text class="s" x="686" y="257" text-anchor="middle">扫描只读 · 编辑写回前留备份</text>
+        <rect class="box-2" x="516" y="290" width="340" height="52" rx="11"/>
+        <text class="t" x="686" y="313" text-anchor="middle">live-bus（SSE）</text>
+        <text class="s" x="686" y="331" text-anchor="middle">库变化 / job 进度推送</text>
+        <text class="s" x="686" y="386" text-anchor="middle">崩溃只重启本进程 · 窗口不消失</text>
+
+        <line class="edge" x1="406" y1="88" x2="492" y2="88" marker-end="url(#ar1)"/>
+        <text class="edge-label" x="449" y="80" text-anchor="middle">/api + /files</text>
+        <line class="edge" x1="492" y1="116" x2="406" y2="116" marker-end="url(#ar1)"/>
+        <text class="edge-label" x="449" y="132" text-anchor="middle">SSE job</text>
+      </svg>
+
+      <div class="table-wrap" style="margin-top:14px">
+        <table>
+          <thead><tr><th>关键文件</th><th>职责</th></tr></thead>
+          <tbody>
+            <tr><td><code>electron/main.js</code></td><td>生命周期、单实例、下载拦截、组装</td></tr>
+            <tr><td><code>electron/main/windows.js</code></td><td>主窗口、位置记忆、托盘隐藏 / 重建</td></tr>
+            <tr><td><code>electron/main/ipc-base.js</code></td><td>IPC 闸门（调用方 / 权限校验）</td></tr>
+            <tr><td><code>electron/main/service.js</code></td><td>服务端子进程启动、自愈、热更切换</td></tr>
+            <tr><td><code>server/standalone.js</code></td><td>服务端入口，向父进程报 <code>{ready, port, token}</code></td></tr>
+            <tr><td><code>server/app.js</code></td><td>Express 装配，注册 417 个路由</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>前端结构</h3>
+      <div class="flow">
+        <span class="node n1">App.tsx 装配层</span><span class="arrow">→</span>
+        <span class="node n2">hooks/ 数据层</span><span class="arrow">→</span>
+        <span class="node n3">app/ 页面与浮层编排</span><span class="arrow">→</span>
+        <span class="node n4">pages/ 功能页</span><span class="arrow">→</span>
+        <span class="node n5">components/ 卡片 · 灯箱</span><span class="arrow">→</span>
+        <span class="node n6">api/ → 本机 /api</span>
+      </div>
+      <div class="note">
+        App.tsx 只把 hooks 接起来；effect 注册顺序有注释约束（先拉设置再决定教程、先订阅推送再对账）。AppDialogs 懒加载 + 空闲预取，首包不含 27 个浮层。列表请求有「代数 + AbortController」双保险，旧响应不能覆盖新列表。主题用 <code>[data-theme]</code> 重定 CSS 变量，大图预览与日志控制台始终深色。
+      </div>
+
+      <h3>服务端分层</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>层</th><th>位置</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>路由</td><td><code>server/routes/*.js</code></td><td>按域拆分（images / organize / edit / face / wallpaper / data / ext …）</td></tr>
+            <tr><td>库能力</td><td><code>server/library.js</code></td><td>统一 re-export，保持老调用点不变</td></tr>
+            <tr><td>纯逻辑</td><td><code>server/lib/*.js</code></td><td>智能文件夹、去重、水印、时间线、热更清单等，尽量无副作用</td></tr>
+            <tr><td>后台任务</td><td><code>crawler.js</code> / <code>enhance-job.js</code> / <code>face/scan.js</code></td><td>SSE 推送进度</td></tr>
+            <tr><td>数据</td><td><code>server/db/</code></td><td>schema 版本化迁移 + 幂等 reconcile</td></tr>
+            <tr><td>事件</td><td><code>server/live-bus.js</code></td><td><code>library-changed</code> / <code>job</code> 推送到前端</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>图像智能链路</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>模块</th><th>职责</th><th>关键约定</th></tr></thead>
+          <tbody>
+            <tr><td><code>content-detect.js</code></td><td>9 类内容分类</td><td>CLIP 双视图 + 人脸先验；装了 SigLIP 做二次判定；结果缓存，版本号随模型变化</td></tr>
+            <tr><td><code>content-type.js</code></td><td>类别定义 / 提示词 / 阈值 / 标签收口</td><td>40 条提示词（8 类 × 5）；<code>TAG_KINDS</code> / <code>TAG_EXCLUDE</code></td></tr>
+            <tr><td><code>enhance-plan.js</code></td><td>内容类型 → 超分模型 → 后处理</td><td>只选真正装了的模型；自动档 CLAHE 恒为 0</td></tr>
+            <tr><td><code>ai-plan.js</code></td><td>降噪 / 分块 / 多轮 / 最终贴合</td><td>纯函数，不碰文件与进程</td></tr>
+            <tr><td><code>ai-invoke.js</code></td><td>AI 子进程参数与退出状态</td><td>唯一出口；参数拼装、进度解析、中止与错误映射可单测</td></tr>
+            <tr><td><code>sr-deep.js</code></td><td>ONNX Transformer 超分</td><td>320px 分块 + 32px 重叠 + 线性羽化；输出上限 24MP</td></tr>
+            <tr><td><code>instance-embed.js</code></td><td>DINOv2 实例向量</td><td>small 384 维默认 / base 768 维可选；切换时清旧维度并重建索引</td></tr>
+            <tr><td><code>vector.js</code></td><td>多视图查询融合</td><td>先逐视图归一化再平均，避免大范数视图独占权重</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>一次采集的完整链路</h3>
+      <div class="flow">
+        <span class="node n1">关键词 × 源 × 页数</span><span class="arrow">→</span>
+        <span class="node n2">搜索结果（主地址 + 备用 + 详情页）</span><span class="arrow">→</span>
+        <span class="node n3">死链过滤</span><span class="arrow">→</span>
+        <span class="node n4">详情页取最大图</span><span class="arrow">→</span>
+        <span class="node n5">下载（Referer / UA 回退）</span><span class="arrow">→</span>
+        <span class="node n6">pHash + CLIP 查重</span><span class="arrow">→</span>
+        <span class="node n3">批量入库（收件箱）</span>
+      </div>
+      <div class="grid four" style="margin-top:14px">
+        <div class="card"><h3>地址链顺序</h3><p>详情页大图 → 去尺寸变体 → 列表页主地址 → 搜索引擎备用副本。</p></div>
+        <div class="card"><h3>换源判定</h3><p>只有实际用了备用副本才记 <code>fallbackUsed</code>；去掉尺寸限制取大图单独记 <code>upscaled</code>。</p></div>
+        <div class="card"><h3>死链学习</h3><p>404/410 记入 <code>dead-links.json</code>（30 天、2 万条上限）；主地址判死后仍尝试备用副本。</p></div>
+        <div class="card"><h3>增量</h3><p>主地址或任一备用已入库即跳过，避免重复下载再被 pHash 判重丢掉。</p></div>
+      </div>
+
+      <h3>一次画质增强的完整链路</h3>
+      <pre><code>选目标画质（2K…8K+）
+  → resyncImageMeta（磁盘文件可能被人换过）
+  → planAiPipeline（纯函数：已达标？先降噪？分块还是多轮？）
+  → 每轮 runOneStage（Real-ESRGAN / CUGAN / Swin2SR）或 sharp lanczos，轮间无损 PNG
+  → planFinalFit（目标尺寸 + 模型原生产物 → 最终图的缩小补偿）
+  → 最后一轮：锐化 + 原格式编码
+  → pushEditBackup → writeFileAtomic → 更新 DB / pHash / CLIP / 缩略图</code></pre>
+      <div class="note">决策全部收在 <code>ai-plan.js</code>，真正创建子进程只有 <code>ai-invoke.js</code> 一个出口。后台任务的 <code>AbortSignal</code> 从 <code>enhance-job.js</code> 贯穿到子进程，取消会直接 kill 正在推理的进程（分块链路每块之前也会检查中止）。</div>
+
+      <h3>数据目录</h3>
+      <p class="sub" style="margin-bottom:8px">位置：<code>%APPDATA%\TuKu</code>（开发模式为仓库根 <code>data/</code>）</p>
+      <div class="tree"><b>TuKu/</b>
+├── gallery.db / *.db-*          <i>图库数据库</i>
+├── data/crawl/dead-links.json   <i>死链缓存</i>
+├── data/crawl/failures.json     <i>失败清单</i>
+├── data/ai/                     <i>本地模型（CLIP / 人脸 / 超分）</i>
+├── hotfix/                      <i>热更包（current / pending-N / broken-* / state.json）</i>
+├── thumbs/&lt;两位hex&gt;/&lt;id&gt;.jpg     <i>缩略图分桶</i>
+├── thumbs/&lt;两位hex&gt;/&lt;id&gt;-pv.jpg  <i>灯箱 1920 预览</i>
+├── desktop.log / server.log     <i>日志</i>
+└── backups/                     <i>备份 / 编辑前原件</i></div>
+
+      <h3>API、鉴权与事件</h3>
+      <div class="grid">
+        <div class="card"><h3>本机服务</h3><p>只监听 <code>127.0.0.1</code>，启动生成随机 token；桌面端经 preload 注入，浏览器模式从 <code>?token=</code> 读取并存 localStorage。</p></div>
+        <div class="card"><h3>Open API v1</h3><p>额外要求 Bearer Token + scope（<code>read / write / ingest</code>），限流 120 次/分钟，审计不记明文 token。</p></div>
+        <div class="card"><h3>路径闸门</h3><p>系统调用（打开文件夹 / 定位文件）校验路径必须落在素材库根目录内；库外只允许真实存在的素材文件。</p></div>
+        <div class="card"><h3>事件推送</h3><p><code>live-bus</code> 用 SSE 推库变化与 job 进度，替代秒级轮询；前端按 <code>d.enhance / d.aiUp / d.sr / d.crawl</code> 分发。</p></div>
+      </div>
+
+      <h3>性能要点</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>做法</th></tr></thead>
+          <tbody>
+            <tr><td>缩略图</td><td>桶目录 + mtime 新鲜度校验 + 失败重试</td></tr>
+            <tr><td>大图预览</td><td>长边取源图 1/3（最低 1024），JPEG q80，缓存复用</td></tr>
+            <tr><td>百万行检索</td><td>FTS + 索引 + 只回 id 的全选接口</td></tr>
+            <tr><td>向量检索</td><td>int16 量化分片落盘 + 余弦上界剪枝，不全表驻留内存</td></tr>
+            <tr><td>批量写库</td><td>worker 派生 + 批量事务，主线程不逐张解码</td></tr>
+            <tr><td>数据库迁移</td><td>升级前 <code>VACUUM INTO</code> 一致性快照，失败即中止</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ 06 更新机制 ============ -->
+    <section id="update">
+      <h2>🔄 更新机制 <span class="badge">热更零安装</span></h2>
+      <p class="sub">小修走后台热更，大改走安装包。热更<b>不碰</b> <code>electron/</code>、<code>package.json</code> 与原生模块，也不会调用安装器。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>通道</th><th>更新内容</th><th>下载安装包</th><th>用户操作</th><th>生效时机</th></tr></thead>
+          <tbody>
+            <tr><td>🟩 热更</td><td><code>web/**</code>、<code>server/**</code> 纯 JS / 静态资源</td><td>❌</td><td>❌</td><td>验签后<b>后台替换文件并生效</b>，完成后弹提示</td></tr>
+            <tr><td>🟦 整包更新</td><td>Electron 主进程、原生模块、依赖</td><td>✅</td><td>✅ 设置里点</td><td>用户自行运行安装包</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <svg class="dg" style="margin-top:14px" viewBox="0 0 900 200" role="img" aria-label="热更流程：检查、验签、换入、重启、提示">
+        <defs>
+          <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#ada2cf"/>
+          </marker>
+        </defs>
+        <rect class="step" x="18" y="30" width="158" height="72" rx="12"/>
+        <text class="step-n" x="34" y="54">①</text><text class="step-t" x="52" y="54">启动 8s 后检查</text>
+        <text class="s" x="34" y="78">多候选地址取清单</text>
+        <rect class="step" x="194" y="30" width="158" height="72" rx="12"/>
+        <text class="step-n" x="210" y="54">②</text><text class="step-t" x="228" y="54">验签 + 版本校验</text>
+        <text class="s" x="210" y="78">seq / 门槛 / signature</text>
+        <rect class="step" x="370" y="30" width="158" height="72" rx="12"/>
+        <text class="step-n" x="386" y="54">③</text><text class="step-t" x="404" y="54">逐文件校验</text>
+        <text class="s" x="386" y="78">sha256 + 大小 → pending</text>
+        <rect class="step" x="546" y="30" width="158" height="72" rx="12"/>
+        <text class="step-n" x="562" y="54">④</text><text class="step-t" x="580" y="54">换入并重启服务</text>
+        <text class="s" x="562" y="78">用新文件重启服务</text>
+        <rect class="step" x="722" y="30" width="158" height="72" rx="12"/>
+        <text class="step-n" x="738" y="54">⑤</text><text class="step-t" x="756" y="54">重载窗口</text>
+        <text class="s" x="738" y="78">完成后弹一条提示</text>
+        <line class="edge" x1="176" y1="66" x2="190" y2="66" marker-end="url(#ar2)"/>
+        <line class="edge" x1="352" y1="66" x2="366" y2="66" marker-end="url(#ar2)"/>
+        <line class="edge" x1="528" y1="66" x2="542" y2="66" marker-end="url(#ar2)"/>
+        <line class="edge" x1="704" y1="66" x2="718" y2="66" marker-end="url(#ar2)"/>
+        <rect x="18" y="128" width="862" height="46" rx="12" fill="#fffbeb" stroke="#f3d9a8"/>
+        <text class="s" x="40" y="156" fill="#8a5a08">失败或不匹配：只写日志，不换入、不弹窗；坏包隔离到 broken-*，下次启动回退内置版本。</text>
+      </svg>
+
+      <div class="grid four" style="margin-top:14px">
+        <div class="card"><h3>无需手动安装</h3><p>没有「立即生效」按钮，也没有二次确认；设置里的「检查热更」走同一条自动生效链路，离线导入的 zip 同样自动换入。</p></div>
+        <div class="card"><h3>无需重启应用</h3><p>主进程停掉服务子进程、原子换入目录、用新入口重启，再让所有窗口重新加载。</p></div>
+        <div class="card"><h3>只在完成后提示</h3><p>网络抖动、验签不过只写日志；换入后起不来则自动隔离并退回内置版本，并如实提示。</p></div>
+        <div class="card"><h3>开关边界</h3><p><code>autoUpdateCheck=false</code> 只影响后台联网检查，手动点检查仍有效。</p></div>
+      </div>
+
+      <h3>目录、清单与看门狗</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>路径（hotfix/）</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>state.json</code></td><td><code>{lastSeq, active, pending, boot, bad}</code></td></tr>
+            <tr><td><code>current/</code></td><td>当前生效的叠加层（web/server 裸文件 + manifest.json）</td></tr>
+            <tr><td><code>pending-N/</code></td><td>已下载验签、待换入的包</td></tr>
+            <tr><td><code>staging-N-*</code></td><td>解包临时目录</td></tr>
+            <tr><td><code>broken-*</code></td><td>被隔离的坏包（保留便于排查）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">清单含 <code>seq</code>、<code>shellVersion</code>、<code>schemaVersion</code>、<code>files[{path,size,sha256}]</code>、<code>urls</code>、<code>notes</code>、<code>signature</code>。启动看门狗要求带热更启动后走到 <code>markReady()</code>；连续两次没销账就判定坏包并隔离。</div>
+
+      <h3>整包更新与排障</h3>
+      <p>入口：设置 → 关于 → 检查更新 / 下载更新。只认 GitHub Releases（Gitee 仅代码镜像）；下载完由用户自行安装，不静默安装、不自动重启。绿色版 / 开发态没有自更新能力，界面会把用户送到发布页。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>现象</th><th>原因 / 处理</th></tr></thead>
+          <tbody>
+            <tr><td>提示「未配置热更公钥」</td><td>当前构建没有注入公钥，走整包更新</td></tr>
+            <tr><td>热更反复不生效</td><td>看 <code>desktop.log</code> 的 <code>[hotfix]</code>；坏包已进 <code>broken-*</code>，下次启动回退内置版本</td></tr>
+            <tr><td>检查失败但没弹窗</td><td>网络抖动属常态，只记日志；手动点检查可重试</td></tr>
+            <tr><td>生效后界面没变</td><td>窗口应已自动 reload；若仍异常，完全退出应用再打开</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ 07 发版 ============ -->
+    <section id="release">
+      <h2>📦 发版与安装包 <span class="badge">维护者</span></h2>
+      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.40</code> / tag <code>v1.2.40</code>。</p>
+
+      <div class="grid">
+        <div class="card"><span class="tag t-purple">STEP 1</span><h3>确认工作区</h3><p><code>git status --short</code> 干净后跑 <code>npm run verify</code>（lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计）。</p></div>
+        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.40 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
+        <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p><code>npm run dist</code>（只出目录用 <code>npm run dist:dir</code>），产物在 <code>release-build/</code>。</p></div>
+        <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>上传安装包 + <code>latest.yml</code>（及 blockmap），写清新增 / 修复 / 已知问题并设为最新发布版。</p></div>
+      </div>
+
+      <pre><code># 1. 确认干净工作区
+git status --short
+
+# 2. 本地校验
+npm run verify
+
+# 3. 打 tag
+git tag -a v1.2.40 -m "TuKu v1.2.40：采集稳定性修复（Referer / Commons 缩略图 / 源级熔断）与微博登录联动"
+
+# 4. 推送
+git push origin v1.2.40
+git push gitee v1.2.40   # 可选：镜像</code></pre>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>产物</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>TuKu-Setup-1.2.40.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
+            <tr><td><code>latest.yml</code></td><td>electron-updater 版本清单，整包更新依赖它</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.40.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>打包配置要点</h3>
+      <div class="grid">
+        <div class="card"><h3>应用标识</h3><p><code>appId: com.tuku.gallery</code>，<code>productName: TuKu</code>；<code>win.target: nsis / x64</code>，<code>oneClick: false</code>，允许改安装目录。</p></div>
+        <div class="card"><h3>快捷方式与关联</h3><p>桌面 / 开始菜单快捷方式名「图库」；关联图片、视频、音频常见格式；<code>asarUnpack</code> 解包 sharp / 原生 ONNX / jpegtran。</p></div>
+        <div class="card"><h3>发布源</h3><p><code>publish.provider: github</code>（<code>mr-awei/gallery</code>），<code>afterPack: scripts/after-pack.cjs</code>。</p></div>
+      </div>
+
+      <h3>发布前逐条勾</h3>
+      <ul class="check">
+        <li><code>npm run verify</code> 全绿（lint / typecheck / unit / smoke / bench / 文档统计）</li>
+        <li><code>package.json</code> 与 <code>package-lock.json</code> 版本一致</li>
+        <li>README 与本页版本徽章一致（当前 v1.2.40）</li>
+        <li><code>npm run dist</code> 产出 <code>TuKu-Setup-&lt;版本&gt;.exe</code></li>
+        <li>安装包可全新安装、可覆盖升级、可打开主窗口</li>
+        <li>设置 → 关于显示正确版本号</li>
+        <li>热更开关与后台检查工作正常</li>
+        <li>tag 已推送，Releases 已上传安装包与 <code>latest.yml</code></li>
+      </ul>
+
+      <div class="note ok">🪞 镜像分工：GitHub 是安装包与整包更新的唯一来源；Gitee 是代码镜像，同时作为热更清单 / 包的优先地址（国内更快）。两者代码版本保持一致，热更包走独立签名清单，不依赖 git tag。</div>
+    </section>
+
+    <!-- ============ 08 质量 ============ -->
+    <section id="quality">
+      <h2>🧪 验证与质量 <span class="badge">自动回写</span></h2>
+      <p class="sub">下面数字由 <code>scripts/doc-stats.mjs</code> 在 <code>npm run verify</code> 最后一步从实跑结果回写，不手抄。</p>
+
+      <div class="stats">
+        <div class="stat summary">
+          <span class="k">总览 lint · unit · smoke · bench</span>
+          <b data-stat="summary">303 · 721 · 152 · 15</b>
+          <span class="d">最近一次 verify 实跑</span>
+        </div>
+        <div class="stat">
+          <span class="k">ESLint + 静态闸</span>
+          <b data-stat="lint">303 个文件 0 错误</b>
+          <span class="d"><code>npm run lint</code></span>
+        </div>
+        <div class="stat">
+          <span class="k">单元测试</span>
+          <b data-stat="unit">721 / 721</b>
+          <span class="d">测试文件 <i data-stat="testFiles">100</i> 个</span>
+        </div>
+        <div class="stat">
+          <span class="k">冒烟测试</span>
+          <b data-stat="smoke">152 / 152</b>
+          <span class="d"><code>npm run smoke</code></span>
+        </div>
+        <div class="stat">
+          <span class="k">基准</span>
+          <b data-stat="bench">15 / 15</b>
+          <span class="d"><code>npm run bench</code></span>
+        </div>
+      </div>
+
+      <pre><code>npm run verify         # lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计
+npm run unit           # 单元测试
+npm run lint           # ESLint + 自定义静态闸
+npm run typecheck      # web / node / lib / server 四套类型配置
+npm run visual         # 视觉回归截图比对（首次运行自动生成基线）
+npm run visual:update  # 确认样式改动符合预期后重写基线</code></pre>
+
+      <div class="note warn">⚠️ 验证全绿 ≠ 没有缺陷。功能边界与已知限制仍以本页「常见问题」与代码注释为准。</div>
+      <div class="note">增强链路的测试分三层：<b>纯函数</b>（规划 / 参数 / 贴合尺寸直接断言）、<b>子进程契约</b>（<code>test/ai-invoke.test.mjs</code> 注入假 spawn，覆盖进度解析、无产物、非 0 退出、启动失败、中止）、<b>界面样式</b>（<code>test/visual/</code> 逐像素比对基线）。</div>
+    </section>
+
+    <!-- ============ 09 FAQ ============ -->
+    <section id="faq">
+      <h2>❓ 常见问题 <span class="badge">点击展开</span></h2>
+      <p class="sub">按主题分组；先看日志 <code>%APPDATA%\TuKu\desktop.log</code> 与 <code>server.log</code>，再考虑提 Issue。</p>
+
+      <h3>🚀 启动与安装</h3>
+      <details><summary>启动很慢 / 一直在建索引？</summary><p class="a">首次扫描要为每张图生成缩略图与 pHash，几千张需要几分钟；之后只做增量检查。日志在 <code>%APPDATA%\TuKu\server.log</code>。</p></details>
+      <details><summary>提示「这个库由更高版本创建（v5 &gt; v4）」？</summary><p class="a">库由更新版本创建，当前程序会自动备份并按兼容方式打开，建议升级到最新版。备份在库目录旁 <code>.bak-v5-*</code>。</p></details>
+      <details><summary>开机自启为什么没有窗口？</summary><p class="a">自启带 <code>--hidden</code>，只挂托盘；点托盘图标或全局快捷键才会显示窗口。</p></details>
+      <details><summary>绿色版和安装版数据会串吗？</summary><p class="a">不会。绿色版用 <code>PORTABLE_EXECUTABLE_DIR/TuKuData</code>，安装版用 <code>%APPDATA%\TuKu</code>。</p></details>
+
+      <h3>🖼 图库与文件</h3>
+      <details><summary>图库会改我的原图吗？</summary><p class="a">扫描 / 采集 / 筛选不会。「画质增强 / 裁切 / 旋转 / 调色」会写回原文件，但写回前留备份；也可开启「非破坏性编辑」，只记操作链。</p></details>
+      <details><summary>删除图片会删磁盘文件吗？</summary><p class="a">默认移到应用回收站（可在设置恢复）；彻底删除才动磁盘文件。</p></details>
+      <details><summary>想核对原图细节，又不想一直加载几十 MB 大文件？</summary><p class="a">灯箱里按住图片约 0.2 秒临时切到原图，松手立刻回到 1920 预览；也可点底部「查看原图」锁定，再点「回到预览图」切回。双击放大逻辑不变（超过 1.4 倍才自动换原图）。</p></details>
+      <details><summary>缩略图和大图不是同一张？</summary><p class="a">缩略图按 id 命名且有 mtime 新鲜度校验；若库恢复/重建后仍异常，用设置 → 数据维护 → 重建缩略图。</p></details>
+      <details><summary>RAW / HEIC 为什么能出缩略图，某些 AI 功能却报错？</summary><p class="a">libvips 不支持这些格式，项目统一改为抽文件内嵌预览再喂给 CLIP / 人脸 / 超分，现已可用。</p></details>
+
+      <h3>🕳 采集</h3>
+      <details><summary>全是「原地址不可用，已改用备用地址」？</summary><p class="a">旧版误报：去掉尺寸限制取大图也被记成了换源。现在三类分开统计并折叠汇总，只有主地址真失败才记 <code>fallbackUsed</code>。</p></details>
+      <details><summary>采到的图为什么进了收件箱？</summary><p class="a">默认「采集进收件箱」，先收后整理；可在设置关闭。</p></details>
+      <details><summary>失败项能只重采吗？</summary><p class="a">能。失败明细里筛选可重试项，点「只重采失败项」不会重新搜索关键词。</p></details>
+      <details><summary>主地址失效后还会再试吗？</summary><p class="a">不浪费请求。404/410 记入死链表（30 天）；但备用副本仍活着时会继续用副本，不再整条丢弃。</p></details>
+
+      <h3>🪄 画质增强与细节修复</h3>
+      <details><summary>目标画质最高多少？</summary><p class="a">8K+（8192×4608），档位从 2K 到 8K+，默认 2K；每档有 <code>+</code> 版本留余量。大图页点「画质增强」会先让你选目标，只要没到 8K+ 都能继续放大。</p></details>
+      <details><summary>为什么高画质要跑好几轮？</summary><p class="a">一次把 2K 拉到 8K 会让插值/超分「猜」太多像素，边缘发糊、涂抹。现在拆成多轮小倍率渐进放大，轮间无损 PNG，最后一轮才锐化。</p></details>
+      <details><summary>内置增强和 AI 超分区别？</summary><p class="a">内置是 lanczos / cubic 插值，只增加像素不产生新细节；AI 会合成细节，但需要本地模型与显卡。</p></details>
+      <details><summary>模型那么多，我该选哪个？</summary><p class="a">默认只列推荐档（约 9 档，覆盖照片 / 风景 / 产品 / 文档 / CPU 兜底）。老权重收在「显示高级模型」里且写明该换成谁；不想挑就用「自动（识别内容与画质）」。</p></details>
+      <details><summary>图不糊但放大后还是发糊？</summary><p class="a">用独立的「锐化 / 去模糊」：不改分辨率，只找回被抹掉的边缘。灯箱工具栏、卡片悬浮按钮 / 右键、顶栏图标都能打开。默认「自动 · 最佳效果」：有 AI 权重按内容挑 NAFNet / Restormer 并翻转精修，否则走盲选模糊核的高质量反卷积（迭代 18–32 次）。16MP 本地档约十几秒，AI 档几十秒到几分钟，处理期间别关窗口；嫌慢可选「锐化 · 经典 USM」。</p></details>
+      <details><summary>增强会覆盖原图吗？可以撤销吗？</summary><p class="a">会覆盖写回，但写回前自动留备份，可用 Ctrl+Z 撤销一步；建议先开「非破坏性编辑」。</p></details>
+      <details><summary>批量增强跑到一半能停吗？</summary><p class="a">能。「停止增强」会立刻打断正在推理的那一张，不用等 8K 图跑完；已完成的图保持结果，任务卡如实显示成功 / 跳过 / 失败。</p></details>
+
+      <h3>🔄 更新</h3>
+      <details><summary>热更需要我点安装吗？</summary><p class="a">不需要。后台下载验签后自动停服、替换文件、用新文件重启并重载窗口，完成后才弹一条提示。</p></details>
+      <details><summary>热更会不会弹安装器 / 自动安装整包？</summary><p class="a">不会。热更只替换 <code>web/</code> 与 <code>server/</code> 的裸文件；Electron 与原生模块的改动必须走整包更新，由你自己下载安装。</p></details>
+      <details><summary>能不能关掉自动检查？</summary><p class="a">设置 → 关于 → 关闭「启动时自动检查更新」。手动点「检查热更」仍有效。</p></details>
+      <details><summary>热更失败会变砖吗？</summary><p class="a">不会。坏包隔离到 <code>hotfix/broken-*</code>，下次启动自动回退内置版本；连续两次未就绪的包会被判定坏包。</p></details>
+
+      <h3>⚡ 性能与 AI</h3>
+      <details><summary>为什么 AI 功能没走显卡？</summary><p class="a">transformers.js 的 WebGPU / DML 在一些机器上会原生崩溃（<code>0xC0000005</code>），JS 捕获不到，所以 CLIP / Swin2SR 默认走 CPU；裸 onnxruntime 会话（人脸、抠图）仍优先显卡，建会话失败回退 CPU。确认驱动稳定可用 <code>TUKU_GPU_TRANSFORMERS=1</code> 开启；原生崩溃后不会因版本升级自动重试。</p></details>
+      <details><summary>开发时服务崩了怎么办？</summary><p class="a"><code>npm run dev</code> / <code>dev:web</code> 已改为守护启动，服务退出自动退避重启并让前端整页刷新；原生崩溃会自动强制 CPU 并写状态文件。</p></details>
+      <details><summary>显卡为什么被禁用了？</summary><p class="a">状态文件在 <code>%APPDATA%\TuKu\data\ai\device-state.json</code>（开发态在仓库 <code>data/ai/</code>）。确认问题已修复后可手动删除该文件恢复尝试。</p></details>
+      <details><summary>AI 功能为什么是灰的？</summary><p class="a">本地模型未下载，或硬件不达门槛。设置 → 智能与画质里能看到对照表与一键下载。</p></details>
+      <details><summary>CLIP / 人脸模型有多大？</summary><p class="a">CLIP 图像塔约 150MB（文本塔另约 85MB，按需）；人脸 SCRFD 16.9MB + ArcFace 174MB。只用到某功能时才下载。</p></details>
+      <details><summary>为什么有的图片没有拍摄时间？</summary><p class="a">没有 EXIF 且文件时间不可读；时间线页提供「重建拍摄时间」按文件时间回填。</p></details>
+
+      <h3>📱 局域网与 API</h3>
+      <details><summary>手机连不上投送？</summary><p class="a">确认同一 Wi-Fi、应用内已开启局域网访问、防火墙允许端口；设置页有「自检」逐 IP 探测。</p></details>
+      <details><summary>只读分享链接安全吗？</summary><p class="a">令牌只存内存，重启即失效；可设密码、有效期、范围与是否允许下载。</p></details>
+      <details><summary><code>/api/v1</code> 怎么鉴权？</summary><p class="a"><code>Authorization: Bearer &lt;token&gt;</code>，token 分 read / write / ingest 三级权限，超限返回 403，不降级执行。</p></details>
+
+      <h3>🆘 还是不行</h3>
+      <div class="card" style="margin-top:10px">
+        <p style="margin:0">1. 看日志：<code>%APPDATA%\TuKu\desktop.log</code> 与 <code>server.log</code>。<br>
+        2. 设置 → 关于 → 生成诊断包。<br>
+        3. 带日志与复现步骤提 Issue：<a href="https://github.com/mr-awei/gallery/issues" target="_blank" rel="noopener noreferrer">github.com/mr-awei/gallery/issues</a>。</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.40　｜　<a href="#start">回到顶部</a>
+</footer>
+
+<script>
+  (function () {
+    // 带锚点打开时直接落位，不播放滚动动画（深链更可靠）
+    if (location.hash) {
+      var jump = document.querySelector(location.hash);
+      if (jump) {
+        var root = document.documentElement;
+        var prev = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
+        jump.scrollIntoView();
+        root.style.scrollBehavior = prev;
+      }
+    }
+
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    var targets = links.map(function (a) {
+      return document.querySelector(a.getAttribute('href'));
+    });
+
+    function setActive(id) {
+      links.forEach(function (a) {
+        a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+      });
+    }
+
+    if ('IntersectionObserver' in window) {
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) setActive(entry.target.id);
+        });
+      }, { rootMargin: '-70px 0px -72% 0px', threshold: 0 });
+      targets.forEach(function (t) { if (t) observer.observe(t); });
+    }
+
+    // 目录横向滚动时把当前项带进视野（窄屏）
+    links.forEach(function (a) {
+      a.addEventListener('click', function () {
+        var nav = a.parentNode;
+        if (nav.scrollWidth > nav.clientWidth) {
+          nav.scrollTo({ left: a.offsetLeft - 16, behavior: 'smooth' });
+        }
+      });
+    });
+  })();
+</script>
+
+</body>
+</html>

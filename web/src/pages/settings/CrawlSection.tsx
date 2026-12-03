@@ -55,7 +55,13 @@ export default function CrawlSection({
             <div className="switch-row" key={s.key} title={s.hint}>
               <span>
                 {s.label}
-                {s.needsCookie && <span className="src-hint">{i18n.t('k47d2f2f9')}</span>}
+                {/* 需要登录凭据的源（目前只有微博）：已保存 Cookie 就显示「已配置」，
+                    否则一直是「需配置」会让人以为内置登录白做了 */}
+                {s.needsCookie && (
+                  <span className={`src-hint${settings.hasWeiboCookie ? ' ok' : ''}`}>
+                    {settings.hasWeiboCookie ? i18n.t('kda208e9c') : i18n.t('k47d2f2f9')}
+                  </span>
+                )}
                 {s.hint && <div className="hint" style={{ marginTop: 2 }}>{s.hint}</div>}
               </span>
               <input type="checkbox" checked={!!settings.sources[s.key]} onChange={() => toggleSource(s.key)} />
@@ -79,7 +85,7 @@ export default function CrawlSection({
               onChange={(e) => setWbCookieDraft(e.target.value)}
             />
             <div className="hint">
-              推荐用上面的「打开内置浏览器登录」：登录成功后自动抓取并保存，无需手动复制。
+              推荐用上面的「打开内置浏览器登录」：登录成功后自动抓取并保存，并自动勾选上方「微博图片」源，无需手动复制。
               也可以手动获取：浏览器登录 weibo.com → 按 F12 → Network 面板随便点一个请求 →
               复制请求头里的 Cookie 整段粘到这里。Cookie 只存在本机且加密保存，
               不再回显到界面（此框留空保存 = 保持不变），仅用于让微博源以你的账号身份请求图片。

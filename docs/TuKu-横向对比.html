@@ -1,0 +1,1677 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TuKu 横向对比 · Eagle 与开源同类</title>
+<meta name="description" content="基于代码审阅的 TuKu 与 Eagle、Immich、PhotoPrism、LibrePhotos、digiKam、TagSpaces 多维横向对比。">
+<style>
+  :root{
+    --bg:#f7f8fa;--panel:#fff;--ink:#1d2030;--muted:#666b7d;--line:#e6e8ef;
+    --accent:#2563eb;--accent-soft:#eef4ff;--code-bg:#1f2333;--code-ink:#e9ecf8;
+    --green:#15803d;--green-soft:#e8f6ec;--amber:#b45309;--amber-soft:#fdf3e3;
+    --red:#b91c1c;--red-soft:#fdecec;--na:#9aa0b0;--shadow:0 8px 26px rgba(30,40,80,.06);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.75 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{background:#f1f3f9;color:#3b3f57;padding:2px 6px;border-radius:5px;
+    font:12.5px/1.6 "Cascadia Code",Consolas,monospace}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+
+  header.top{background:
+      radial-gradient(900px 320px at 8% -10%,#dbe9ff 0%,transparent 66%),
+      radial-gradient(760px 320px at 94% 0%,#ece1ff 0%,transparent 62%),
+      linear-gradient(180deg,#f7faff 0%,#f7f8fa 100%);
+    border-bottom:1px solid var(--line);padding:46px 0 40px}
+  .kicker{font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#5b6b8c;margin-bottom:10px}
+  h1{font-size:clamp(30px,4vw,44px);line-height:1.15;letter-spacing:-1px;margin:0 0 14px}
+  h1 span{color:var(--accent)}
+  .lead{font-size:17px;line-height:1.7;color:#4a4f63;max-width:860px;margin:0 0 20px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px}
+  .meta span{font-size:12.5px;font-weight:600;color:#3f4760;background:#fff;border:1px solid var(--line);
+    border-radius:999px;padding:5px 12px}
+
+  /* 首屏评分卡 */
+  .hero{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:30px;align-items:center}
+  .hero-score{position:relative;overflow:hidden;border-radius:18px;padding:18px 20px 16px;
+    background:linear-gradient(145deg,#16203c 0%,#1f3366 55%,#2b4a9b 100%);
+    color:#fff;box-shadow:0 18px 40px rgba(28,52,110,.28);border:1px solid #304b87}
+  .hero-score::after{content:"";position:absolute;right:-46px;top:-66px;width:190px;height:190px;border-radius:50%;
+    background:radial-gradient(circle,rgba(96,165,250,.45),transparent 66%)}
+  .hs-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10.5px;
+    letter-spacing:.09em;text-transform:uppercase;color:#b9cdf7;font-weight:800}
+  .hs-rank{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);border-radius:999px;
+    padding:2px 9px;letter-spacing:0;text-transform:none;color:#e6efff;white-space:nowrap}
+  .hs-big{display:flex;align-items:baseline;gap:6px;margin:6px 0 2px}
+  .hs-big b{font-size:58px;line-height:1;letter-spacing:-3px;font-variant-numeric:tabular-nums;
+    background:linear-gradient(92deg,#ffffff,#9ec5ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hs-big span{font-size:13px;color:#a9bde6}
+  .hs-sub{font-size:11.5px;color:#bac9e8;line-height:1.6;margin:0 0 6px}
+  .hs-bars{display:grid;gap:6px;margin:10px 0 4px}
+  .hs-row{display:grid;grid-template-columns:62px minmax(0,1fr) 26px;gap:8px;align-items:center;font-size:10.5px;color:#cfdcf5}
+  .hs-row i{display:block;height:6px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
+  .hs-row i b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#38bdf8,#818cf8)}
+  .hs-row em{font-style:normal;font-weight:800;color:#fff;text-align:right;font-variant-numeric:tabular-nums}
+  .hs-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  .hs-chips span{font-size:10.5px;font-weight:700;color:#dce8ff;background:rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:2px 7px}
+  .hs-chips span.dim{color:#fecaca;background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.32)}
+  .hs-foot{font-size:10px;color:#93a8cf;margin-top:9px;line-height:1.5}
+
+  .shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:32px;align-items:start;padding-top:30px;padding-bottom:80px}
+  .toc{position:sticky;top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px;box-shadow:var(--shadow);min-width:0}
+  .toc h4{margin:2px 6px 10px;font-size:11px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+  .toc a{display:block;padding:6px 9px;border-radius:8px;font-size:13px;font-weight:600;color:#545a70}
+  .toc a:hover{background:#f3f5fa;text-decoration:none;color:var(--accent)}
+  .toc a.active{background:var(--accent-soft);color:var(--accent)}
+  .toc .note{margin:12px 6px 0;padding-top:10px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--muted);line-height:1.6}
+
+  main{min-width:0}
+  section{margin:0 0 52px;scroll-margin-top:18px}
+  h2{font-size:24px;line-height:1.3;margin:0 0 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  h2 .no{font-size:12px;font-weight:800;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:2px 8px}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 16px}
+  h3{font-size:16px;margin:24px 0 8px}
+  p{margin:0 0 11px}
+  small{color:var(--muted)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px;box-shadow:var(--shadow);min-width:0}
+  .card h3{margin:0 0 6px;font-size:14.5px}
+  .card p{margin:0;color:#535a6e;font-size:13.5px}
+
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 14px;min-width:0}
+  .stat b{display:block;font-size:20px;letter-spacing:-.4px}
+  .stat span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel)}
+  .tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);background:var(--panel)}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #f0f2f7;vertical-align:top;line-height:1.55}
+  th{background:#f6f8fc;font-size:12px;font-weight:800;color:#3c4258;white-space:nowrap;position:sticky;top:0;z-index:1}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover td{background:#fbfcff}
+  td code{font-size:11.5px}
+
+  /* 能力矩阵 */
+  .matrix{min-width:860px;font-size:12.5px}
+  .matrix th:first-child,.matrix td:first-child{position:sticky;left:0;background:var(--panel);z-index:2;
+    box-shadow:1px 0 0 #eef0f6;min-width:190px}
+  .matrix thead th:first-child{background:#f6f8fc;z-index:3}
+  .matrix td{text-align:center;padding:8px 6px}
+  .matrix td:first-child{text-align:left;font-weight:600}
+  .matrix .pname{font-size:12px;color:var(--muted);font-weight:500;display:block}
+  .g{color:var(--green);font-weight:700}
+  .p{color:var(--amber);font-weight:700}
+  .n{color:#c2c6d2;font-weight:700}
+  .na{color:#c2c6d2}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 0;font-size:12.5px;color:#555c72}
+  .legend b{font-weight:700}
+  sup{color:var(--accent);font-weight:700;font-size:10px}
+
+  /* 配色：章节编号、卡片与分组表头 */
+  main > section:nth-of-type(4n+1) .no{background:#e8f0ff;color:#1d4ed8}
+  main > section:nth-of-type(4n+2) .no{background:#f1e9ff;color:#6d28d9}
+  main > section:nth-of-type(4n+3) .no{background:#e2f6f2;color:#0f766e}
+  main > section:nth-of-type(4n) .no{background:#fdf0e0;color:#b45309}
+  .card{background:linear-gradient(180deg,#fff,#fbfcff)}
+  .card:hover{box-shadow:0 10px 26px rgba(30,45,90,.10);border-color:#d7e2f7}
+  .stats .stat:nth-child(4n+1){border-top:3px solid #3b82f6}
+  .stats .stat:nth-child(4n+2){border-top:3px solid #8b5cf6}
+  .stats .stat:nth-child(4n+3){border-top:3px solid #14b8a6}
+  .stats .stat:nth-child(4n){border-top:3px solid #f59e0b}
+  .concl .card:nth-child(6n+1){border-left:3px solid #3b82f6}
+  .concl .card:nth-child(6n+2){border-left:3px solid #8b5cf6}
+  .concl .card:nth-child(6n+3){border-left:3px solid #14b8a6}
+  .concl .card:nth-child(6n+4){border-left:3px solid #f59e0b}
+  .concl .card:nth-child(6n+5){border-left:3px solid #ec4899}
+  .concl .card:nth-child(6n+6){border-left:3px solid #64748b}
+  .cats th.g0,.heat th.h0{background:#e8f0ff;color:#1d4ed8}
+  .cats th.g1,.heat th.h1{background:#f1e9ff;color:#6d28d9}
+  .cats th.g2,.heat th.h2{background:#e2f6f2;color:#0f766e}
+  .cats th.g3,.heat th.h3{background:#fdf0e0;color:#b45309}
+  .detail{margin:8px 0 0;padding:9px 14px;border-left:3px solid #c7d7fb;background:#fbfcff;
+    border-radius:0 8px 8px 0;font-size:12.5px;color:#565d72;line-height:1.75}
+  .detail p{margin:0 0 6px}
+  .detail p:last-child{margin:0}
+
+  .bars{display:grid;gap:9px;margin-top:14px}
+  .bar{display:grid;grid-template-columns:140px minmax(0,1fr) 54px;gap:10px;align-items:center;font-size:12.5px}
+  .bar .track{height:8px;background:#edf0f7;border-radius:99px;overflow:hidden}
+  .bar .fill{display:block;height:100%;width:0;background:#3b82f6;border-radius:99px}
+  .bar .val{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .bar.me{font-weight:700}
+  .bar.me .fill{background:#1d4ed8}
+
+  /* 综合评分 */
+  .presets{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+  .preset{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 13px;cursor:pointer;
+    font:600 12.5px/1.3 inherit;color:#4b5165;text-align:left}
+  .preset:hover{border-color:#b9c8ea}
+  .preset.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .preset small{display:block;font-size:10.5px;font-weight:500;opacity:.75;margin-top:1px}
+  .rank{display:grid;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:14px 16px;box-shadow:var(--shadow)}
+  .rank-row{display:grid;grid-template-columns:24px 116px minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:13px}
+  .rank-row .rk{font-weight:800;color:#9aa0b0;font-variant-numeric:tabular-nums}
+  .rank-row .nm{display:flex;align-items:center;gap:7px;font-weight:600;white-space:nowrap}
+  .rank-row .nm i{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+  .rank-row .track{height:9px;background:#eef1f8;border-radius:99px;overflow:hidden}
+  .rank-row .fill{display:block;height:100%;border-radius:99px;background:#94a3b8}
+  .rank-row .sc{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:#4b5165}
+  .rank-row.me .nm,.rank-row.me .sc{color:var(--accent)}
+  .rank-row.me .fill{background:var(--accent)}
+  .weights{display:grid;gap:6px}
+  .weight-row{display:grid;grid-template-columns:82px minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:12px;color:#4b5165}
+  .weight-row .wt{height:5px;background:#eef1f8;border-radius:99px;overflow:hidden}
+  .weight-row .wt i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#60a5fa,#2563eb)}
+  .weight-row b{text-align:right}
+  .weight-row b{font-variant-numeric:tabular-nums;color:#2b3048}
+  .radar{width:100%;height:auto;display:block}
+  .radar text{font-family:inherit}
+  .radar .ring{fill:none;stroke:#e8ebf3;stroke-width:1}
+  .radar .axis{stroke:#e3e7f1;stroke-width:1}
+  .radar .lab{fill:#555c72;font-size:10px;font-weight:600}
+  .radar .val{fill:#9aa0b0;font-size:9px}
+  .heat{min-width:860px;font-size:12.5px}
+  .heat th,.heat td{text-align:center;padding:7px 8px}
+  .heat th:first-child,.heat td:first-child{text-align:left;white-space:nowrap;position:sticky;left:0;background:var(--panel);z-index:2;box-shadow:1px 0 0 #eef0f6}
+  .heat thead th:first-child{background:#f6f8fc;z-index:3}
+  .heat .cell{font-weight:700;font-variant-numeric:tabular-nums}
+  .cats{min-width:680px;font-size:12.5px}
+  .cats th:first-child,.cats td:first-child{text-align:left;white-space:nowrap;position:sticky;left:0;background:var(--panel);z-index:2;box-shadow:1px 0 0 #eef0f6}
+  .cats thead th:first-child{background:#f6f8fc;z-index:3}
+  .cats .cell{font-weight:700;font-variant-numeric:tabular-nums}
+  .cats tr.me td:first-child{font-weight:800;color:var(--accent)}
+  .cats tr.me .total{color:var(--accent)}
+  .heat tr.me td:first-child{font-weight:800;color:var(--accent)}
+  .heat tr.me .total{color:var(--accent)}
+  .heat .total,.cats .total{font-weight:800;color:#1e3a8a}
+  .heat .dot,.cats .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .score-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:#6b7186;margin-top:8px}
+  .score-legend b{color:#3f4760}
+  .leaders{display:grid;grid-template-columns:repeat(auto-fit,minmax(172px,1fr));gap:8px;margin-top:10px}
+  .leader{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:0}
+  .leader .dim{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+  .leader .who{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+  .leader .who i{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+  .leader .who em{font-style:normal;color:var(--accent);margin-left:auto;font-variant-numeric:tabular-nums}
+
+  /* 弱点与优化路线 */
+  .sev{display:inline-block;padding:2px 9px;border-radius:6px;font-size:11.5px;font-weight:800}
+  .sev.high{background:#fdecec;color:#b91c1c}
+  .sev.mid{background:#fdf3e3;color:#b45309}
+  .sev.low{background:#eef1f7;color:#5b6478}
+  .risk-table{min-width:840px}
+  .risk-table td:nth-child(1){color:#9aa0b0;font-weight:700;white-space:nowrap}
+  .risk-table td:nth-child(3){font-size:12px;color:#5b6478}
+  .risk-table td:nth-child(6){white-space:nowrap;font-weight:700;color:var(--accent)}
+  .roadmap{min-width:880px}
+  .roadmap td{vertical-align:top;padding:8px}
+  .roadmap td:first-child{font-weight:700;white-space:nowrap}
+  .pill{display:block;background:#f4f7ff;border:1px solid #dce6fb;border-radius:7px;padding:5px 8px;font-size:11.5px;line-height:1.5;color:#39415a;margin:4px 0}
+  .pill b{display:block;color:#1e40af;font-size:11px;margin-bottom:1px}
+  .pill code{background:none;padding:0;color:#1e40af;font-size:11px}
+  .pill.dim{background:#f6f7fa;border-color:#e8eaf1;color:#8b90a3}
+  .accept{min-width:760px}
+
+  .note{border-left:3px solid var(--accent);background:#f4f7ff;padding:10px 14px;border-radius:0 10px 10px 0;font-size:13px;margin:12px 0}
+  .note.warn{border-color:#d97706;background:#fff9ef}
+  .note.ok{border-color:#15803d;background:#f2fbf5}
+
+  .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);min-width:0}
+  .panel h3{margin:0 0 8px;font-size:14px}
+  .panel ul{margin:0;padding-left:18px;font-size:13px;line-height:1.75;color:#4b5165}
+  .panel li{margin:4px 0}
+  .panel.good{border-top:3px solid #16a34a}
+  .panel.bad{border-top:3px solid #d97706}
+  .panel.risk{border-top:3px solid #dc2626}
+
+  .quad{width:100%;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);display:block}
+  .quad text{font-family:inherit}
+  .quad .axis{fill:#6b7186;font-size:11px;font-weight:600}
+  .quad .grid-line{stroke:#eef0f6;stroke-width:1}
+  .quad .axis-line{stroke:#c9cede;stroke-width:1.4}
+  .quad .dot-label{fill:#333a4e;font-size:11px;font-weight:600}
+  .quad .item{fill:#fff;stroke-width:2}
+
+  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--muted);font-size:12.5px}
+  footer h4{margin:0 0 8px;color:#3f4760;font-size:13px}
+  footer ul{margin:0 0 18px;padding-left:18px;line-height:1.9}
+
+  /* 可视化：3D 架构 / 流程图 / 组合条 */
+  .viz{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);min-width:0;margin:12px 0}
+  .viz h4{margin:0 0 8px;font-size:13px;color:#3c4258}
+  .viz .cap,.cap{font-size:11.5px;color:var(--muted);margin:8px 0 0}
+  .vizgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:12px;align-items:stretch;margin:12px 0}
+  .stage3d{position:relative;height:286px;display:grid;place-items:center;perspective:1100px;overflow:hidden;
+    background:radial-gradient(circle at 50% 34%,#fbfcff 0%,#f0f4fb 72%);border:1px solid var(--line);border-radius:10px}
+  .stack3d{position:relative;width:230px;height:160px;transform-style:preserve-3d;
+    transform:rotateX(58deg) rotateZ(-36deg);animation:spin3d 16s ease-in-out infinite}
+  .stage3d:hover .stack3d{animation-play-state:paused}
+  .stack3d .plate{position:absolute;left:50%;top:50%;border-radius:12px;border:1px solid}
+  .stack3d .p-data{width:212px;height:150px;margin:-75px 0 0 -106px;transform:translateZ(0);
+    background:rgba(148,163,184,.20);border-color:#c3ccdd;box-shadow:0 12px 22px rgba(30,50,100,.10)}
+  .stack3d .p-srv{width:188px;height:132px;margin:-66px 0 0 -94px;transform:translateZ(46px);
+    background:rgba(59,130,246,.18);border-color:#a9c2f1;box-shadow:0 12px 22px rgba(30,50,100,.12)}
+  .stack3d .p-shell{width:160px;height:112px;margin:-56px 0 0 -80px;transform:translateZ(92px);
+    background:rgba(37,99,235,.26);border-color:#8fb0ee;box-shadow:0 12px 22px rgba(30,50,100,.14)}
+  @keyframes spin3d{0%,100%{transform:rotateX(58deg) rotateZ(-48deg)}50%{transform:rotateX(54deg) rotateZ(-26deg)}}
+  .layer-key{display:grid;gap:9px;align-content:center;font-size:12.5px}
+  .layer-key .lk{display:grid;grid-template-columns:10px minmax(0,1fr);gap:8px;align-items:start;color:#4b5165}
+  .layer-key .lk i{width:10px;height:10px;border-radius:3px;margin-top:5px}
+  .layer-key .lk b{display:block;color:#2b3048;font-size:12.5px}
+  .chiprow{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+  .chip{font-size:11.5px;font-weight:600;color:#3f4760;background:#f6f8fc;border:1px solid var(--line);border-radius:7px;padding:4px 9px;white-space:nowrap}
+  .chip.on{background:#eef4ff;border-color:#c7d7fb;color:#1e40af}
+  .chip.off{background:#fbfcfe;color:#b7bccb;border-style:dashed}
+  .flow{width:100%;height:auto;display:block;margin-top:6px}
+  .flow text{font-family:inherit}
+  .flow .node{fill:#f8faff;stroke:#dbe4f7;stroke-width:1.2}
+  .flow .node.me{fill:#eef4ff;stroke:#9db9f2}
+  .flow .nt{fill:#39415a;font-size:10.5px;font-weight:700}
+  .flow .ns{fill:#8b90a3;font-size:9px}
+  .flow .edge{fill:none;stroke:#ccd5e8;stroke-width:1.3}
+  .flow .anim{fill:none;stroke:#2563eb;stroke-width:1.8;stroke-dasharray:5 9;animation:dash 1.3s linear infinite}
+  .flow .head{fill:#ccd5e8}
+  @keyframes dash{to{stroke-dashoffset:-28}}
+  .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+  .chain .ar{color:#b7bccb;font-weight:800}
+  .cmp2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+  .cmp2 .box{background:#f8faff;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:12.5px;color:#4b5165}
+  .cmp2 .box b{display:block;color:#2b3048;margin-bottom:2px}
+  .ladder{width:100%;font-size:12.5px;background:#fff;min-width:520px}
+  .ladder th,.ladder td{padding:6px 8px;border-bottom:1px solid #f0f2f7;text-align:left}
+  .ladder th{background:#f8faff;font-size:11.5px}
+  .ladder td:not(:first-child){text-align:center}
+  .ok{color:#15803d;font-weight:800}
+  .no{color:#c2c6d2;font-weight:800}
+  .part{color:#b45309;font-weight:800}
+  .stacked{display:flex;height:34px;border-radius:9px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .stacked span{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden}
+  .stacked .s-web{background:#2563eb;flex:0 0 43.7%}
+  .stacked .s-srv{background:#3b82f6;flex:0 0 39.7%}
+  .stacked .s-test{background:#7c3aed;flex:0 0 7.9%}
+  .stacked .s-el{background:#0ea5e9;flex:0 0 4.5%}
+  .stacked .s-sc{background:#94a3b8;flex:0 0 4.2%}
+  .stack-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 14px;margin-top:10px;font-size:12px;color:#4b5165}
+  .stack-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+  .duo{display:grid;gap:7px;margin-top:4px}
+  .duo-row{display:grid;grid-template-columns:92px minmax(0,1fr) 30px minmax(0,1fr) 30px;gap:8px;align-items:center;font-size:12px;color:#4b5165}
+  .duo-row .dbar{height:7px;background:#eef1f8;border-radius:99px;overflow:hidden}
+  .duo-row .dbar i{display:block;height:100%;background:#2563eb;border-radius:99px}
+  .duo-row .dbar.e i{background:#0f172a}
+  .duo-row .dv{text-align:right;font-variant-numeric:tabular-nums;color:#6b7186}
+  .duo-legend{display:flex;gap:14px;font-size:11.5px;color:#6b7186;margin-top:8px}
+  .duo-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+  .sev-chart{width:150px;height:150px}
+  .sev-chart text{font-family:inherit}
+  .sev-key{display:grid;gap:6px;align-content:center;font-size:12.5px;color:#4b5165}
+  .sev-key .sk{display:flex;align-items:center;gap:8px}
+  .sev-key .sk i{width:10px;height:10px;border-radius:3px}
+  .sev-key .sk b{margin-left:auto;color:#2b3048;font-variant-numeric:tabular-nums}
+  .phasegrid{display:grid;gap:6px;margin-top:10px}
+  .phasegrid .prow{display:grid;grid-template-columns:104px repeat(3,minmax(0,1fr));gap:6px;align-items:stretch;font-size:11.5px}
+  .phasegrid .prow > b{font-size:12px;color:#3c4258;display:flex;align-items:center}
+  .phasegrid .cellx{border-radius:7px;padding:6px 8px;line-height:1.45;border:1px solid #e3e9f7;background:#fafbfe;color:#8b90a3}
+  .phasegrid .cellx.p0{background:#dbeafe;border-color:#a8c4f8;color:#1e3a8a;font-weight:700}
+  .phasegrid .cellx.p1{background:#eff5ff;border-color:#cddcfb;color:#1e40af}
+  .phasegrid .cellx.p2{background:#f8faff;border-color:#e6ecf9;color:#4b5563}
+  .phasegrid .hd{font-size:11px;font-weight:800;color:#5b6478;padding:0 2px}
+  @media (prefers-reduced-motion:reduce){.stack3d{animation:none}.flow .anim{animation:none}}
+  @media (max-width:760px){.vizgrid{grid-template-columns:1fr}.cmp2{grid-template-columns:1fr}.stage3d{height:250px}
+    .viz{overflow-x:auto}.flow{min-width:560px}}
+
+  @media (max-width:980px){
+    .shell{grid-template-columns:1fr;gap:18px;padding-top:16px}
+    .toc{position:sticky;top:0;z-index:30;padding:8px;border-radius:0 0 12px 12px}
+    .toc h4,.toc .note{display:none}
+    .toc nav{display:flex;gap:4px;overflow-x:auto}
+    .toc a{white-space:nowrap;font-size:12.5px;padding:6px 10px}
+    section{scroll-margin-top:62px}
+    .cols,.grid.two{grid-template-columns:1fr}
+    .hero{grid-template-columns:1fr;gap:20px}
+    .hero-score{max-width:440px}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .leaders{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .bar{grid-template-columns:96px minmax(0,1fr) 48px}
+  }
+  @media (max-width:520px){.stats{grid-template-columns:1fr}.leaders{grid-template-columns:1fr}}
+  @media print{
+    .toc{display:none}.shell{grid-template-columns:1fr}
+    body{background:#fff}.card,.panel,.tw,.step{box-shadow:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap hero">
+    <div class="hero-main">
+      <div class="kicker">代码审阅 × 横向评测 · 2026-12</div>
+      <h1>TuKu 与 <span>Eagle</span> 及开源同类的横向对比</h1>
+      <p class="lead">基于对本仓库约 13.7 万行代码的静态审阅，选取 6 个代表性同类项目，先按 18 项能力逐条对照，再收拢成 4 组、12 个维度打分（0–10），并给出三套权重下的排行。结论先行：TuKu 是少见的「本地素材工作台 + 画质工具」组合，但仍是 Windows 单机、单人使用、早期生态。</p>
+      <div class="meta">
+        <span>审阅版本 v1.2.40</span>
+        <span>代码约 137,000 行</span>
+        <span>对比项目 7 个</span>
+        <span>能力对照 18 项</span>
+        <span>十二维评分 0–10</span>
+        <span>对比日期 2026-12-03</span>
+      </div>
+    </div>
+    <aside class="hero-score" aria-label="TuKu 综合评分速览">
+      <div class="hs-top"><span>综合评分 · 12 维加权</span><span class="hs-rank">7 个项目中第 1</span></div>
+      <div class="hs-big"><b>7.9</b><span>/ 10</span></div>
+      <p class="hs-sub">综合均衡口径居首；换到家庭相册口径掉到第 4，强项与短板都很集中。</p>
+      <div class="hs-bars">
+        <div class="hs-row"><span>综合均衡</span><i><b style="width:79%"></b></i><em>7.9</em></div>
+        <div class="hs-row"><span>素材工作流</span><i><b style="width:87%"></b></i><em>8.7</em></div>
+        <div class="hs-row"><span>家庭相册</span><i><b style="width:69%"></b></i><em>6.9</em></div>
+      </div>
+      <div class="hs-chips">
+        <span>采集 9.5</span><span>检索 9.5</span><span>画质 9.5</span><span class="dim">多端 3.5</span><span class="dim">协作 4.0</span>
+      </div>
+      <div class="hs-foot">分数为编辑判断（0–10），权重可切换；详见 04 综合评分。</div>
+    </aside>
+  </div>
+</header>
+
+<div class="wrap shell">
+  <aside class="toc">
+    <h4>目录</h4>
+    <nav>
+      <a href="#summary">01 结论速览</a>
+      <a href="#method">02 对象与方法</a>
+      <a href="#profile">03 项目画像</a>
+      <a href="#score">04 综合评分</a>
+      <a href="#position">05 定位坐标</a>
+      <a href="#matrix">06 能力矩阵</a>
+      <a href="#deep">07 分维度深评</a>
+      <a href="#eagle">08 与 Eagle 对比</a>
+      <a href="#oss">09 与开源阵营</a>
+      <a href="#verdict">10 弱点与对策</a>
+      <a href="#choose">11 优化路线</a>
+    </nav>
+    <div class="note">✔ 功能存在性判断<br>不代表质量或性能排名</div>
+  </aside>
+
+  <main>
+
+    <!-- 01 -->
+    <section id="summary">
+      <h2><span class="no">01</span>结论速览</h2>
+      <p class="sub">先给结论，后面逐项给证据。</p>
+
+      <div class="grid two concl">
+        <div class="card"><h3>1. 品类不同，不只是「另一个图库」</h3><p>Immich / PhotoPrism / LibrePhotos 是<strong>自托管相册</strong>，重心是家庭照片、手机备份与多用户共享；Eagle 与 TuKu 是<strong>素材工作台</strong>，重心是收集、整理、检索与二次加工。</p></div>
+        <div class="card"><h3>2. 画质链路是稀缺能力</h3><p>在对比对象中，只有 TuKu 把「超分 2K→8K+ / 锐化去模糊 / 抠图 / 消除 / 拼图」做成一条可批量、可中止的本地链路；其余项目至多提供基础裁剪调色。</p></div>
+        <div class="card"><h3>3. 采集 + 检索 + 去重闭环</h3><p>10 个图片源批量采集、浏览器插件单张收藏、pHash / DINOv2 / CLIP / SigLIP 多通道检索与去重，是 TuKu 相对开源相册最明显的差异点。</p></div>
+        <div class="card"><h3>4. 代价是平台与协作</h3><p>发布物只有 Windows x64；没有原生移动端、没有多用户与权限体系，分享依赖局域网与临时令牌。需要多人或跨设备时，Immich 一类方案更合适。</p></div>
+        <div class="card"><h3>5. 工程质量高于「个人脚本」</h3><p>721 条单测、152 条冒烟、四套类型检查、视觉回归、百万行基准、签名热更与看门狗——这套工程化在同类个人项目中少见，但仍低于 Immich / PhotoPrism 的社区与发布体系。</p></div>
+        <div class="card"><h3>6. 许可与生态是最大不确定性</h3><p>仓库公开但许可为 All Rights Reserved，不能自由 fork 或商用；社区规模、插件生态与长期维护者数量都远小于成熟开源项目。</p></div>
+      </div>
+
+      <div class="note" id="headline"></div>
+      <div class="note ok"><strong>一句话选型：</strong>设计师 / 运营 / 自媒体做<strong>本地素材收集与画质加工</strong>，TuKu 与 Eagle 同赛道，TuKu 多采集与增强、Eagle 多平台与成熟度；家庭照片与多人共享，选 Immich / PhotoPrism；摄影 RAW 管理与精修，选 digiKam + 专业后期。</div>
+    </section>
+
+    <!-- 02 -->
+    <section id="method">
+      <h2><span class="no">02</span>对比对象与方法</h2>
+      <p class="sub">不是「谁更强」的跑分，而是「谁更适合什么场景」的结构化对照。</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>项目</th><th>形态与定位</th><th>许可 / 成本</th><th>本次对比中的角色</th></tr></thead>
+          <tbody>
+            <tr><td><strong>TuKu 图库</strong></td><td>Windows 桌面素材工作台（Electron + 本地服务），强调采集、检索、画质与壁纸</td><td>公开仓库，All Rights Reserved；免费使用</td><td>被评测对象</td></tr>
+            <tr><td><strong>Eagle</strong></td><td>Windows / macOS 桌面素材管理，设计师主流选择；4.0 引入 AI 搜索、模型套件与 MCP</td><td>闭源买断制（第三方渠道约 ¥229，以官网为准）</td><td>商业基准线</td></tr>
+            <tr><td><strong>Immich</strong></td><td>自托管照片 / 视频管理，移动端优先，多用户</td><td>AGPL-3.0；无付费墙功能，可选终身授权</td><td>开源相册阵营代表</td></tr>
+            <tr><td><strong>PhotoPrism</strong></td><td>自托管照片管理，Docker 部署，AI 标签 / 地点 / 人脸</td><td>社区版 AGPL；另有付费版与 Docker Plus 镜像</td><td>开源相册阵营</td></tr>
+            <tr><td><strong>LibrePhotos</strong></td><td>自托管照片管理，Django + React，人脸 / 物体 / 语义搜索</td><td>MIT</td><td>开源相册阵营</td></tr>
+            <tr><td><strong>digiKam</strong></td><td>KDE 桌面照片管理，RAW、批处理、人脸与插件体系成熟</td><td>GPL 系开源</td><td>传统桌面照片管理基准</td></tr>
+            <tr><td><strong>TagSpaces</strong></td><td>桌面 + Web 的文件标签与知识管理，标签跟随文件</td><td>Lite 版 AGPL-3.0，插件多为 MIT</td><td>文件型标签方案基准</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid two" style="margin-top:12px">
+        <div class="card"><h3>数据口径</h3><p>TuKu 的数字来自本仓库静态统计（行数、路由、表结构、测试、模型与样式表）与实跑校验；竞品信息来自各项目官方功能页 / 文档（2026-12 检索）。未对竞品做安装实测与性能跑分；综合评分是编辑判断，权重可切换，不声称客观排名。</p></div>
+        <div class="card"><h3>符号含义</h3><p><span class="g">✔</span> 原生支持 ｜ <span class="p">◐</span> 部分支持或需变通 ｜ <span class="n">✘</span> 不支持 ｜ <span class="na">—</span> 不适用。<strong>只表示功能是否存在，不代表实现质量、速度或稳定性。</strong></p></div>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section id="profile">
+      <h2><span class="no">03</span>项目画像：代码里看到了什么</h2>
+      <p class="sub">先看硬指标，再看结构。统计范围：<code>server/</code>、<code>web/src/</code>、<code>electron/</code>、<code>test/</code>、<code>scripts/</code>。</p>
+
+      <div class="stats">
+        <div class="stat"><b>137k</b><span>源码总行数（含测试与脚本）</span></div>
+        <div class="stat"><b>400</b><span>Express 路由处理器</span></div>
+        <div class="stat"><b>41</b><span>SQLite 建表语句</span></div>
+        <div class="stat"><b>721</b><span>单元测试（152 冒烟 / 15 基准）</span></div>
+        <div class="stat"><b>27</b><span>模型注册表条目</span></div>
+        <div class="stat"><b>10</b><span>图片采集源</span></div>
+        <div class="stat"><b>23 / 20</b><span>水印样式 / 相框样式</span></div>
+        <div class="stat"><b>9 类</b><span>素材类型（图 / 视频 / 音频 / 字体 / PDF / Office / 3D / 设计 / RAW）</span></div>
+      </div>
+
+      <h3>代码构成（按行数）</h3>
+      <div class="viz">
+        <div class="stacked" role="img" aria-label="代码行数构成：web/src 59,820 行、server 54,395 行、test 10,812 行、electron 6,115 行、脚本约 5,858 行">
+          <span class="s-web">web/src 44%</span>
+          <span class="s-srv">server 40%</span>
+          <span class="s-test">test 8%</span>
+          <span class="s-el" title="electron 6,115 行，4.5%"></span>
+          <span class="s-sc" title="scripts 等约 5,858 行，4.2%"></span>
+        </div>
+        <div class="stack-legend">
+          <span><i style="background:#2563eb"></i>前端 web/src · 59,820 行 / 226 文件</span>
+          <span><i style="background:#3b82f6"></i>服务端 server · 54,395 行 / 227 文件</span>
+          <span><i style="background:#7c3aed"></i>测试 test · 10,812 行 / 102 文件</span>
+          <span><i style="background:#0ea5e9"></i>桌面壳 electron · 6,115 行 / 37 文件</span>
+          <span><i style="background:#94a3b8"></i>脚本与配置 · 约 5,858 行</span>
+        </div>
+        <div class="cap">前端与服务端体量接近 1:1，说明这不是「一个壳包着脚本」，而是有独立后端的产品；测试占比 8%，在个人项目中偏高。</div>
+      </div>
+
+      <h3>结构拆解</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>层</th><th>规模</th><th>审阅印象</th></tr></thead>
+          <tbody>
+            <tr><td>服务端 <code>server/</code></td><td>227 文件 / 54,395 行；36 个路由模块</td><td>按域拆分清晰；<code>server/lib</code> 沉淀了大量纯函数模块（规划、判定、度量），是测试能铺开的前提</td></tr>
+            <tr><td>前端 <code>web/src/</code></td><td>226 文件 / 59,820 行；16 个页面</td><td>最大文件 1,571 行（<code>Gallery.tsx</code>），未见失控巨兽；但页面与浮层数量多，状态管理复杂度高</td></tr>
+            <tr><td>桌面壳 <code>electron/</code></td><td>37 文件 / 6,115 行</td><td>主进程只做窗口、托盘、服务进程自愈、IPC 闸门与热更切换，边界守得住</td></tr>
+            <tr><td>测试 <code>test/</code></td><td>102 文件 / 10,812 行</td><td>纯函数断言 + 子进程契约（假 spawn）+ 视觉回归，分层是认真的</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>代码审阅的三个正面信号</h3>
+      <div class="grid">
+        <div class="card"><h3>安全边界写进了模块</h3><p><code>safe-path</code> / <code>safe-url</code> / 插件清单白名单 / API scope + 审计日志 / 热更逐文件 sha256，不是散落在路由里的 if。</p></div>
+        <div class="card"><h3>长任务可中止</h3><p>增强、采集、人脸扫描都走 job + SSE；<code>AbortSignal</code> 贯穿到子进程，取消能立刻 kill 正在推理的那一张。</p></div>
+        <div class="card"><h3>数据安全默认值</h3><p>写回前备份、原子写、可撤销、非破坏性编辑可选；数据库升级前 <code>VACUUM INTO</code> 快照，失败即中止。</p></div>
+      </div>
+
+      <div class="note warn"><strong>审阅也发现小偏差：</strong>现有文档写「417 路由 / 100 个测试文件」，实测为 400 个路由处理器、102 个测试文件；水印 23 与相框 20 则准确。属文档口径漂移，不影响功能，但说明版本化数字最好由脚本生成（本项目已有 <code>doc-stats</code>，可扩大统计面）。</div>
+    </section>
+
+    <!-- 04 综合评分 -->
+    <section id="score">
+      <h2><span class="no">04</span>综合评分：12 个维度，三套权重</h2>
+      <p class="sub">把能力拆成 4 组、12 个二级维度，按 0–10 打分，再按用途加权。切换权重，排行与总分实时重算——没有唯一正确的排名，只有适合你场景的排名。</p>
+
+      <div class="presets" id="presets">
+        <button class="preset active" data-profile="balanced">综合均衡<small>全场景平均</small></button>
+        <button class="preset" data-profile="workflow">素材工作流<small>采集 · 检索 · 画质优先</small></button>
+        <button class="preset" data-profile="family">家庭相册<small>多端 · 共享 · 稳定优先</small></button>
+      </div>
+
+      <div class="rank" id="rank"></div>
+      <div class="score-legend">
+        <span><b>10</b> 该维度标杆</span><span><b>8–9</b> 强</span><span><b>6–7</b> 可用</span><span><b>4–5</b> 弱</span><span><b>≤3</b> 缺失</span>
+      </div>
+
+      <h3 style="margin-top:18px">各维度领先者（原始分）</h3>
+      <div class="leaders" id="leaders"></div>
+
+      <div class="grid two" style="margin-top:14px">
+        <div class="card">
+          <h3>12 维能力雷达（原始分）</h3>
+          <svg class="radar" id="radar" viewBox="0 0 520 440" role="img" aria-label="十二维能力雷达图"></svg>
+          <div class="legend" id="radarLegend"></div>
+        </div>
+        <div class="card">
+          <h3>当前权重</h3>
+          <div class="weights" id="weights"></div>
+          <div class="note" style="margin:12px 0 0">权重改变总分与排序，不改变各维度的原始分。雷达固定展示四个代表产品的原始分，便于看「形状」差异。</div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:22px">分组均分（4 组 × 7 产品）</h3>
+      <div class="tw">
+        <table class="cats" id="cats">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top:22px">12 维明细热力表</h3>
+      <div class="tw">
+        <table class="heat" id="heat">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h3>12 个维度分别看什么（评分口径）</h3>
+      <div class="tw" style="margin:10px 0 4px">
+        <table>
+          <thead><tr><th>维度</th><th>看什么</th><th>主要依据</th></tr></thead>
+          <tbody>
+            <tr><td>采集与导入</td><td>网络批量采集、浏览器插件、拖拽与相机导入</td><td>采集源数量、批采流程、死链与失败重采</td></tr>
+            <tr><td>组织与标签</td><td>标签、文件夹、智能规则、相册、人物与地点归集</td><td>规则表达力、批量操作、层级结构</td></tr>
+            <tr><td>检索与去重</td><td>关键词、颜色、语义、以图搜图、重复与近似重复</td><td>检索通道数、去重粒度、查询方式</td></tr>
+            <tr><td>AI 识别</td><td>内容分类、人脸聚类、语义嵌入、OCR</td><td>本地模型数量、离线程度、覆盖任务</td></tr>
+            <tr><td>画质与增强</td><td>超分、锐化去模糊、抠图、消除、拼图</td><td>是否有成体系的本地画质链路</td></tr>
+            <tr><td>格式与预览</td><td>图片、视频、音频、RAW、PDF、Office、3D、设计文件</td><td>类型覆盖、预览质量、是否需外部工具</td></tr>
+            <tr><td>多端覆盖</td><td>Windows / macOS / Linux、移动端、Web 访问</td><td>原生客户端与移动 App 的可用性</td></tr>
+            <tr><td>共享与协作</td><td>账号与权限、相册共享、链接、局域网投送</td><td>多用户能力、分享范围与时效控制</td></tr>
+            <tr><td>更新与运维</td><td>自动更新、数据迁移、备份、回滚</td><td>更新通道、失败恢复、是否需要运维</td></tr>
+            <tr><td>扩展与 API</td><td>开放 API、插件、MCP、自动化脚本</td><td>API 面与权限、插件生态、文档</td></tr>
+            <tr><td>安全与隐私</td><td>数据边界、加密、权限、审计、遥测</td><td>是否本地优先、可否审计、攻击面</td></tr>
+            <tr><td>成熟度与许可</td><td>发布历史、社区、文档、许可与成本</td><td>项目年限、社区规模、许可能否自由使用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note warn"><strong>评分是编辑判断，不是实测跑分。</strong>依据是能力矩阵、代码审阅与官方功能文档；同一分数在不同产品上的实现深度可能不同。请勿把总分当作采购或迁移的唯一依据。</div>
+    </section>
+
+    <!-- 05 -->
+    <section id="position">
+      <h2><span class="no">05</span>定位坐标：它们其实不在同一个象限</h2>
+      <p class="sub">横轴是部署形态（本地单机 → 自托管服务），纵轴是使用重心（素材生产工作流 → 照片归档与回忆）。位置为定性判断。</p>
+
+      <svg class="quad" viewBox="0 0 720 430" role="img" aria-label="同类工具定位象限图">
+        <defs>
+          <marker id="ax" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="#c9cede"/>
+          </marker>
+        </defs>
+        <line class="grid-line" x1="60" y1="120" x2="660" y2="120"/>
+        <line class="grid-line" x1="60" y1="220" x2="660" y2="220"/>
+        <line class="grid-line" x1="60" y1="320" x2="660" y2="320"/>
+        <line class="grid-line" x1="200" y1="40" x2="200" y2="380"/>
+        <line class="grid-line" x1="360" y1="40" x2="360" y2="380"/>
+        <line class="grid-line" x1="520" y1="40" x2="520" y2="380"/>
+        <line class="axis-line" x1="60" y1="380" x2="670" y2="380" marker-end="url(#ax)"/>
+        <line class="axis-line" x1="60" y1="390" x2="60" y2="34" marker-end="url(#ax)"/>
+        <text class="axis" x="365" y="412" text-anchor="middle">部署形态：本地单机 → 自托管 / 多用户</text>
+        <text class="axis" x="24" y="210" transform="rotate(-90 24 210)" text-anchor="middle">使用重心：素材创作 → 照片归档</text>
+
+        <circle class="item" cx="150" cy="120" r="7" fill="#2563eb" stroke="#2563eb"/>
+        <text class="dot-label" x="150" y="103" text-anchor="middle">TuKu</text>
+        <circle class="item" cx="96" cy="78" r="7" fill="#0f172a" stroke="#0f172a"/>
+        <text class="dot-label" x="96" y="61" text-anchor="middle">Eagle</text>
+        <circle class="item" cx="120" cy="300" r="7" fill="#16a34a" stroke="#16a34a"/>
+        <text class="dot-label" x="120" y="283" text-anchor="middle">digiKam</text>
+        <circle class="item" cx="88" cy="228" r="7" fill="#7c3aed" stroke="#7c3aed"/>
+        <text class="dot-label" x="88" y="211" text-anchor="middle">TagSpaces</text>
+
+        <circle class="item" cx="548" cy="238" r="7" fill="#dc2626" stroke="#dc2626"/>
+        <text class="dot-label" x="548" y="221" text-anchor="middle">Immich</text>
+        <circle class="item" cx="606" cy="186" r="7" fill="#d97706" stroke="#d97706"/>
+        <text class="dot-label" x="606" y="169" text-anchor="middle">PhotoPrism</text>
+        <circle class="item" cx="510" cy="300" r="7" fill="#0891b2" stroke="#0891b2"/>
+        <text class="dot-label" x="510" y="283" text-anchor="middle">LibrePhotos</text>
+
+        <text class="axis" x="68" y="372" opacity=".65">单人 · 离线</text>
+        <text class="axis" x="596" y="372" opacity=".65">团队 · 服务</text>
+      </svg>
+
+      <div class="grid" style="margin-top:12px">
+        <div class="card"><h3>TuKu 与 Eagle 同象限</h3><p>都是「本地库 + 素材工作流」，差别在 TuKu 把采集、画质、壁纸、局域网做进产品，Eagle 把跨平台、素材类型广度与插件生态做得更成熟。</p></div>
+        <div class="card"><h3>自托管相册是另一条路线</h3><p>Immich / PhotoPrism / LibrePhotos 解决「照片在服务器、家人在手机上」的问题，强在多端与共享，弱在素材采集与二次加工。</p></div>
+        <div class="card"><h3>digiKam 与 TagSpaces 各自极端</h3><p>digiKam 偏 RAW 与摄影后期管理；TagSpaces 偏「标签跟随文件」的知识库。二者都无意做画质增强或网络采集。</p></div>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section id="matrix">
+      <h2><span class="no">06</span>能力矩阵</h2>
+      <p class="sub">18 个能力项 × 7 个项目。横向滚动查看；首列固定。<sup>1</sup> Eagle 4.0 起提供 AI 搜索与模型套件；<sup>2</sup> LibrePhotos 提供 Windows / macOS 应用；<sup>3</sup> TagSpaces 以 Web/PWA 方式移动访问。</p>
+
+      <div class="tw">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>能力维度</th>
+              <th>TuKu<span class="pname">v1.2.40</span></th>
+              <th>Eagle<span class="pname">4.0</span></th>
+              <th>Immich<span class="pname">自托管</span></th>
+              <th>PhotoPrism<span class="pname">自托管</span></th>
+              <th>LibrePhotos<span class="pname">自托管</span></th>
+              <th>digiKam<span class="pname">桌面</span></th>
+              <th>TagSpaces<span class="pname">桌面</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>本地离线可用</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td></tr>
+            <tr><td>桌面客户端</td>
+              <td data-v="0.5"><span class="p">◐</span><sup>Win</sup></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="na"><span class="na">—</span></td><td data-v="na"><span class="na">—</span></td>
+              <td data-v="1"><span class="g">✔</span><sup>2</sup></td><td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td></tr>
+            <tr><td>多用户 / 权限</td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>手机 App / 移动端</td>
+              <td data-v="0.5"><span class="p">◐</span><sup>网页上传</sup></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span><sup>PWA</sup></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0.5"><span class="p">◐</span><sup>3</sup></td></tr>
+            <tr><td>多源关键词批量采集</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0.5"><span class="p">◐</span></td></tr>
+            <tr><td>浏览器插件采集</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="1"><span class="g">✔</span></td></tr>
+            <tr><td>本地语义搜索</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span><sup>1</sup></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>以图搜图 / 相似检索</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>感知哈希去重</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>人脸检测与聚类</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>本地超分 / 画质增强</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>锐化 / 去模糊</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>水印 / 相框 / 拼图</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>无限画布 / 情绪板</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>壁纸 / 屏保</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0"><span class="n">✘</span></td></tr>
+            <tr><td>局域网投送 / 分享链接</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="0"><span class="n">✘</span></td><td data-v="0.5"><span class="p">◐</span></td></tr>
+            <tr><td>开放 API / 插件 / MCP</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="1"><span class="g">✔</span></td></tr>
+            <tr><td>后台自动更新</td>
+              <td data-v="1"><span class="g">✔</span></td><td data-v="1"><span class="g">✔</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td>
+              <td data-v="0.5"><span class="p">◐</span></td><td data-v="0.5"><span class="p">◐</span></td><td data-v="1"><span class="g">✔</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="legend">
+        <span><b class="g">✔</b> 原生支持</span>
+        <span><b class="p">◐</b> 部分 / 需变通</span>
+        <span><b class="n">✘</b> 不支持</span>
+        <span><b class="na">—</b> 不适用</span>
+      </div>
+
+      <h3>覆盖度（由矩阵自动汇总，不含「不适用」）</h3>
+      <div class="bars" id="coverage"></div>
+      <div class="note">覆盖度只回答「功能是否齐全」，不回答「好不好用」。例如 TuKu 覆盖度高，但多用户与移动端两项为空；Immich 覆盖度中等，却在多端与共享上远强于 TuKu。</div>
+    </section>
+
+    <!-- 06 -->
+    <section id="deep">
+      <h2><span class="no">07</span>分维度深评</h2>
+      <p class="sub">以图为主：结构、流程与对比条在前，推导长句放在图下的浅色证据块里，不折叠、不隐藏。动效由 CSS / SVG 完成，不依赖外部 GIF 或视频文件。</p>
+
+      <h3>7.1 部署形态与数据主权</h3>
+      <p>TuKu 是「桌面壳 + 本机服务 + 本地数据」的三层结构，服务只绑 <code>127.0.0.1</code>，断网可用。</p>
+      <div class="vizgrid">
+        <div class="stage3d" role="img" aria-label="TuKu 三层结构示意：上层 Electron 桌面壳、中层本机服务、下层数据与模型">
+          <div class="stack3d">
+            <div class="plate p-data"></div>
+            <div class="plate p-srv"></div>
+            <div class="plate p-shell"></div>
+          </div>
+        </div>
+        <div class="layer-key">
+          <div class="lk"><i style="background:#2563eb"></i><div><b>Electron 桌面壳</b>窗口、托盘、服务自愈、IPC 闸门与热更切换</div></div>
+          <div class="lk"><i style="background:#60a5fa"></i><div><b>本机服务</b>随机 token 鉴权；SQLite / sharp / AI 在独立子进程</div></div>
+          <div class="lk"><i style="background:#94a3b8"></i><div><b>数据与模型</b>库、缩略图、模型、备份都在 <code>%APPDATA%\TuKu</code></div></div>
+          <div class="chiprow">
+            <span class="chip on">离线可用</span><span class="chip on">数据不出本机</span>
+            <span class="chip off">跨设备 ✘</span><span class="chip off">多人协作 ✘</span>
+          </div>
+        </div>
+      </div>
+      <div class="cap" style="margin:-4px 0 10px">三维示意：上为桌面壳、中为本机服务、下为数据与模型；鼠标悬停可暂停旋转。</div>
+      <div class="cmp2">
+        <div class="box"><b>本地阵营</b>TuKu / Eagle / digiKam / TagSpaces：数据主权最强，代价是跨设备与协作能力弱。</div>
+        <div class="box"><b>自托管阵营</b>Immich / PhotoPrism / LibrePhotos：把「访问」做成服务，部署门槛与安全责任转移给用户。</div>
+      </div>
+      <div class="detail">
+        <p>TuKu 是「桌面壳 + 本机服务」：Electron 只管窗口与系统能力，SQLite / sharp / AI 在独立子进程，服务只绑 <code>127.0.0.1</code> 并用随机 token 鉴权。库、缩略图、模型、备份都在 <code>%APPDATA%\TuKu</code>，断网可用。Eagle、digiKam、TagSpaces 同属本地阵营；Immich 等则要求一台常开的服务器与 Docker 运维。</p>
+        <p>本地阵营的数据主权最强，但跨设备与多人协作弱；自托管阵营把「访问」做成了服务，代价是部署门槛与安全责任转移给用户。</p>
+      </div>
+
+      <h3>7.2 素材范围与采集</h3>
+      <p>9 类素材都能入库，10 个图片源支持关键词批采——这是 TuKu 相对开源相册最明显的差异。</p>
+      <div class="viz">
+        <h4>可入库的素材类型</h4>
+        <div class="chiprow">
+          <span class="chip on">图片</span><span class="chip on">视频</span><span class="chip on">音频</span>
+          <span class="chip on">字体</span><span class="chip on">PDF</span><span class="chip on">Office</span>
+          <span class="chip on">3D</span><span class="chip on">设计文件</span><span class="chip on">RAW</span>
+        </div>
+        <h4 style="margin-top:14px">10 个采集源（关键词 × 源 × 页数）</h4>
+        <div class="chiprow">
+          <span class="chip">必应</span><span class="chip">百度</span><span class="chip">搜狗</span><span class="chip">360</span>
+          <span class="chip">堆糖</span><span class="chip">Wallhaven</span><span class="chip">Wikimedia</span>
+          <span class="chip">微博</span><span class="chip">豆瓣</span><span class="chip">贴吧</span>
+        </div>
+        <svg class="flow" viewBox="0 0 720 108" role="img" aria-label="采集流程：十个图片源进入批采队列，死链重采，pHash 去重后入库">
+          <defs><marker id="a2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ccd5e8"/></marker></defs>
+          <rect class="node me" x="8" y="28" width="128" height="54" rx="9"/>
+          <text class="nt" x="72" y="50" text-anchor="middle">10 个图片源</text>
+          <text class="ns" x="72" y="67" text-anchor="middle">关键词 × 页数</text>
+
+          <rect class="node" x="152" y="28" width="128" height="54" rx="9"/>
+          <text class="nt" x="216" y="50" text-anchor="middle">批采队列</text>
+          <text class="ns" x="216" y="67" text-anchor="middle">并发 · 可中止</text>
+
+          <rect class="node" x="296" y="28" width="128" height="54" rx="9"/>
+          <text class="nt" x="360" y="50" text-anchor="middle">死链重采</text>
+          <text class="ns" x="360" y="67" text-anchor="middle">记忆失败项</text>
+
+          <rect class="node" x="440" y="28" width="128" height="54" rx="9"/>
+          <text class="nt" x="504" y="50" text-anchor="middle">pHash 去重</text>
+          <text class="ns" x="504" y="67" text-anchor="middle">全图 + 主体</text>
+
+          <rect class="node" x="584" y="28" width="128" height="54" rx="9"/>
+          <text class="nt" x="648" y="50" text-anchor="middle">入库</text>
+          <text class="ns" x="648" y="67" text-anchor="middle">类型判别 · 标签</text>
+
+          <line class="edge" x1="136" y1="55" x2="148" y2="55" marker-end="url(#a2)"/>
+          <line class="edge" x1="280" y1="55" x2="292" y2="55" marker-end="url(#a2)"/>
+          <line class="edge" x1="424" y1="55" x2="436" y2="55" marker-end="url(#a2)"/>
+          <line class="edge" x1="568" y1="55" x2="580" y2="55" marker-end="url(#a2)"/>
+          <line class="anim" x1="136" y1="55" x2="148" y2="55"/>
+          <line class="anim" x1="280" y1="55" x2="292" y2="55"/>
+          <line class="anim" x1="424" y1="55" x2="436" y2="55"/>
+          <line class="anim" x1="568" y1="55" x2="580" y2="55"/>
+        </svg>
+        <div class="cap">动效表示批采任务的流转方向；失败项会记忆并可单独重采，不需要整批重跑。</div>
+      </div>
+      <div class="detail">
+        <p>TuKu 的素材类型不止图片：视频、音频、字体、PDF、Office、3D、设计文件（psd / ai / sketch / fig 等）与 RAW 都有独立的类型判别与入库策略，部分格式以图标或文件内嵌预览呈现，接近 Eagle 的「多格式素材库」。RAW 不做拜耳解码，而是抽文件内嵌预览，因此支持面广、成本低，但无法替代 RAW 冲图软件。</p>
+        <p>采集是 TuKu 的独有强项：必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 微博 / 豆瓣 / 贴吧，支持关键词 × 源 × 页数批量下载、死链记忆、主备地址切换、失败项单独重采。对比对象里，只有 Eagle 与 TagSpaces 提供浏览器插件式收藏，没有同类「关键词批采」。</p>
+      </div>
+
+      <h3>7.3 检索与去重</h3>
+      <p>四条检索通道汇入同一个排序，再用 pHash 与主体哈希兜底查重。</p>
+      <div class="viz">
+        <svg class="flow" viewBox="0 0 720 200" role="img" aria-label="检索：关键词 FTS、颜色、DINOv2、CLIP/SigLIP 四通道融合排序后输出结果">
+          <defs><marker id="a3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ccd5e8"/></marker></defs>
+
+          <rect class="node" x="8" y="12" width="182" height="36" rx="8"/>
+          <text class="nt" x="20" y="35">关键词 FTS</text>
+          <text class="ns" x="182" y="35" text-anchor="end">标题 / 标签</text>
+
+          <rect class="node" x="8" y="58" width="182" height="36" rx="8"/>
+          <text class="nt" x="20" y="81">颜色</text>
+          <text class="ns" x="182" y="81" text-anchor="end">OKLab · 调色板</text>
+
+          <rect class="node" x="8" y="104" width="182" height="36" rx="8"/>
+          <text class="nt" x="20" y="127">实例向量</text>
+          <text class="ns" x="182" y="127" text-anchor="end">DINOv2</text>
+
+          <rect class="node" x="8" y="150" width="182" height="36" rx="8"/>
+          <text class="nt" x="20" y="173">语义向量</text>
+          <text class="ns" x="182" y="173" text-anchor="end">CLIP / SigLIP</text>
+
+          <rect class="node me" x="304" y="66" width="150" height="70" rx="10"/>
+          <text class="nt" x="379" y="93" text-anchor="middle">融合与排序</text>
+          <text class="ns" x="379" y="110" text-anchor="middle">加权 · 阈值</text>
+          <text class="ns" x="379" y="124" text-anchor="middle">pHash 兜底</text>
+
+          <rect class="node" x="522" y="66" width="190" height="70" rx="10"/>
+          <text class="nt" x="617" y="93" text-anchor="middle">结果</text>
+          <text class="ns" x="617" y="110" text-anchor="middle">关键词 / 相似 / 重复</text>
+          <text class="ns" x="617" y="124" text-anchor="middle">三视图编码取平均</text>
+
+          <path class="edge" d="M190,30 C250,30 270,78 300,86" marker-end="url(#a3)"/>
+          <path class="edge" d="M190,76 C240,76 270,90 300,94" marker-end="url(#a3)"/>
+          <path class="edge" d="M190,122 C240,122 270,108 300,106" marker-end="url(#a3)"/>
+          <path class="edge" d="M190,168 C250,168 270,120 300,114" marker-end="url(#a3)"/>
+          <path class="edge" d="M454,101 L518,101" marker-end="url(#a3)"/>
+          <path class="anim" d="M190,30 C250,30 270,78 300,86"/>
+          <path class="anim" d="M190,76 C240,76 270,90 300,94"/>
+          <path class="anim" d="M190,122 C240,122 270,108 300,106"/>
+          <path class="anim" d="M190,168 C250,168 270,120 300,114"/>
+          <path class="anim" d="M454,101 L518,101"/>
+        </svg>
+        <div class="cap">去重不止全图 pHash：白底商品图会先去背景再做主体哈希，降低电商图的误判。</div>
+      </div>
+      <div class="detail">
+        <p>TuKu 把检索拆成四条通道：关键词 FTS、颜色（OKLab + 调色板覆盖度）、实例向量（DINOv2 small / base）、语义向量（CLIP / SigLIP），并以 pHash 兜底；查询图会编码「整图 + 翻转 + 中心裁切」三个视图再平均。去重除全图 pHash 外，还做了「白底商品图去背景后再哈希」的主体哈希，针对电商图库的误判场景。</p>
+        <p>Immich / LibrePhotos 的语义搜索成熟且面向大众；PhotoPrism 强在标签、地点与筛选器；digiKam 的图像相似度与重复查找偏传统算法。TuKu 的向量组合更「工程化」，但缺少公开的检索质量基准，实际效果仍取决于模型与阈值调校。</p>
+      </div>
+
+      <h3>7.4 AI 与画质：最不对称的一项</h3>
+      <p>不是单点功能，而是一条可批量、可中止、写回前备份的本地链路。</p>
+      <div class="viz">
+        <svg class="flow" viewBox="0 0 720 108" role="img" aria-label="画质链路：内容识别、选模型、降噪、超分、贴合、锐化编码">
+          <defs><marker id="a4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ccd5e8"/></marker></defs>
+
+          <rect class="node me" x="6" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="60" y="49" text-anchor="middle">内容识别</text>
+          <text class="ns" x="60" y="66" text-anchor="middle">9 类</text>
+
+          <rect class="node" x="126" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="180" y="49" text-anchor="middle">选模型</text>
+          <text class="ns" x="180" y="66" text-anchor="middle">按类型</text>
+
+          <rect class="node" x="246" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="300" y="49" text-anchor="middle">降噪</text>
+          <text class="ns" x="300" y="66" text-anchor="middle">按需</text>
+
+          <rect class="node" x="366" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="420" y="49" text-anchor="middle">超分</text>
+          <text class="ns" x="420" y="66" text-anchor="middle">分块 · 多轮</text>
+
+          <rect class="node" x="486" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="540" y="49" text-anchor="middle">精确贴合</text>
+          <text class="ns" x="540" y="66" text-anchor="middle">边缘对齐</text>
+
+          <rect class="node" x="606" y="26" width="108" height="56" rx="9"/>
+          <text class="nt" x="660" y="49" text-anchor="middle">锐化编码</text>
+          <text class="ns" x="660" y="66" text-anchor="middle">写回前备份</text>
+
+          <line class="edge" x1="114" y1="54" x2="122" y2="54" marker-end="url(#a4)"/>
+          <line class="edge" x1="234" y1="54" x2="242" y2="54" marker-end="url(#a4)"/>
+          <line class="edge" x1="354" y1="54" x2="362" y2="54" marker-end="url(#a4)"/>
+          <line class="edge" x1="474" y1="54" x2="482" y2="54" marker-end="url(#a4)"/>
+          <line class="edge" x1="594" y1="54" x2="602" y2="54" marker-end="url(#a4)"/>
+          <line class="anim" x1="114" y1="54" x2="122" y2="54"/>
+          <line class="anim" x1="234" y1="54" x2="242" y2="54"/>
+          <line class="anim" x1="354" y1="54" x2="362" y2="54"/>
+          <line class="anim" x1="474" y1="54" x2="482" y2="54"/>
+          <line class="anim" x1="594" y1="54" x2="602" y2="54"/>
+        </svg>
+        <div class="cap">周边还有本地抠图（U-2-Net / BiRefNet）、内容感知消除、5 种拼图版式、Windows 离线 OCR 与 EPUB 阅读。增强、采集、人脸扫描都走 job + SSE，可随时取消。</div>
+      </div>
+
+      <div class="tw" style="margin-top:10px">
+        <table class="ladder">
+          <thead><tr><th>同类是否有这条链路</th><th>TuKu</th><th>Eagle</th><th>Immich</th><th>PhotoPrism</th><th>LibrePhotos</th><th>digiKam</th><th>TagSpaces</th></tr></thead>
+          <tbody>
+            <tr><td>本地超分（2K→8K+）</td><td class="ok">✔</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td></tr>
+            <tr><td>锐化 / 去模糊</td><td class="ok">✔</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="part">◐</td><td class="no">✘</td></tr>
+            <tr><td>抠图 / 内容消除</td><td class="ok">✔</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td></tr>
+            <tr><td>水印 / 相框 / 拼图</td><td class="ok">✔</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="part">◐</td><td class="no">✘</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note warn"><strong>需要克制：</strong>超分与去模糊的质量结论目前主要来自项目自测（如 16MP 反卷积约 13 秒、PSNR +2.19dB），缺少与 Topaz / Lightroom 的盲测对照，对外表述宜标注测试条件与素材来源。</div>
+      <div class="detail">
+        <p>TuKu 的 AI 不是单点功能，而是一条链路：内容识别（9 类）→ 选模型 → 按需降噪 → 分块或多轮超分 → 精确贴合 → 锐化编码；细节修复另有盲选 PSF 的反卷积与 AI 翻转 TTA。周边还有本地抠图、内容感知消除、拼图、离线 OCR、EPUB 阅读。</p>
+        <p>对比对象中，Immich / PhotoPrism / LibrePhotos 的 AI 集中在「识别与搜索」，不做生成式增强；digiKam 有锐化滤镜但没有超分链路；Eagle 4.0 的 AI 搜索与模型套件更偏「接入外部模型」，而非本地画质加工。这是 TuKu 最难被替代的部分，也是最应该被公开评测的部分。</p>
+      </div>
+
+      <h3>7.5 组织、创作与分享</h3>
+      <p>组织与创作是长板，分享是明显短板。</p>
+      <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0">
+        <div class="stat"><b>9</b><span>组织维度：标签 / 智能文件夹 / 清单 / 书签 / 保存筛选 / 时间线 / 地点 / 人物 / 堆叠</span></div>
+        <div class="stat"><b>23</b><span>水印样式</span></div>
+        <div class="stat"><b>20</b><span>相框样式</span></div>
+        <div class="stat"><b>5</b><span>拼图版式 + 无限画布 / 壁纸屏保</span></div>
+      </div>
+      <div class="viz">
+        <h4>分享能力阶梯</h4>
+        <div class="tw" style="border:none;box-shadow:none">
+          <table class="ladder">
+            <thead><tr><th>能力</th><th>TuKu</th><th>Immich</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>局域网扫码投送</td><td class="ok">✔</td><td class="ok">✔</td><td>手机在同一网络即可上传</td></tr>
+              <tr><td>只读链接（密码 / 时限 / 范围）</td><td class="ok">✔</td><td class="ok">✔</td><td>临时分享够用</td></tr>
+              <tr><td>账号与权限体系</td><td class="no">✘</td><td class="ok">✔</td><td>多人长期使用的前提</td></tr>
+              <tr><td>相册共享与协作</td><td class="no">✘</td><td class="ok">✔</td><td>家庭 / 团队场景刚需</td></tr>
+              <tr><td>公网访问</td><td class="no">✘</td><td class="ok">✔</td><td>需要服务器与域名</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="cap">TuKu 的分享是「一次性投送」，不是「长期共享」；这正是 7.1 里面向单机设计的必然结果。</div>
+      </div>
+      <div class="detail">
+        <p>组织侧，TuKu 有标签、智能文件夹、清单、书签、保存筛选、时间线、地点、人物、堆叠与收件箱；创作侧有 23 种水印、20 种相框、无限画布、拼图与壁纸 / 屏保。对比对象里，Eagle 的标签与文件夹体验成熟但缺少画质与壁纸；digiKam 的批处理与 RAW 工作流更专业；相册类项目的相册 / 共享更成熟。</p>
+        <p>分享是 TuKu 的短板：只有局域网扫码上传与只读链接（可设密码、时限、范围），没有账号体系、相册协作或公网访问。需要「发给家人长期看」时，Immich / PhotoPrism 明显更合适。</p>
+      </div>
+
+      <h3>7.6 扩展性与自动化</h3>
+      <p><code>/api/v1</code> 三级权限 + 插件市场 + MCP，在个人项目里相当完整；缺的是生态规模。</p>
+      <div class="viz">
+        <h4>API 权限与插件链路</h4>
+        <div class="chiprow" style="margin-top:0">
+          <span class="chip on">read</span><span class="chip on">write</span><span class="chip on">ingest</span>
+          <span class="chip">限流</span><span class="chip">审计日志</span>
+        </div>
+        <div class="chain" style="margin-top:12px">
+          <span class="chip">下载</span><span class="ar">→</span>
+          <span class="chip">校验</span><span class="ar">→</span>
+          <span class="chip">原子安装</span><span class="ar">→</span>
+          <span class="chip">白名单能力</span><span class="ar">→</span>
+          <span class="chip on">子进程隔离运行</span>
+        </div>
+        <div class="cap">同一套接口还支撑 MCP stdio 服务与 Eagle 4 <code>.library</code> 反向导出；400 个路由处理器已有自动生成的 <code>/api/docs</code>。</div>
+      </div>
+      <div class="detail">
+        <p>TuKu 提供 <code>/api/v1</code> Bearer Token 三级权限（read / write / ingest）、限流与审计，插件以白名单能力在子进程隔离运行，还有插件市场（下载校验、原子安装）与 MCP stdio 服务；甚至能反向导出 Eagle 4 的 <code>.library</code>。这在个人项目里相当完整。</p>
+        <p>但生态刚起步：<code>plugins/</code> 目前只有少量示例，第三方插件与文档规模无法与 Eagle 插件生态、TagSpaces 扩展体系相比。API 面已到 400 个处理器，自动生成的 <code>/api/docs</code> 缓解了文档过期，但仍缺少对外契约测试与版本化策略。</p>
+      </div>
+
+      <h3>7.7 更新、运维与规模</h3>
+      <p>两条更新通道：热更走签名与逐文件校验，Electron 与原生模块走整包。</p>
+      <div class="viz">
+        <svg class="flow" viewBox="0 0 720 168" role="img" aria-label="更新双通道：热更含签名校验、逐文件 sha256、原子切换、看门狗回退；整包走 NSIS 后重启生效">
+          <defs><marker id="a7" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ccd5e8"/></marker></defs>
+
+          <text class="ns" x="8" y="14" style="font-size:10px;font-weight:700;fill:#5b6478">热更通道 · web/ 与 server/</text>
+          <rect class="node me" x="6" y="22" width="150" height="48" rx="8"/>
+          <text class="nt" x="81" y="43" text-anchor="middle">签名校验</text>
+          <text class="ns" x="81" y="59" text-anchor="middle">公钥验签</text>
+
+          <rect class="node" x="174" y="22" width="150" height="48" rx="8"/>
+          <text class="nt" x="249" y="43" text-anchor="middle">逐文件 sha256</text>
+          <text class="ns" x="249" y="59" text-anchor="middle">清单比对</text>
+
+          <rect class="node" x="342" y="22" width="150" height="48" rx="8"/>
+          <text class="nt" x="417" y="43" text-anchor="middle">原子切换</text>
+          <text class="ns" x="417" y="59" text-anchor="middle">坏包隔离</text>
+
+          <rect class="node" x="510" y="22" width="150" height="48" rx="8"/>
+          <text class="nt" x="585" y="43" text-anchor="middle">看门狗回退</text>
+          <text class="ns" x="585" y="59" text-anchor="middle">失败自动还原</text>
+
+          <line class="edge" x1="156" y1="46" x2="170" y2="46" marker-end="url(#a7)"/>
+          <line class="edge" x1="324" y1="46" x2="338" y2="46" marker-end="url(#a7)"/>
+          <line class="edge" x1="492" y1="46" x2="506" y2="46" marker-end="url(#a7)"/>
+          <line class="anim" x1="156" y1="46" x2="170" y2="46"/>
+          <line class="anim" x1="324" y1="46" x2="338" y2="46"/>
+          <line class="anim" x1="492" y1="46" x2="506" y2="46"/>
+
+          <text class="ns" x="8" y="104" style="font-size:10px;font-weight:700;fill:#5b6478">整包通道 · Electron 与原生模块</text>
+          <rect class="node" x="6" y="112" width="150" height="48" rx="8"/>
+          <text class="nt" x="81" y="133" text-anchor="middle">NSIS 安装包</text>
+          <text class="ns" x="81" y="149" text-anchor="middle">版本号对齐</text>
+
+          <rect class="node" x="174" y="112" width="150" height="48" rx="8"/>
+          <text class="nt" x="249" y="133" text-anchor="middle">重启生效</text>
+          <text class="ns" x="249" y="149" text-anchor="middle">安装向导</text>
+
+          <line class="edge" x1="156" y1="136" x2="170" y2="136" marker-end="url(#a7)"/>
+          <line class="anim" x1="156" y1="136" x2="170" y2="136"/>
+        </svg>
+        <div class="cap">对比自托管项目的 <code>docker pull</code> + 数据迁移，桌面热更对普通用户更友好，但热更链路本身也是攻击面。</div>
+      </div>
+      <div class="chiprow">
+        <span class="chip">百万行基准脚本</span><span class="chip">缩略图 256 桶</span>
+        <span class="chip">FTS</span><span class="chip">int16 量化向量</span>
+        <span class="chip off">缺 10 万 / 100 万张公开实测</span>
+      </div>
+      <div class="detail">
+        <p>TuKu 的更新分两条：<code>web/</code> 与 <code>server/</code> 走签名热更（逐文件 sha256、坏包隔离、看门狗回退），Electron 与原生模块走 NSIS 整包。对比自托管项目「docker pull + 迁移」的运维方式，桌面热更对普通用户更友好；但热更链路本身也增加了攻击面与测试成本。</p>
+        <p>规模上，TuKu 有百万行级基准脚本、缩略图 256 桶、FTS 与 int16 量化向量，设计目标明确；但缺少公开的「10 万 / 100 万张实测报告」。Immich / PhotoPrism 在社区里已有大量大规模部署案例，可信度更高。</p>
+      </div>
+
+      <h3>7.8 许可、成本与成熟度</h3>
+      <p>许可自由度决定「能不能改、能不能商用」，这是 TuKu 最大的非技术风险。</p>
+      <div class="viz">
+        <h4>许可自由度（0 = 完全闭源，5 = 宽松许可）</h4>
+        <div class="bars">
+          <div class="bar"><span>TuKu</span><span class="track"><span class="fill" style="width:20%;background:#2563eb"></span></span><span class="val">1</span></div>
+          <div class="bar"><span>Eagle</span><span class="track"><span class="fill" style="width:2%;background:#0f172a"></span></span><span class="val">0</span></div>
+          <div class="bar"><span>Immich</span><span class="track"><span class="fill" style="width:60%;background:#dc2626"></span></span><span class="val">3</span></div>
+          <div class="bar"><span>PhotoPrism</span><span class="track"><span class="fill" style="width:60%;background:#d97706"></span></span><span class="val">3</span></div>
+          <div class="bar"><span>LibrePhotos</span><span class="track"><span class="fill" style="width:100%;background:#0891b2"></span></span><span class="val">5</span></div>
+          <div class="bar"><span>digiKam</span><span class="track"><span class="fill" style="width:60%;background:#16a34a"></span></span><span class="val">3</span></div>
+          <div class="bar"><span>TagSpaces</span><span class="track"><span class="fill" style="width:60%;background:#7c3aed"></span></span><span class="val">3</span></div>
+        </div>
+        <div class="cap">TuKu 源码可见但为 All Rights Reserved：可查看与使用，不能自由 fork、再分发或商用改造；AGPL / GPL 是 copyleft，衍生分发需同许可；MIT 最宽松。</div>
+      </div>
+      <div class="cmp2">
+        <div class="box"><b>现实影响</b>社区贡献与插件生态难以形成；企业采用会有合规顾虑。</div>
+        <div class="box"><b>可选路径</b>核心开源 + 商业版，或源码可见但限制再分发，并补齐 LICENSE / CONTRIBUTING。</div>
+      </div>
+      <div class="detail">
+        <p>Eagle 是一次买断的闭源商业软件；Immich（AGPL）、PhotoPrism（社区版 AGPL）、LibrePhotos（MIT）、digiKam（GPL）、TagSpaces（Lite AGPL）都允许学习、修改与自部署。TuKu 仓库公开但许可为 All Rights Reserved：可以查看与使用，但不能自由 fork、再分发或商用改造。</p>
+        <p>这带来两个现实影响：一是社区贡献与生态难以形成，二是企业采用会有合规顾虑。若希望长期发展，许可策略需要明确（例如核心开源 + 商业版、或源码可见但限制再分发）。</p>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section id="eagle">
+      <h2><span class="no">08</span>与 Eagle 的正面对比</h2>
+      <p class="sub">最接近的竞品。两者都做本地素材库，但产品重心不同。</p>
+
+      <div class="viz">
+        <h4>TuKu vs Eagle：12 维里的六条分水岭</h4>
+        <div class="duo">
+          <div class="duo-row"><span>采集与导入</span><span class="dbar"><i style="width:95%"></i></span><span class="dv">9.5</span><span class="dbar e"><i style="width:85%"></i></span><span class="dv">8.5</span></div>
+          <div class="duo-row"><span>检索与去重</span><span class="dbar"><i style="width:95%"></i></span><span class="dv">9.5</span><span class="dbar e"><i style="width:70%"></i></span><span class="dv">7.0</span></div>
+          <div class="duo-row"><span>AI 识别</span><span class="dbar"><i style="width:95%"></i></span><span class="dv">9.5</span><span class="dbar e"><i style="width:55%"></i></span><span class="dv">5.5</span></div>
+          <div class="duo-row"><span>画质与增强</span><span class="dbar"><i style="width:95%"></i></span><span class="dv">9.5</span><span class="dbar e"><i style="width:20%"></i></span><span class="dv">2.0</span></div>
+          <div class="duo-row"><span>多端覆盖</span><span class="dbar"><i style="width:35%"></i></span><span class="dv">3.5</span><span class="dbar e"><i style="width:45%"></i></span><span class="dv">4.5</span></div>
+          <div class="duo-row"><span>扩展与 API</span><span class="dbar"><i style="width:85%"></i></span><span class="dv">8.5</span><span class="dbar e"><i style="width:90%"></i></span><span class="dv">9.0</span></div>
+        </div>
+        <div class="duo-legend"><span><i style="background:#2563eb"></i>TuKu</span><span><i style="background:#0f172a"></i>Eagle</span></div>
+        <div class="cap">蓝条在左、黑条在右，长度即分数（0–10）。画质与多端是两条反向的分水岭。</div>
+      </div>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>维度</th><th>TuKu v1.2.40</th><th>Eagle 4.0</th></tr></thead>
+          <tbody>
+            <tr><td>平台</td><td>Windows 10/11 x64（已配置 macOS / Linux 构建目标，但未发布）</td><td>Windows 10+ / macOS 10.15+</td></tr>
+            <tr><td>价格</td><td>免费（All Rights Reserved）</td><td>买断制（第三方渠道约 ¥229，终身更新，以官网为准）</td></tr>
+            <tr><td>素材类型</td><td>图片 / 视频 / 音频 / 字体 / PDF / Office / 3D / 设计 / RAW</td><td>图片 / 视频 / 音频 / 字体 / 3D / 设计文件，类型覆盖成熟</td></tr>
+            <tr><td>采集</td><td>10 源关键词批量采集 + 浏览器插件 + 死链记忆</td><td>浏览器插件收藏 + 拖拽导入，无关键词批采</td></tr>
+            <tr><td>检索</td><td>FTS + 颜色 + DINOv2 + CLIP/SigLIP + pHash；多视图查询</td><td>标签 / 文件夹 / 颜色 / AI 搜索（4.0 起，模型套件可接外部模型）</td></tr>
+            <tr><td>去重</td><td>全图 pHash + 主体哈希 + CLIP 查重</td><td>基础重复检测</td></tr>
+            <tr><td>画质</td><td>2K→8K+ 超分、锐化去模糊、抠图、消除、拼图、OCR</td><td>无同类本地画质链路</td></tr>
+            <tr><td>创作</td><td>23 水印 / 20 相框 / 无限画布 / 壁纸屏保</td><td>标签、文件夹、情绪板式整理；无壁纸与画质工具</td></tr>
+            <tr><td>分享</td><td>局域网扫码上传、只读链接（密码 / 时限 / 范围）</td><td>以导出与网盘同步为主，无内置局域网投送</td></tr>
+            <tr><td>扩展</td><td>Open API v1 + 插件市场 + MCP + Eagle 库导出</td><td>成熟插件体系、API、MCP / Skill 接入 AI Agent</td></tr>
+            <tr><td>更新</td><td>签名热更 + NSIS 整包，后台自动生效</td><td>桌面应用自动更新</td></tr>
+            <tr><td>成熟度</td><td>个人项目，社区小；工程质量高但 bus factor 低</td><td>多年商业产品，跨平台、生态与稳定性经过市场验证</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid" style="margin-top:12px">
+        <div class="card"><h3>TuKu 更强的地方</h3><p>批量采集、离线 AI 检索与去重、超分 / 去模糊、水印拼图、壁纸屏保、局域网投送、热更；以及「不花钱」。</p></div>
+        <div class="card"><h3>Eagle 更强的地方</h3><p>macOS 支持、素材类型与预览的成熟度、插件与社区、长期稳定性、设计行业的默认心智。</p></div>
+        <div class="card"><h3>怎么选</h3><p>只在 Windows、需要采集与画质加工、能接受早期产品风险 → TuKu；需要 macOS、团队协作、稳定商用与插件生态 → Eagle。</p></div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section id="oss">
+      <h2><span class="no">09</span>与开源阵营的对比</h2>
+      <p class="sub">它们大多不是替代关系，而是不同问题的答案。</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>项目</th><th>许可</th><th>强项</th><th>相对 TuKu 的短板</th><th>更适合</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Immich</strong></td><td>AGPL-3.0</td><td>手机自动备份、多用户、相册共享、人脸与语义搜索、活跃社区</td><td>需服务器与运维；不做素材采集、画质增强、水印拼图</td><td>家庭 / 团队照片中心</td></tr>
+            <tr><td><strong>PhotoPrism</strong></td><td>社区版 AGPL</td><td>AI 标签、地点、人脸、强大筛选；Docker / NAS 部署成熟</td><td>无桌面客户端与采集；增强能力仅基础编辑</td><td>自有服务器上的照片库</td></tr>
+            <tr><td><strong>LibrePhotos</strong></td><td>MIT</td><td>人脸 / 物体 / 语义搜索，多用户，提供 Win / macOS 应用与 Android</td><td>部署仍偏开发者；无采集与画质链路</td><td>想自托管又要桌面入口的用户</td></tr>
+            <tr><td><strong>digiKam</strong></td><td>GPL</td><td>RAW、批处理、人脸、插件、跨平台，摄影工作流成熟</td><td>界面偏专业、无网络采集、无超分；不适合素材收藏</td><td>摄影师的本地照片管理</td></tr>
+            <tr><td><strong>TagSpaces</strong></td><td>Lite AGPL</td><td>标签跟随文件、跨平台、轻量、可做知识库</td><td>无 AI 检索、去重、画质；媒体管理能力弱</td><td>文件 / 笔记 / 资料整理</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note"><strong>为什么它们不能直接替代 TuKu：</strong>开源相册的核心假设是「照片在服务器、多端访问」，TuKu 的核心假设是「素材在本地、单人深度加工」。前者的强项（多用户、手机备份）正是后者的空白；后者的强项（采集、超分、去模糊、水印、壁纸）也普遍不在前者的路线图里。</div>
+    </section>
+
+    <!-- 09 -->
+    <section id="verdict">
+      <h2><span class="no">10</span>弱点与对策</h2>
+      <p class="sub">先保留优势与风险的概览，再逐条列出可验证的弱点。严重度 = 影响 × 紧迫度，是编辑判断；每条都对应下一节的优化项。</p>
+
+      <div class="cols">
+        <div class="panel good">
+          <h3>优势</h3>
+          <ul>
+            <li>采集 → 去重 → 检索 → 加工的完整闭环，同类少见</li>
+            <li>本地 AI 全家桶：CLIP / SigLIP / DINOv2 / 人脸 / 超分 / 去模糊 / 抠图</li>
+            <li>画质链路可批量、可中止、有备份与撤销</li>
+            <li>工程化扎实：721 单测、视觉回归、百万行基准、签名热更</li>
+            <li>安全边界清晰：路径 / URL / 插件 / API scope / 审计</li>
+            <li>中文语境与国内源适配，Eagle 库可反向导出</li>
+          </ul>
+        </div>
+        <div class="panel bad">
+          <h3>短板</h3>
+          <ul>
+            <li>仅发布 Windows；macOS / Linux 仅配置未交付</li>
+            <li>无原生移动端、无多用户、无公网分享</li>
+            <li>RAW 仅抽预览，无解码与色彩管理；视频不做转码</li>
+            <li>AI 质量缺少公开基准与第三方盲测</li>
+            <li>插件生态与社区规模小，文档仍以单页为主</li>
+            <li>400 个路由缺少对外契约测试与版本化策略</li>
+          </ul>
+        </div>
+        <div class="panel risk">
+          <h3>风险</h3>
+          <ul>
+            <li>All Rights Reserved：无法自由 fork / 商用，企业采用有合规顾虑</li>
+            <li>单人维护的 bus factor，长期可持续性不确定</li>
+            <li>采集功能涉及第三方站点 ToS 与版权边界</li>
+            <li>热更与插件市场扩大攻击面，需要持续安全投入</li>
+            <li>Windows 专有 OCR（PowerShell + WinRT）难以跨平台复用</li>
+            <li>模型体积与硬件门槛会劝退一部分用户</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 style="margin-top:22px">弱点清单（按严重度）</h3>
+      <div class="viz" style="display:grid;grid-template-columns:170px minmax(0,1fr);gap:18px;align-items:center;max-width:620px">
+        <svg class="sev-chart" viewBox="0 0 120 120" role="img" aria-label="弱点严重度分布：高 4 项、中 8 项、低 2 项，共 14 项">
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#eef1f7" stroke-width="13"/>
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#dc2626" stroke-width="13"
+            stroke-dasharray="82.6 206.5" transform="rotate(-90 60 60)"/>
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#d97706" stroke-width="13"
+            stroke-dasharray="165.2 123.9" stroke-dashoffset="-82.6" transform="rotate(-90 60 60)"/>
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#94a3b8" stroke-width="13"
+            stroke-dasharray="41.3 247.8" stroke-dashoffset="-247.8" transform="rotate(-90 60 60)"/>
+          <text x="60" y="57" text-anchor="middle" style="font-size:20px;font-weight:800;fill:#1d2030">14</text>
+          <text x="60" y="73" text-anchor="middle" style="font-size:9px;fill:#8b90a3">项弱点</text>
+        </svg>
+        <div class="sev-key">
+          <div class="sk"><i style="background:#dc2626"></i>高 · 4 项<b>29%</b></div>
+          <div class="sk"><i style="background:#d97706"></i>中 · 8 项<b>57%</b></div>
+          <div class="sk"><i style="background:#94a3b8"></i>低 · 2 项<b>14%</b></div>
+          <div class="cap" style="margin-top:2px">严重度 = 影响 × 紧迫度，是编辑判断；每条都对应下一节的优化项。</div>
+        </div>
+      </div>
+
+      <div class="tw">
+        <table class="risk-table">
+          <thead><tr><th>#</th><th>弱点</th><th>证据（代码 / 资料）</th><th>影响</th><th>严重度</th><th>对应优化</th></tr></thead>
+          <tbody>
+            <tr><td>W1</td><td>仅发布 Windows，macOS / Linux 未交付</td><td><code>package.json</code> 已配置 mac / linux 构建目标，发布物只有 NSIS x64</td><td>丢失 macOS 设计用户，跨平台承诺落空</td><td><span class="sev high">高</span></td><td>P0 · 平台</td></tr>
+            <tr><td>W2</td><td>无原生移动端、无多用户、无公网分享</td><td>只有 LAN 令牌（仅存内存）与只读链接，没有账号与权限体系</td><td>家庭照片与团队协作场景不可用</td><td><span class="sev high">高</span></td><td>P1 · 多端</td></tr>
+            <tr><td>W3</td><td>许可为 All Rights Reserved</td><td>README 许可徽章；仓库根没有 LICENSE 与贡献政策</td><td>不能自由 fork / 商用，社区贡献与企业采用受限</td><td><span class="sev high">高</span></td><td>P0 · 治理</td></tr>
+            <tr><td>W4</td><td>单人维护，bus factor 低</td><td>提交、发版与插件生态高度集中于单一维护者</td><td>长期可持续性与安全响应不确定</td><td><span class="sev high">高</span></td><td>P2 · 治理</td></tr>
+            <tr><td>W5</td><td>画质结论缺公开基准</td><td>增强测试以纯函数与子进程契约为主，没有第三方盲测</td><td>用户难以判断真实效果与耗时</td><td><span class="sev mid">中</span></td><td>P0 · 画质</td></tr>
+            <tr><td>W6</td><td>RAW 仅取内嵌预览，视频不转码</td><td>RAW 走文件内嵌预览；无 LibRaw / ffmpeg 依赖</td><td>专业摄影与视频工作流不足</td><td><span class="sev mid">中</span></td><td>P1 · 画质</td></tr>
+            <tr><td>W7</td><td>路由面大且缺对外契约测试</td><td>400 个路由处理器；契约测试主要覆盖 AI 子进程</td><td>升级破坏兼容的成本高</td><td><span class="sev mid">中</span></td><td>P1 · 生态与 API</td></tr>
+            <tr><td>W8</td><td>插件生态刚起步</td><td><code>plugins/</code> 仅少量示例，市场缺少审核与榜单</td><td>有框架、无生态</td><td><span class="sev mid">中</span></td><td>P1 · 生态与 API</td></tr>
+            <tr><td>W9</td><td>OCR 依赖 Windows 专有能力</td><td><code>server/ocr.js</code> 走 PowerShell + WinRT</td><td>阻碍跨平台与容器化</td><td><span class="sev mid">中</span></td><td>P2 · 平台</td></tr>
+            <tr><td>W10</td><td>采集合规边界由用户承担</td><td>站点 ToS 与图片版权风险，产品内提示有限</td><td>法律与封禁风险</td><td><span class="sev mid">中</span></td><td>P1 · 安全与合规</td></tr>
+            <tr><td>W11</td><td>热更与插件扩大攻击面</td><td>热更依赖公钥；插件白名单 + 子进程隔离，但供应链仍需持续投入</td><td>安全事件影响面大</td><td><span class="sev mid">中</span></td><td>P1 · 安全与合规</td></tr>
+            <tr><td>W12</td><td>大规模缺公开实测</td><td>有百万行基准脚本，无 10 万 / 100 万张真实库报告</td><td>选型缺少性能证据</td><td><span class="sev mid">中</span></td><td>P2 · 平台</td></tr>
+            <tr><td>W13</td><td>文档数字曾漂移</td><td>旧文档 417 路由 / 100 测试文件，实测 400 / 102</td><td>数字可信度受损（已修正）</td><td><span class="sev low">低</span></td><td>P0 · 生态与 API</td></tr>
+            <tr><td>W14</td><td>安装包与模型体积门槛</td><td>27 个模型条目，AI 权重按需下载</td><td>首装体验与低配设备劝退</td><td><span class="sev low">低</span></td><td>P2 · 画质</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note warn"><strong>两条底线风险：</strong>W3（许可）与 W4（bus factor）不是靠写代码能解决的，需要产品与治理决策；其余弱点都能拆成可验收的工程项。</div>
+    </section>
+
+    <!-- 10 -->
+    <section id="choose">
+      <h2><span class="no">11</span>后续优化方向</h2>
+      <p class="sub">按「先补信任、再扩平台、最后做协作」排序。每个阶段都给了可验收的标准，避免只列愿望。</p>
+
+      <h3>三阶段路线</h3>
+      <div class="viz">
+        <div class="phasegrid">
+          <div class="prow">
+            <b>主线</b>
+            <span class="cellx p0">补信任</span>
+            <span class="cellx p1">扩平台</span>
+            <span class="cellx p2">做协作</span>
+          </div>
+          <div class="prow">
+            <b>关键交付</b>
+            <span class="cellx p0">LICENSE · 画质基准 · 统计脚本</span>
+            <span class="cellx p1">macOS 包 · PWA 只读 · 契约测试</span>
+            <span class="cellx p2">多用户 / 家庭库 · 插件市场 · Linux</span>
+          </div>
+          <div class="prow">
+            <b>验收信号</b>
+            <span class="cellx">法务可读、基准可复现</span>
+            <span class="cellx">真机冒烟通过、手机可看</span>
+            <span class="cellx">权限与加密可演练</span>
+          </div>
+        </div>
+        <div class="cap">顺序不可并行推进：单人维护下，同时开三条战线会互相拖慢。</div>
+      </div>
+      <div class="tw">
+        <table class="roadmap">
+          <thead><tr><th>工作流</th><th><span class="sev high">P0 · 立即</span></th><th><span class="sev mid">P1 · 近期</span></th><th><span class="sev low">P2 · 中期</span></th></tr></thead>
+          <tbody>
+            <tr><td>平台与交付</td>
+              <td><span class="pill"><b>macOS 通用包</b>复用已有构建目标，先交付再谈 Linux</span></td>
+              <td><span class="pill"><b>构建矩阵</b>三平台安装包 + 启动冒烟 + 视觉回归</span></td>
+              <td><span class="pill"><b>Linux / 绿色版</b>补齐免安装包与归档</span></td></tr>
+            <tr><td>许可与治理</td>
+              <td><span class="pill"><b>LICENSE + 贡献政策</b>明确源码可见边界与商用限制</span></td>
+              <td><span class="pill"><b>许可清单自动化</b>模型 / 插件 / 依赖逐项标注</span></td>
+              <td><span class="pill"><b>开源核心或商业授权</b>给出可持续的资金与治理方案</span></td></tr>
+            <tr><td>画质与 AI</td>
+              <td><span class="pill"><b>公开基准</b>固定素材、固定命令、公开 PSNR / SSIM / 耗时</span></td>
+              <td><span class="pill"><b>第三方盲测</b>与商业工具做同素材主观对照</span></td>
+              <td><span class="pill"><b>模型市场 + 硬件自检</b>按显卡与内存推荐模型</span></td></tr>
+            <tr><td>多端与协作</td>
+              <td><span class="pill dim"><b>暂不做</b>先把单机体验与交付做稳</span></td>
+              <td><span class="pill"><b>PWA 只读相册</b>复用 LAN 与分享令牌，手机可看可收</span></td>
+              <td><span class="pill"><b>多用户 / 家庭库</b>账号、权限、端到端加密同步</span></td></tr>
+            <tr><td>生态与 API</td>
+              <td><span class="pill"><b>统计扩面</b>路由 / 测试 / 模型数字由脚本生成</span></td>
+              <td><span class="pill"><b>契约测试 + 3 个官方插件示例</b>API 版本化</span></td>
+              <td><span class="pill"><b>市场审核与榜单</b>插件签名、评分与下架机制</span></td></tr>
+            <tr><td>安全与合规</td>
+              <td><span class="pill"><b>依赖审计</b>把 <code>npm audit</code> 纳入 verify</span></td>
+              <td><span class="pill"><b>签名与权限清单</b>热更 / 插件签名，采集页加合规提示</span></td>
+              <td><span class="pill"><b>漏洞响应</b>安全公告、修复 SLA 与渗透测试</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>验收指标</h3>
+      <div class="tw">
+        <table class="accept">
+          <thead><tr><th>优化项</th><th>验收标准</th><th>证据形式</th></tr></thead>
+          <tbody>
+            <tr><td>macOS 交付</td><td>arm64 / x64 安装包可安装、可启动，核心流程冒烟通过</td><td>Releases 产物 + CI 日志</td></tr>
+            <tr><td>画质基准</td><td>固定素材与一条命令可复现，公开 PSNR / SSIM / 单张耗时</td><td>文档页 + CI artifact</td></tr>
+            <tr><td>API 契约</td><td>≥90% 路由有 schema 断言，破坏性变更必须升版本</td><td>CI 阻断记录</td></tr>
+            <tr><td>移动端只读</td><td>手机浏览器可浏览、搜索、下载分享相册</td><td>真机验收清单</td></tr>
+            <tr><td>插件生态</td><td>3 个官方示例 + 市场审核规则，示例可一键安装</td><td>仓库目录 + 市场页</td></tr>
+            <tr><td>许可与治理</td><td>根目录 LICENSE / CONTRIBUTING / 第三方许可清单齐备</td><td>法务可读的仓库文件</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">优化原则：<strong>先补信任（许可 / 基准 / 文档），再扩平台（macOS / 移动端），最后做协作（多用户 / 云同步）。</strong>单人维护下不要同时开三条战线——任何一条都会拖慢另外两条。</div>
+
+      <h3>按场景选</h3>
+      <div class="viz">
+        <h4>三条问题定位到工具</h4>
+        <svg class="flow" viewBox="0 0 720 316" role="img" aria-label="选型决策树：手机与多人共享选 Immich 或 PhotoPrism；专业 RAW 选 digiKam；批量采集与画质选 TuKu；否则 Eagle 或 TagSpaces">
+          <defs><marker id="a11" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b9c3d8"/></marker></defs>
+
+          <rect class="node" x="40" y="14" width="238" height="54" rx="10"/>
+          <text class="nt" x="159" y="37" text-anchor="middle">需要手机备份 / 多人共享？</text>
+          <text class="ns" x="159" y="53" text-anchor="middle">家庭 · 团队 · 长期在线</text>
+
+          <rect class="node" x="430" y="14" width="252" height="54" rx="10" style="fill:#ecfdf5;stroke:#86efac"/>
+          <text class="nt" x="556" y="37" text-anchor="middle">Immich / PhotoPrism</text>
+          <text class="ns" x="556" y="53" text-anchor="middle">自托管相册 · 移动端与共享</text>
+
+          <line class="edge" x1="278" y1="41" x2="424" y2="41" marker-end="url(#a11)"/>
+          <text x="326" y="34" style="font-size:10px;font-weight:800;fill:#15803d">是</text>
+
+          <line class="edge" x1="159" y1="68" x2="159" y2="88" marker-end="url(#a11)"/>
+          <text x="168" y="84" style="font-size:10px;font-weight:800;fill:#94a3b8">否</text>
+
+          <rect class="node" x="40" y="92" width="238" height="54" rx="10"/>
+          <text class="nt" x="159" y="115" text-anchor="middle">做专业 RAW / 批处理？</text>
+          <text class="ns" x="159" y="131" text-anchor="middle">色彩 · 镜头校正 · 批量导出</text>
+
+          <rect class="node" x="430" y="92" width="252" height="54" rx="10" style="fill:#eff6ff;stroke:#93c5fd"/>
+          <text class="nt" x="556" y="115" text-anchor="middle">digiKam + 专业后期</text>
+          <text class="ns" x="556" y="131" text-anchor="middle">RAW 解码与摄影工作流</text>
+
+          <line class="edge" x1="278" y1="119" x2="424" y2="119" marker-end="url(#a11)"/>
+          <text x="326" y="112" style="font-size:10px;font-weight:800;fill:#15803d">是</text>
+
+          <line class="edge" x1="159" y1="146" x2="159" y2="166" marker-end="url(#a11)"/>
+          <text x="168" y="162" style="font-size:10px;font-weight:800;fill:#94a3b8">否</text>
+
+          <rect class="node me" x="40" y="170" width="238" height="54" rx="10"/>
+          <text class="nt" x="159" y="193" text-anchor="middle">要批量采集 / 画质加工？</text>
+          <text class="ns" x="159" y="209" text-anchor="middle">关键词批采 · 超分 · 去模糊</text>
+
+          <rect class="node me" x="430" y="170" width="252" height="54" rx="10"/>
+          <text class="nt" x="556" y="193" text-anchor="middle">TuKu</text>
+          <text class="ns" x="556" y="209" text-anchor="middle">本地素材工作台 · 免费</text>
+
+          <line class="edge" x1="278" y1="197" x2="424" y2="197" marker-end="url(#a11)"/>
+          <text x="326" y="190" style="font-size:10px;font-weight:800;fill:#15803d">是</text>
+
+          <path class="edge" d="M159,224 L159,275 L424,275" marker-end="url(#a11)"/>
+          <text x="168" y="240" style="font-size:10px;font-weight:800;fill:#94a3b8">否</text>
+
+          <rect class="node" x="430" y="248" width="252" height="54" rx="10"/>
+          <text class="nt" x="556" y="271" text-anchor="middle">Eagle / TagSpaces</text>
+          <text class="ns" x="556" y="287" text-anchor="middle">设计素材库 / 文件标签知识库</text>
+        </svg>
+        <div class="cap">先回答「是否要多人多端」，再判断「是否专业摄影」，最后看「是否需要采集与画质」。</div>
+      </div>
+      <div class="tw">
+        <table>
+          <thead><tr><th>你的场景</th><th>首选</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>设计师 / 运营收集灵感、做情绪板与配图</td><td>Eagle 或 TuKu</td><td>Eagle 更成熟、跨平台；TuKu 多批量采集与画质加工，且免费</td></tr>
+            <tr><td>自媒体 / 电商需要批量下载、放大、去模糊、加水印</td><td>TuKu</td><td>采集 + 超分 + 锐化 + 水印在同一条本地链路，无需切换工具</td></tr>
+            <tr><td>家庭照片备份、手机自动上传、多人共享</td><td>Immich</td><td>移动端与多用户是刚需，TuKu 不提供</td></tr>
+            <tr><td>有 NAS / 服务器，想做私有照片库</td><td>PhotoPrism / Immich</td><td>部署生态成熟，AI 标签与共享完善</td></tr>
+            <tr><td>摄影 RAW 管理与批处理</td><td>digiKam + 专业后期</td><td>RAW 解码、色彩与批处理是 digiKam 的主场</td></tr>
+            <tr><td>文件 / 资料 / 笔记的标签化管理</td><td>TagSpaces</td><td>标签跟随文件，跨平台轻量</td></tr>
+            <tr><td>Windows 单机、离线、素材加工为主</td><td>TuKu</td><td>数据全在本地，画质与整理一体化</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>方法与声明</h3>
+      <div class="grid two">
+        <div class="card"><h3>本报告怎么来的</h3><p>对 v1.2.40 仓库做静态审阅与脚本统计（行数、文件、路由、表、模型、样式表、测试），结合各竞品官方功能页与文档（2026-12 检索）。未安装竞品做实测，未做跨产品性能跑分。</p></div>
+        <div class="card"><h3>哪些是主观判断</h3><p>象限位置、覆盖度符号、优势 / 短板归类均为编辑判断；能力「有 / 部分 / 无」以官方资料为准，但同一能力在不同产品中的实现深度差异很大，不能横向等同于质量。</p></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <h4>参考来源（2026-12 检索）</h4>
+    <ul>
+      <li><a href="https://eagle.cool/" target="_blank" rel="noopener noreferrer">Eagle 官网 · 功能与 4.0 版本信息</a></li>
+      <li><a href="https://immich.app/features" target="_blank" rel="noopener noreferrer">Immich · Features</a> ｜ <a href="https://github.com/immich-app/immich" target="_blank" rel="noopener noreferrer">GitHub（AGPL-3.0）</a></li>
+      <li><a href="https://www.photoprism.app/features/" target="_blank" rel="noopener noreferrer">PhotoPrism · Features</a> ｜ <a href="https://www.photoprism.app/editions/" target="_blank" rel="noopener noreferrer">Editions</a></li>
+      <li><a href="https://docs.librephotos.com/" target="_blank" rel="noopener noreferrer">LibrePhotos · 文档与功能</a></li>
+      <li><a href="https://www.digikam.org/" target="_blank" rel="noopener noreferrer">digiKam · 官网</a></li>
+      <li><a href="https://www.tagspaces.org/" target="_blank" rel="noopener noreferrer">TagSpaces · 官网与许可说明</a></li>
+    </ul>
+    <div>TuKu 数据来自本仓库代码统计与实跑校验 · 报告生成于 2026-12-03 · 仅用于内部技术评估，不构成商业建议。</div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    // 目录高亮
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    var targets = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+    function setActive(id) {
+      links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('href') === '#' + id); });
+    }
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) setActive(e.target.id); });
+      }, { rootMargin: '-60px 0px -70% 0px', threshold: 0 });
+      targets.forEach(function (t) { if (t) io.observe(t); });
+    }
+
+    // 覆盖度：从矩阵单元格 data-v 自动汇总
+    var table = document.querySelector('.matrix');
+    if (!table) return;
+    var head = table.querySelectorAll('thead th');
+    var names = Array.prototype.slice.call(head, 1).map(function (th) {
+      return th.childNodes[0].textContent.trim();
+    });
+    var stats = names.map(function () { return { sum: 0, total: 0 }; });
+    var rows = table.querySelectorAll('tbody tr');
+    rows.forEach(function (row) {
+      var cells = Array.prototype.slice.call(row.children, 1);
+      cells.forEach(function (cell, i) {
+        var v = cell.getAttribute('data-v');
+        if (v === 'na') return;
+        stats[i].total += 1;
+        stats[i].sum += Number(v) || 0;
+      });
+    });
+    var box = document.getElementById('coverage');
+    var max = Math.max.apply(null, stats.map(function (s) { return s.sum; }));
+    stats.forEach(function (s, i) {
+      var pct = s.total ? Math.round((s.sum / s.total) * 100) : 0;
+      var width = max ? Math.round((s.sum / max) * 100) : 0;
+      var row = document.createElement('div');
+      row.className = 'bar' + (names[i] === 'TuKu' ? ' me' : '');
+      var label = s.sum % 1 === 0 ? String(s.sum) : s.sum.toFixed(1);
+      row.innerHTML =
+        '<span>' + names[i] + '</span>' +
+        '<span class="track"><span class="fill" style="width:' + width + '%"></span></span>' +
+        '<span class="val">' + label + '/' + s.total + '</span>';
+      box.appendChild(row);
+    });
+  })();
+</script>
+
+<script>
+  (function () {
+    var DIMS = [
+      ['采集与导入', '采集'],
+      ['组织与标签', '组织'],
+      ['检索与去重', '检索'],
+      ['AI 识别', 'AI'],
+      ['画质与增强', '画质'],
+      ['格式与预览', '格式'],
+      ['多端覆盖', '多端'],
+      ['共享与协作', '共享'],
+      ['更新与运维', '更新'],
+      ['扩展与 API', '扩展'],
+      ['安全与隐私', '安全'],
+      ['成熟度与许可', '成熟']
+    ];
+    var GROUPS = [
+      ['素材与检索', [0, 1, 2]],
+      ['智能与画质', [3, 4, 5]],
+      ['交付与协作', [6, 7, 8]],
+      ['工程与信任', [9, 10, 11]]
+    ];
+    var PROFILES = {
+      balanced: { name: '综合均衡', w: [0.10, 0.10, 0.10, 0.08, 0.09, 0.07, 0.07, 0.07, 0.04, 0.08, 0.10, 0.10] },
+      workflow: { name: '素材工作流', w: [0.17, 0.12, 0.12, 0.10, 0.16, 0.08, 0.02, 0.02, 0.03, 0.07, 0.05, 0.06] },
+      family: { name: '家庭相册', w: [0.03, 0.08, 0.09, 0.07, 0.04, 0.09, 0.17, 0.15, 0.06, 0.03, 0.10, 0.09] }
+    };
+    var P = [
+      { id: 'tuku', name: 'TuKu', color: '#2563eb', s: [9.5, 9, 9.5, 9.5, 9.5, 8.5, 3.5, 4, 8, 8.5, 8, 5.5] },
+      { id: 'eagle', name: 'Eagle', color: '#0f172a', s: [8.5, 9, 7, 5.5, 2, 9.5, 4.5, 3, 8.5, 9, 8, 8.5] },
+      { id: 'immich', name: 'Immich', color: '#dc2626', s: [4, 7.5, 8.5, 8.5, 5.5, 6, 9.5, 9.5, 7, 7, 8.5, 9.5] },
+      { id: 'photoprism', name: 'PhotoPrism', color: '#d97706', s: [4, 7.5, 7.5, 8, 5.5, 6.5, 8, 8, 7, 6.5, 8, 9] },
+      { id: 'librephotos', name: 'LibrePhotos', color: '#0891b2', s: [4, 7, 8, 8, 5.5, 7, 8.5, 8, 6.5, 6.5, 7.5, 8.5] },
+      { id: 'digikam', name: 'digiKam', color: '#16a34a', s: [6, 9.5, 7.5, 6.5, 7, 9, 5, 2, 6.5, 7, 9, 9.5] },
+      { id: 'tagspaces', name: 'TagSpaces', color: '#7c3aed', s: [6, 8.5, 4.5, 2, 2, 6, 6.5, 4, 8, 8, 8.5, 9] }
+    ];
+    var current = 'balanced';
+    function byId(id) {
+      for (var i = 0; i < P.length; i++) if (P[i].id === id) return P[i];
+      return null;
+    }
+    function fmt(n) { return n.toFixed(1); }
+    function totals(key) {
+      var w = PROFILES[key].w;
+      return P.map(function (p) {
+        var t = 0;
+        for (var i = 0; i < w.length; i++) t += w[i] * p.s[i];
+        return { p: p, total: t };
+      }).sort(function (a, b) { return b.total - a.total; });
+    }
+
+    var rankBox = document.getElementById('rank');
+    function renderRank(ranked) {
+      rankBox.innerHTML = '';
+      ranked.forEach(function (row, i) {
+        var el = document.createElement('div');
+        el.className = 'rank-row' + (row.p.id === 'tuku' ? ' me' : '');
+        el.innerHTML =
+          '<span class="rk">' + (i + 1) + '</span>' +
+          '<span class="nm"><i style="background:' + row.p.color + '"></i>' + row.p.name + '</span>' +
+          '<span class="track"><span class="fill" style="width:' + (row.total / 10 * 100) + '%;background:' + row.p.color + '"></span></span>' +
+          '<span class="sc">' + fmt(row.total) + '</span>';
+        rankBox.appendChild(el);
+      });
+    }
+    function renderWeights() {
+      var w = PROFILES[current].w;
+      var box = document.getElementById('weights');
+      box.innerHTML = '';
+      DIMS.forEach(function (d, i) {
+        var row = document.createElement('div');
+        row.className = 'weight-row';
+        row.innerHTML = '<span>' + d[0] + '</span>' +
+          '<span class="wt"><i style="width:' + Math.round(w[i] / 0.2 * 100) + '%"></i></span>' +
+          '<b>' + Math.round(w[i] * 100) + '%</b>';
+        box.appendChild(row);
+      });
+    }
+    function shade(score) {
+      var a = Math.max(0.05, Math.min(0.4, (score / 10) * 0.33));
+      return 'rgba(37,99,235,' + a.toFixed(2) + ')';
+    }
+    function renderHeat(ranked) {
+      var table = document.getElementById('heat');
+      var thead = table.querySelector('thead');
+      var tbody = table.querySelector('tbody');
+      thead.innerHTML = '<tr><th>项目</th>' + DIMS.map(function (d, i) {
+        return '<th class="h' + Math.floor(i / 3) + '" title="' + d[0] + '">' + d[1] + '</th>';
+      }).join('') + '<th>总分</th></tr>';
+      tbody.innerHTML = '';
+      ranked.forEach(function (r) {
+        var tr = document.createElement('tr');
+        if (r.p.id === 'tuku') tr.className = 'me';
+        var html = '<td><span class="dot" style="background:' + r.p.color + '"></span>' + r.p.name + '</td>';
+        r.p.s.forEach(function (s) {
+          html += '<td class="cell" style="background:' + shade(s) + '">' + s + '</td>';
+        });
+        html += '<td class="total">' + fmt(r.total) + '</td>';
+        tr.innerHTML = html;
+        tbody.appendChild(tr);
+      });
+    }
+    function renderCats(ranked) {
+      var table = document.getElementById('cats');
+      if (!table) return;
+      table.querySelector('thead').innerHTML = '<tr><th>项目</th>' +
+        GROUPS.map(function (g, gi) {
+          var names = g[1].map(function (i) { return DIMS[i][0]; }).join('、');
+          return '<th class="g' + gi + '" title="' + names + '">' + g[0] + '</th>';
+        }).join('') + '<th>加权总分</th></tr>';
+      var tbody = table.querySelector('tbody');
+      tbody.innerHTML = '';
+      ranked.forEach(function (r) {
+        var tr = document.createElement('tr');
+        if (r.p.id === 'tuku') tr.className = 'me';
+        var html = '<td><span class="dot" style="background:' + r.p.color + '"></span>' + r.p.name + '</td>';
+        GROUPS.forEach(function (g) {
+          var sum = 0;
+          g[1].forEach(function (i) { sum += r.p.s[i]; });
+          var avg = sum / g[1].length;
+          html += '<td class="cell" style="background:' + shade(avg) + '">' + avg.toFixed(1) + '</td>';
+        });
+        html += '<td class="total">' + fmt(r.total) + '</td>';
+        tr.innerHTML = html;
+        tbody.appendChild(tr);
+      });
+    }
+    function render() {
+      var ranked = totals(current);
+      renderRank(ranked);
+      renderWeights();
+      renderHeat(ranked);
+      renderCats(ranked);
+      Array.prototype.forEach.call(document.querySelectorAll('.preset'), function (b) {
+        b.classList.toggle('active', b.getAttribute('data-profile') === current);
+      });
+    }
+
+    function headline() {
+      var b = totals('balanced');
+      var w = totals('workflow');
+      var el = document.getElementById('headline');
+      if (!el) return;
+      el.innerHTML = '<strong>分数速读：</strong>综合均衡口径 ' + b[0].p.name + ' ' + fmt(b[0].total) + ' 分居首，' +
+        b[1].p.name + ' ' + fmt(b[1].total) + ' 分次之；换到素材工作流口径，' +
+        w[0].p.name + ' ' + fmt(w[0].total) + ' 分第一。';
+    }
+
+    function svgEl(tag, attrs) {
+      var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (var k in attrs) el.setAttribute(k, attrs[k]);
+      return el;
+    }
+    function renderRadar() {
+      var svg = document.getElementById('radar');
+      var cx = 260, cy = 205, R = 148, N = DIMS.length;
+      var picks = ['tuku', 'eagle', 'immich', 'digikam'].map(byId);
+      [0.2, 0.4, 0.6, 0.8, 1].forEach(function (k) {
+        var pts = [];
+        for (var i = 0; i < N; i++) {
+          var ang = (-90 + i * (360 / N)) * Math.PI / 180;
+          pts.push((cx + Math.cos(ang) * R * k).toFixed(1) + ',' + (cy + Math.sin(ang) * R * k).toFixed(1));
+        }
+        svg.appendChild(svgEl('polygon', { points: pts.join(' '), class: 'ring' }));
+      });
+      for (var i = 0; i < N; i++) {
+        var rad = (-90 + i * (360 / N)) * Math.PI / 180;
+        var ex = cx + Math.cos(rad) * R, ey = cy + Math.sin(rad) * R;
+        svg.appendChild(svgEl('line', { x1: cx, y1: cy, x2: ex, y2: ey, class: 'axis' }));
+        var lx = cx + Math.cos(rad) * (R + 24), ly = cy + Math.sin(rad) * (R + 24) + 4;
+        var c = Math.cos(rad);
+        var t = svgEl('text', {
+          x: lx.toFixed(1), y: ly.toFixed(1), class: 'lab',
+          'text-anchor': Math.abs(c) < 0.25 ? 'middle' : (c > 0 ? 'start' : 'end')
+        });
+        t.textContent = DIMS[i][1];
+        svg.appendChild(t);
+      }
+      picks.forEach(function (p) {
+        var pts = p.s.map(function (v, i) {
+          var rad = (-90 + i * (360 / N)) * Math.PI / 180;
+          var r = R * v / 10;
+          return (cx + Math.cos(rad) * r).toFixed(1) + ',' + (cy + Math.sin(rad) * r).toFixed(1);
+        });
+        svg.appendChild(svgEl('polygon', {
+          points: pts.join(' '), fill: p.color, 'fill-opacity': '0.07',
+          stroke: p.color, 'stroke-width': '2.2', 'stroke-linejoin': 'round'
+        }));
+        pts.forEach(function (pt) {
+          var xy = pt.split(',');
+          svg.appendChild(svgEl('circle', { cx: xy[0], cy: xy[1], r: '2.6', fill: p.color }));
+        });
+      });
+      var legend = document.getElementById('radarLegend');
+      legend.innerHTML = picks.map(function (p) {
+        return '<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' +
+          p.color + ';margin-right:5px"></i>' + p.name + '</span>';
+      }).join('');
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('.preset'), function (btn) {
+      btn.addEventListener('click', function () {
+        current = btn.getAttribute('data-profile');
+        render();
+      });
+    });
+
+    function renderLeaders() {
+      var box = document.getElementById('leaders');
+      if (!box) return;
+      box.innerHTML = '';
+      DIMS.forEach(function (d, i) {
+        var best = -1, names = [];
+        P.forEach(function (p) {
+          if (p.s[i] > best) { best = p.s[i]; names = [p]; }
+          else if (p.s[i] === best) names.push(p);
+        });
+        var el = document.createElement('div');
+        el.className = 'leader';
+        el.innerHTML = '<span class="dim">' + d[0] + '</span><span class="who">' +
+          names.map(function (p) { return '<i style="background:' + p.color + '"></i>' + p.name; }).join(' / ') +
+          '<em>' + best + '</em></span>';
+        box.appendChild(el);
+      });
+    }
+
+    headline();
+    render();
+    renderLeaders();
+    renderRadar();
+  })();
+</script>
+
+</body>
+</html>

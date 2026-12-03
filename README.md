@@ -2,11 +2,11 @@
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.39-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.40-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
-![单测](https://img.shields.io/badge/unit%20tests-720%20pass-16a34a?style=for-the-badge)
+![单测](https://img.shields.io/badge/unit%20tests-721%20pass-16a34a?style=for-the-badge)
 ![许可](https://img.shields.io/badge/license-All%20Rights%20Reserved-c81e1e?style=for-the-badge)
 
 **本地优先的素材管理 / 图片库工具** —— 原图永远留在你自己的硬盘上。
@@ -26,13 +26,7 @@
 
 | 文档 | 内容 | 标签 |
 | --- | --- | --- |
-| [01 · 功能全览](docs/01-功能全览.md) | 每个功能「是什么 / 在哪用 / 代码在哪」 | `功能` `速查` |
-| [02 · 架构与数据流](docs/02-架构与数据流.md) | 进程模型、目录结构、API、事件、存储、安全 | `架构` `开发者` |
-| [03 · 更新机制](docs/03-更新机制.md) | 后台热更与整包更新的边界、验签、回滚 | `热更` `安装` |
-| [04 · 发版与安装包](docs/04-发版与安装包.md) | 打 tag、构建 NSIS、发 Releases、安装/升级 | `Release` `运维` |
-| [05 · 常见问题](docs/05-常见问题.md) | 启动、模型、采集、更新、性能排障 | `FAQ` |
-| [验证统计](docs/验证统计.html) | `npm run verify` 各环节实跑数字（自动回写） | `质量` |
-| [可视化导览](docs/可视化导览.html) | 彩色单页总览（浏览器直接打开） | `视觉化` |
+| [TuKu 完整文档](docs/TuKu-文档.html) | 单页可视化文档：功能地图、画质增强、架构与数据流、更新机制、发版流程、验证统计与 FAQ（浏览器直接打开） | `全部` `视觉化` |
 
 ---
 
@@ -100,7 +94,7 @@ flowchart LR
 - **主进程**只管窗口、托盘、壁纸、更新与 IPC 闸门。
 - **服务端独立进程**跑 SQLite / sharp / 采集 / AI，崩了不会拖死窗口。
 - **前端** React + TypeScript，静态资源可由热更叠加层覆盖。
-- 详见 [02 · 架构与数据流](docs/02-架构与数据流.md)。
+- 详见 [架构与数据流](docs/TuKu-文档.html#arch)。
 
 ---
 
@@ -111,7 +105,7 @@ flowchart LR
 | 🟩 **热更**（web/server 小修） | 后台自动检查 | ❌ | ❌ | **后台替换文件 → 自动生效 → 完成后弹提示** |
 | 🟦 整包更新（Electron/原生模块） | 设置里检查更新 | ✅ | ✅ | 下载安装包，用户自行安装 |
 
-热更包带签名清单与逐文件 sha256，坏包自动隔离并退回内置版本。详见 [03 · 更新机制](docs/03-更新机制.md)。
+热更包带签名清单与逐文件 sha256，坏包自动隔离并退回内置版本。详见 [更新机制](docs/TuKu-文档.html#update)。
 
 ---
 
@@ -119,7 +113,7 @@ flowchart LR
 
 ```bash
 npm run verify         # lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计
-npm run unit           # 720 条单元测试
+npm run unit           # 721 条单元测试
 npm run lint           # ESLint + 自定义静态闸
 npm run typecheck      # web / node / lib / server 四套类型配置
 npm run visual         # 视觉回归截图比对（首次运行自动生成基线）
@@ -133,7 +127,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线
 ## 📦 发版
 
 版本号遵循 `v主.次.补丁`，tag 与安装包同名；使用 `@electron-builder` 生成 NSIS 安装包并发布到 GitHub Releases。
-完整流程（打 tag → 构建 → 上传 → 校验）见 [04 · 发版与安装包](docs/04-发版与安装包.md)。
+完整流程（打 tag → 构建 → 上传 → 校验）见 [发版与安装包](docs/TuKu-文档.html#release)。
 
 ---
 
@@ -145,7 +139,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线
 - **AI 功能为什么灰着？** 本地模型需首次下载（走国内镜像）；硬件门槛不满足时设置页会给出对照表。
 - **热更会弹安装器吗？** 不会。它只替换 `web/` 与 `server/` 的裸文件，完成后才弹一条提示。
 
-更多见 [05 · 常见问题](docs/05-常见问题.md)。
+更多见 [常见问题](docs/TuKu-文档.html#faq)。
 
 </details>
 

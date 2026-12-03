@@ -107,7 +107,12 @@ export async function weiboLoginFlow() {
         verifying = true;
         const ok = await verifyCookie(str);
         verifying = false;
-        if (ok) finish({ ok: true, cookie: str, ua });
+        if (ok) {
+          // 只记长度与条数，绝不落盘 Cookie 本身；登录成功却没有后续动作时，
+          // 这条日志能区分「没抓到」和「抓到了但保存/界面没跟上」
+          console.info(`[weibo] 登录验证通过：${cookies.length} 条 Cookie，${str.length} 字符，正在回传保存`);
+          finish({ ok: true, cookie: str, ua });
+        }
       } catch (e) {
         // 1.5s 一轮的轮询：窗口被关掉、cookie 读不到都是常态，但只报第一次，
         // 否则「一直停在等待登录」时无从判断是被吞了还是真没登录

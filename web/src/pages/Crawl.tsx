@@ -384,7 +384,11 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
             <div className="switch-row" key={s.key} title={s.hint}>
               <span>
                 {s.label}
-                {s.needsCookie && <span className="src-hint">{i18n.t('k47d2f2f9')}</span>}
+                {s.needsCookie && (
+                  <span className={`src-hint${s.configured ? ' ok' : ''}`}>
+                    {s.configured ? i18n.t('kda208e9c') : i18n.t('k47d2f2f9')}
+                  </span>
+                )}
               </span>
               <input
                 type="checkbox"

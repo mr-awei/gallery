@@ -208,6 +208,8 @@ export interface SourceInfo {
   label: string;
   hint?: string;
   needsCookie?: boolean;
+  /** 需要登录凭据的源是否已配置（如微博已保存 Cookie）；前端据此显示「已配置 / 需配置」 */
+  configured?: boolean;
   /** crawl = 真正去网上搜的采集源；import = 本地导入（只用于筛选/统计） */
   kind: 'crawl' | 'import';
   enabled: boolean;

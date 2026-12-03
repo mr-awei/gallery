@@ -2544,6 +2544,7 @@
   "k470ebbe4": "Community models & Real-CUGAN",
   "k47501c95": "No plugins yet. Built-in official plugins ship with the installer; put user plugins in the user plugin folder.",
   "k47d2f2f9": "Needs setup",
+  "kda208e9c": "Configured",
   "k47d48e5c": "Exports a JSON file you can back up or share; presets with the same name are overwritten on import.",
   "k480f58f9": "No lists yet. Enter a name below to create one, or select images in the library and choose Add to list.",
   "k4840822a": "Wildcards supported; pauses on match and resumes automatically when you switch away. Skipped when the GPU counter is unavailable, so it never pauses by mistake.",

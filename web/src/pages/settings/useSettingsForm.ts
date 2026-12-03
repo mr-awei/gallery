@@ -291,12 +291,15 @@ export function useSettingsForm({
     try {
       const res = await desktop?.weiboLogin?.();
       if (res?.ok && res.cookie) {
+        // 登录成功 = 用户就是要用微博图源：同一次保存里把源一并打开，
+        // 否则 Cookie 明明存好了，采集页的「微博图片」还是没勾选，用户会以为登录白做了
         const saved = await api.saveSettings({
           weiboCookie: res.cookie,
           weiboUserAgent: res.ua || '',
+          sources: { ...(settings?.sources || {}), weibo: true },
         });
         // 只回填登录相关的字段，别把用户正在改的采集参数一起覆盖
-        mergeSavedFields(saved, ['weiboCookie', 'weiboUserAgent', 'hasWeiboCookie']);
+        mergeSavedFields(saved, ['weiboCookie', 'weiboUserAgent', 'hasWeiboCookie', 'sources']);
         setWbCookieDraft('');
         onToast(i18n.t('k6ee24734'));
       } else if (res?.msg) {

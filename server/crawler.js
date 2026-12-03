@@ -63,7 +63,18 @@ export const CRAWL_LIMITS = {
   DETAIL_FETCH_BUDGET: Number(process.env.TUKU_CRAWL_DETAIL_BUDGET) || 320,
   /** 详情页 HTML 体积上限（超出部分不解析） */
   DETAIL_MAX_BYTES: 2 * 1024 * 1024,
+  /**
+   * Wikimedia Commons 缩略图目标宽度。默认 1920：原图常 10~20MB，弱网/代理下必超时；
+   * 想要更大尺寸可设 TUKU_COMMONS_THUMB_WIDTH=3840（下载更慢，但超时已放宽到 45s）。
+   */
+  COMMONS_THUMB_WIDTH: Number(process.env.TUKU_COMMONS_THUMB_WIDTH) || 1920,
 };
+
+/**
+ * 这些源的原图在境外 CDN，走代理时单张常要 30s 以上（实测 Commons 800KB~3MB 需 8~90s）。
+ * 给更长的下载超时，并关掉「重试一次」：同一张大图重试仍会超时，只是把下载队列卡更久。
+ */
+const SLOW_DOWNLOAD_SOURCES = new Set(['commons', 'wallhaven']);
 
 /**
  * 当前采集任务的取消信号。stopCrawl 时 abort，把在途的搜索/下载请求立刻掐掉；
@@ -170,6 +181,25 @@ export function classifyDownloadError(err) {
   }
   if (/超过大小上限/.test(msg)) return { key: 'oversized', label: '文件超过大小上限', retryable: false };
   return { key: 'other', label: msg.slice(0, 60) || '下载失败', retryable: true };
+}
+
+const CJK_RE = /[\u3400-\u9fff]/;
+
+/**
+ * 「候选 0 张」的人话解释（只写进 info 日志，不再计入失败清单）。
+ * 不同源的 0 结果含义完全不同：微博是风控/Cookie，Wallhaven 是英文站不认中文词，
+ * Commons 是专名命中率低；笼统写「站点改版」只会让用户误以为采集器坏了。
+ */
+function emptyResultHint(sourceKey, keyword) {
+  if (sourceKey === 'weibo') return 'Cookie 可能失效或触发风控，可在设置里重新登录获取';
+  if (sourceKey === 'douban' || sourceKey === 'tieba') return '该站可能要求登录或触发安全验证，稍后重试';
+  if (sourceKey === 'wallhaven') {
+    return CJK_RE.test(keyword)
+      ? 'Wallhaven 以英文内容为主，中文关键词通常无匹配；可换英文关键词或暂时关闭该源'
+      : '没有匹配结果';
+  }
+  if (sourceKey === 'commons') return '没有匹配文件；中文专名命中率较低，可换更通用的关键词';
+  return '站点改版、反爬拦截或该关键词本身无图';
 }
 
 /**
@@ -520,10 +550,29 @@ async function searchWallhaven(keyword, page, opts = {}) {
   const buf = await httpGet(url, { headers: { Referer: 'https://wallhaven.cc/' }, timeout: CRAWL_LIMITS.DOWNLOAD_TIMEOUT });
   const json = parseJsonSafe(buf.toString('utf8'), 'Wallhaven');
   const list = Array.isArray(json?.data) ? json.data : [];
-  return sanitizeResults(
-    list.map((item) => ({ url: item.path, referer: 'https://wallhaven.cc/', source: 'wallhaven' })),
-    { sources: Object.keys(SOURCES) }
-  );
+  const maxBytes = Number(opts.maxFileSize) * 1024 * 1024 || 0;
+  const out = [];
+  for (const item of list) {
+    const [w, h] = String(item?.resolution || '')
+      .split('x')
+      .map((n) => Number(n) || 0);
+    // 已知分辨率不达标：下载下来也会被门槛丢弃，不占下载队列
+    if (tooSmall(w, h, opts.minResolution)) continue;
+    // 大图缩略（thumbs.large）与原图不同域名：原图超时/超限时还有一次更轻的机会
+    const alt = typeof item?.thumbs?.large === 'string' && /^https?:\/\//i.test(item.thumbs.large) ? item.thumbs.large : '';
+    const tooBig = maxBytes > 0 && Number(item?.file_size) > maxBytes;
+    // 原图已知超过单张上限：直接取缩略版；连缩略版都没有就跳过，别白下载几十 MB
+    if (tooBig && !alt) continue;
+    out.push({
+      url: tooBig ? alt : item.path,
+      alts: !tooBig && alt && alt !== item.path ? [alt] : undefined,
+      // 记录已知尺寸，供「原图过大」时优先走缩略图
+      estimatedLong: Math.max(w, h) || undefined,
+      referer: 'https://wallhaven.cc/',
+      source: 'wallhaven',
+    });
+  }
+  return sanitizeResults(out, { sources: Object.keys(SOURCES) });
 }
 
 /** 结果里已知尺寸时，按用户设置的最低分辨率先筛掉，省下无效下载 */
@@ -635,21 +684,37 @@ async function searchWeibo(keyword, page, opts = {}) {
   // type=1 综合搜索：返回的微博卡片里带原图（type=3 是用户搜索，搜到的是人不是图）
   const cid = `100103type%3D1%26q%3D${encodeURIComponent(keyword)}`;
   const url = `https://m.weibo.cn/api/container/getIndex?containerid=${cid}&page_type=searchall&page=${page + 1}`;
-  const buf = await httpGet(url, {
-    headers: {
-      'User-Agent': ua,
-      Referer: `https://m.weibo.cn/search?containerid=${cid}`,
-      'X-Requested-With': 'XMLHttpRequest',
-      'MWeibo-Pwa': '1',
-      Accept: 'application/json, text/plain, */*',
-      Cookie: cookie,
-    },
-    timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
-    retries: CRAWL_LIMITS.SEARCH_RETRIES, // 超时/网络抖动值得重试；Cookie 失效（-100）会快速返回，重试成本可忽略
-  });
-  const json = parseJsonSafe(buf.toString('utf8'), '微博图片');
+  const requestPage = async () => {
+    const buf = await httpGet(url, {
+      headers: {
+        'User-Agent': ua,
+        Referer: `https://m.weibo.cn/search?containerid=${cid}`,
+        'X-Requested-With': 'XMLHttpRequest',
+        'MWeibo-Pwa': '1',
+        Accept: 'application/json, text/plain, */*',
+        Cookie: cookie,
+      },
+      timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
+      retries: CRAWL_LIMITS.SEARCH_RETRIES, // 超时/网络抖动值得重试；Cookie 失效（-100）会快速返回，重试成本可忽略
+    });
+    return parseJsonSafe(buf.toString('utf8'), '微博图片');
+  };
+  let json = await requestPage();
+  if (json?.ok === -100) {
+    /**
+     * 微博对「短时间内的重复请求」也返回 -100（和 Cookie 失效同一个码）。
+     * 登录后连续翻页很容易踩中：先等 2.5s 重试一次，仍失败再按凭据/风控问题上报，
+     * 避免把偶发限流说成「Cookie 已过期」吓得用户重新登录。
+     */
+    await sleep(2500);
+    json = await requestPage();
+  }
   if (json?.ok !== 1) {
-    if (json?.ok === -100) throw new Error('微博 Cookie 无效或已过期，请重新获取');
+    if (json?.ok === -100) {
+      throw new Error(
+        '微博拦截了本次搜索（ok=-100）：Cookie 可能已失效，或请求过快触发风控；稍后重试，或在设置里重新登录获取 Cookie'
+      );
+    }
     // 「这里还没有内容」= 该页无结果，属正常翻页到底，不算失败
     if (String(json?.msg || '').includes('还没有内容')) return [];
     throw new Error(`微博返回异常：${json?.msg || `ok=${json?.ok}`}`);
@@ -692,6 +757,9 @@ async function searchCommons(keyword, page, opts = {}) {
     gsroffset: String(page * CRAWL_LIMITS.PAGE_SIZE),
     prop: 'imageinfo',
     iiprop: 'url|size',
+    // 目标宽度：超过这个尺寸的原图改取缩略图（体积常只有 1/3~1/5），
+    // 弱网/代理下大图动辄 20s 以上超时，这是 Commons 下载失败成片的主因
+    iiurlwidth: String(CRAWL_LIMITS.COMMONS_THUMB_WIDTH),
     format: 'json',
     formatversion: '2',
     origin: '*',
@@ -703,7 +771,10 @@ async function searchCommons(keyword, page, opts = {}) {
   });
   const json = parseJsonSafe(buf.toString('utf8'), 'Wikimedia Commons');
   if (json?.error) throw new Error(`Wikimedia Commons 返回错误：${json.error.info || json.error.code}`);
-  const list = parseCommonsSearch(json, { minLongSide: Number(opts.minResolution) || 0 });
+  const list = parseCommonsSearch(json, {
+    minLongSide: Number(opts.minResolution) || 0,
+    maxBytes: Number(opts.maxFileSize) * 1024 * 1024 || 0,
+  });
   return sanitizeResults(
     list.map((x) => ({ url: x.url, referer: 'https://commons.wikimedia.org/', source: 'commons' })),
     { sources: Object.keys(SOURCES) }
@@ -1017,12 +1088,13 @@ async function runJob(jobRef, settings) {
   const ingestQueue = [];
   let ingestClosed = false;
   const ingestPromise = ingestLoop(jobRef, settings, generation, ingestQueue, () => ingestClosed);
-  // 各采集源需要的凭据与过滤条件（wallhaven API Key、微博 Cookie、最低分辨率）
+  // 各采集源需要的凭据与过滤条件（wallhaven API Key、微博 Cookie、最低分辨率、单张大小上限）
   const searchOpts = {
     wallhavenApiKey: settings.wallhavenApiKey || '',
     weiboCookie: settings.weiboCookie || '',
     weiboUserAgent: settings.weiboUserAgent || '',
     minResolution: Number(settings.minResolution) || 0,
+    maxFileSize: Number(settings.maxFileSize) || 0,
   };
 
   // 下载 worker：与搜索并行，候选一出现就开始下载
@@ -1046,9 +1118,19 @@ async function runJob(jobRef, settings) {
 
   const workers = Promise.all(Array.from({ length: concurrency }, () => downloadWorker()));
 
+  /**
+   * 采集源连续失败熔断：被墙 / 需要登录 / 站点改版时，同一个源会对每个关键词×页
+   * 各失败一次（截图里的「大面积报错」多是这样来的）。连续 3 次失败后本任务不再请求它，
+   * 只留一条 warning 说明原因；下一个源继续跑。
+   */
+  const SOURCE_FAIL_LIMIT = 3;
+  const sourceFailStreak = new Map();
+  const disabledSources = new Set();
+
   // 搜索循环
   outer: for (const keyword of jobRef.keywords) {
     for (const sourceKey of jobRef.sources) {
+      if (disabledSources.has(sourceKey)) continue;
       for (let page = 0; page < jobRef.pages; page++) {
         if (jobRef.stopRequested) break outer;
         if (generation !== getLibraryGeneration()) {
@@ -1065,6 +1147,8 @@ async function runJob(jobRef, settings) {
             await sleep(1200); // 可能被反爬返回空页，重试一次
             items = await searchOne();
           }
+          // 这一页的「请求」本身没抛错（哪怕是空结果）就重置该源的失败计数
+          sourceFailStreak.set(sourceKey, 0);
           // 被 schema 校验剔除的结果要留痕，不能静默消失（站点改版时这就是线索）
           const rejected = Array.isArray(items.rejected) ? items.rejected : [];
           if (rejected.length) {
@@ -1106,23 +1190,18 @@ async function runJob(jobRef, settings) {
               retryable: false,
             });
           }
-          // 「候选 0 张」以前只有一个数字，用户无从判断是「关键词没图」还是「被反爬」。
-          // 现在把可能原因写进任务日志与失败清单，尤其是需要 Cookie / 触发安全验证的源。
+          // 候选 0 张不等于失败：多数是「该源没有这个关键词的图」或「已经翻到最后一页」。
+          // 以前每页都记一条失败 + 黄色警告，一次任务能刷出几十条，真正的问题反而被淹没。
+          // 现在停掉该关键词的后续翻页（后面只会继续空），只留一条 info。
           if (!items.length) {
-            const hint =
-              sourceKey === 'weibo'
-                ? '微博通常需要在设置里配置 Cookie'
-                : sourceKey === 'douban' || sourceKey === 'tieba'
-                  ? '该站可能触发了安全验证或要求登录，稍后重试或换个关键词'
-                  : '站点改版 / 反爬拦截 / 关键词无结果，可换个关键词或稍后重试';
-            addFailure(jobRef, {
-              source: source.label,
-              keyword,
-              url: '',
-              reason: '重试后仍无候选结果',
-              message: hint,
-            });
-            log(jobRef, 'warn', `[${source.label}] "${keyword}" 第 ${page + 1} 页候选 0 张：${hint}`);
+            jobRef.search.done++;
+            jobRef.stats.emptyPages = (jobRef.stats.emptyPages || 0) + 1;
+            log(
+              jobRef,
+              'info',
+              `[${source.label}] "${keyword}" 第 ${page + 1} 页无候选（${emptyResultHint(sourceKey, keyword)}），该关键词不再翻页`
+            );
+            break;
           }
           jobRef.search.done++;
           let fresh = 0;
@@ -1163,6 +1242,8 @@ async function runJob(jobRef, settings) {
         } catch (err) {
           jobRef.search.done++;
           jobRef.search.failed++;
+          const streak = (sourceFailStreak.get(sourceKey) || 0) + 1;
+          sourceFailStreak.set(sourceKey, streak);
           addFailure(jobRef, {
             source: source.label,
             keyword,
@@ -1171,8 +1252,18 @@ async function runJob(jobRef, settings) {
             message: err.message,
           });
           log(jobRef, 'error', `[${source.label}] "${keyword}" 第 ${page + 1} 页抓取失败：${err.message}`);
+          if (streak >= SOURCE_FAIL_LIMIT && !disabledSources.has(sourceKey)) {
+            disabledSources.add(sourceKey);
+            log(
+              jobRef,
+              'warn',
+              `[${source.label}] 连续 ${streak} 次请求失败，本次任务跳过该源剩余请求（检查网络 / 凭据后可重新采集）`
+            );
+            break; // 结束该源的翻页，继续下一个源
+          }
         }
-        await sleep(300 + Math.random() * 500);
+        // 微博对短时间内的连续翻页很敏感（ok=-100）：单独放慢，其他源保持原节奏
+        await sleep(sourceKey === 'weibo' ? 1500 + Math.random() * 1000 : 300 + Math.random() * 500);
       }
     }
   }
@@ -1375,7 +1466,13 @@ function noteSourceSwitch(jobRef, kind, item, usedUrl) {
 async function downloadOne(jobRef, item, settings, ingestQueue) {
   try {
     const maxBytes = Number(settings.maxFileSize) * 1024 * 1024;
-    const base = { timeout: 20000, retries: 1, maxBytes: maxBytes + 1024 * 1024, withMeta: true };
+    const slowSource = SLOW_DOWNLOAD_SOURCES.has(item.source);
+    const base = {
+      timeout: slowSource ? 45000 : CRAWL_LIMITS.DOWNLOAD_TIMEOUT,
+      retries: slowSource ? 0 : 1,
+      maxBytes: maxBytes + 1024 * 1024,
+      withMeta: true,
+    };
     /**
      * 主地址 + 备用地址依次尝试。
      * 原站删图、防盗链、CDN 换域名都很常见，而搜索索引里往往还留着一份
