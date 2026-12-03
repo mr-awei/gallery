@@ -14,7 +14,7 @@ import {
 import { softCoverage, toLabPalette, filterByNeutrality } from '../server/lib/palette-match.js';
 import { planFinish, chooseEnhanceModel, firstAvailable } from '../server/lib/enhance-plan.js';
 import { degradationProfile, laplacianVariance } from '../server/lib/degrade.js';
-import { sharpenParams, claheParams, applyDetailFinish } from '../server/lib/detail-finish.js';
+import { sharpenParams, sharpenPasses, claheParams, applyDetailFinish } from '../server/lib/detail-finish.js';
 import { averageUnit } from '../server/lib/vector.js';
 import { planSrTiles } from '../server/sr-deep.js';
 
@@ -221,6 +221,21 @@ test('sharpenParams / claheParams：强度为 0 时关闭', () => {
   const s = sharpenParams(1);
   assert.ok(s.sigma > 0 && s.m2 > s.m1);
   assert.ok(sharpenParams(5).sigma <= 1.21); // 上限钳制
+});
+
+test('两段锐化：细部 + 结构，平坦区不动，缩小过的图要补偿', () => {
+  const passes = sharpenPasses(0.7);
+  assert.equal(passes.length, 2);
+  // 第一段是小半径细部，第二段是中大半径结构
+  assert.ok(passes[0].sigma < 1.2 && passes[1].sigma > 1.6);
+  // 两段的 m1 都很低：平坦区（天空/皮肤）不加增益，避免把噪点当细节放大
+  assert.ok(passes.every((p) => p.m1 <= 0.3 && p.m2 > p.m1));
+  // 缩小过的图更软 → 锐化更强
+  const shrunk = sharpenPasses(0.7, { shrink: 1.6 });
+  assert.ok(shrunk[0].m2 > passes[0].m2);
+  // 0 表示关闭；上限钳制
+  assert.deepEqual(sharpenPasses(0), []);
+  assert.ok(sharpenPasses(9)[0].sigma <= 1.2);
 });
 
 test('补细节是「真的加了高频」：锐化后拉普拉斯方差上升且尺寸不变', async () => {

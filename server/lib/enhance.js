@@ -277,6 +277,8 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress, fin
       sharpen: Number(finish.sharpen) || 0,
       clahe: Number(finish.clahe) || 0,
       denoise: finish.denoise || '',
+      // 超分倍率高于目标时会缩回去，缩小本身会把细节抹平，锐化要按比例补回来
+      shrink: f < 1 ? 1 / f : 1,
     });
     const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });
     return await writeEnhancedBuffer(id, row, data, info);
@@ -536,6 +538,9 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
       sharpen: Number(finish.sharpen) || 0,
       clahe: Number(finish.clahe) || 0,
       denoise: preDenoise ? '' : finish.denoise || '',
+      // AI 的倍率通常高于目标（2× 输出再缩回标准尺寸），缩小会抹平细节：
+      // 按缩小比例把锐化补回来，否则「放大了 2 倍又缩回去」等于白跑
+      shrink: f < 1 ? 1 / f : 1,
     });
 
     const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });

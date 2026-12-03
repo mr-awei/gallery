@@ -149,16 +149,16 @@ export function chooseEnhanceModel({ kind = 'other', installed = {} } = {}) {
 export function planFinish({ kind = 'other', metrics = {} } = {}) {
   const d = degradationProfile(metrics);
   const base = {
-    person: 0.5,
-    landscape: 0.6,
-    product: 0.7,
-    food: 0.6,
-    animal: 0.6,
-    architecture: 0.7,
-    anime: 0.45,
+    person: 0.6,
+    landscape: 0.7,
+    product: 0.8,
+    food: 0.7,
+    animal: 0.7,
+    architecture: 0.8,
+    anime: 0.5,
     document: 0.28,
-    other: 0.55,
-  }[kind] ?? 0.55;
+    other: 0.65,
+  }[kind] ?? 0.6;
 
   let sharpen = base;
   if (d.veryBlurry) sharpen += 0.2;
