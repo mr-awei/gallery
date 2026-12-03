@@ -14,7 +14,7 @@ import { pushEditBackup } from './undo.js';
 import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, listCommunityModels, runUpscale, aiStatus } from '../ai-upscale.js';
 import { runSr, srModelOf, srStatus } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
-import { isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
+import { aiPassTiling, isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
 import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
 import { classifyImage, cachedContent } from './content-detect.js';
 import * as deblur from './deblur.js';
@@ -298,7 +298,9 @@ function parseAiModel(modelId) {
   }
   if (String(modelId).startsWith('cugan:')) {
     const name = String(modelId).slice(6);
-    return { engine: 'realcugan', name, scalable: false, maxScale: 4 };
+    // CUGAN 权重本身是 2×：要 4× 只能让它先 2× 再插值，等于白跑一次模型还更糊，
+    // 所以上限锁 2，需要更大倍率时交给多轮规划
+    return { engine: 'realcugan', name, scalable: false, maxScale: 2 };
   }
   const builtin = aiModelOf(modelId);
   return { engine: 'realesrgan', name: builtin.name, scalable: builtin.scalable, maxScale: builtin.maxScale || 4 };
@@ -413,9 +415,31 @@ function isNoisyImage(row, curW, curH) {
 async function runOneStage({ engine, name, scale, denoise, conservative }, inputPath, curW, curH, onProgress, tag = '') {
   // tag 区分「第几轮」：多轮超分时若同名，后一轮会覆盖正在读的上一轮产物
   const tmpOut = `${inputPath}.stage-${engine}${tag}.png`;
-  const tile = curW * curH > 1_500_000 ? 256 : 0;
-  await runUpscale({ inputPath, outputPath: tmpOut, modelName: name, scale, tile, onProgress, engine, denoise, conservative });
-  return tmpOut;
+  const tile = aiPassTiling({ engine, scale, pixels: (curW || 0) * (curH || 0) });
+  try {
+    await runUpscale({ inputPath, outputPath: tmpOut, modelName: name, scale, tile, onProgress, engine, denoise, conservative });
+    return tmpOut;
+  } catch (err) {
+    // 不分块在弱显卡上可能撑不住：退回「原生 4× + 分块」再把结果缩回本轮规划尺寸。
+    // 4× 分块是实测唯一可靠的组合；宁可多算一轮，也不能把错位方块写回原图。
+    if (tile || scale === 4 || engine !== 'realesrgan') throw err;
+    console.warn(`[enhance] ${scale}× 不分块失败，改用 4× + 分块重试：`, err?.message || err);
+    const big = `${inputPath}.stage-${engine}${tag}-x4.png`;
+    const fit = `${inputPath}.stage-${engine}${tag}-fit.png`;
+    try {
+      await runUpscale({ inputPath, outputPath: big, modelName: name, scale: 4, tile: 256, onProgress, engine });
+      await sharp(big, { failOn: 'none' })
+        .resize(Math.max(1, Math.round(curW * scale)), Math.max(1, Math.round(curH * scale)), {
+          kernel: 'lanczos3',
+        })
+        .png()
+        .toFile(fit);
+    } finally {
+      await removeFileRetry(big).catch(() => {});
+      await removeFileRetry(tmpOut).catch(() => {});
+    }
+    return fit;
+  }
 }
 
 /**
@@ -448,8 +472,8 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
     let stageH = curH;
 
     if (preDenoise) {
-      // 2× 模型优先（包内 2× 模型通常支持多档降噪），找不到就用第一个
-      const twoX = cuganModels.find((m) => /2x/i.test(m)) || cuganModels[0];
+      // models-se 是唯一带 denoise1/2/3 全套 2× 权重的目录（pro 只有 denoise3x、nose 没有降噪）
+      const twoX = cuganModels.find((m) => m === 'models-se') || cuganModels[0];
       const denoised = await runOneStage(
         { engine: 'realcugan', name: twoX, scale: 2, denoise: denoiseLevel, conservative: true },
         inputPath,

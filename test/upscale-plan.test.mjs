@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isHighQualityTarget, planUpscaleStages } from '../server/lib/upscale-plan.js';
+import { aiPassTiling, isHighQualityTarget, planUpscaleStages } from '../server/lib/upscale-plan.js';
+
+/**
+ * 回归：ncnn 的 -t 分块与 -s≠4 组合会拼出错位方块（实测块边界列差是内部的 9.9 倍），
+ * 而 4K/8K 的多轮放大每轮恰好是 2×。这里锁住「只有原生 4×（以及 CUGAN 的 2×）才分块」。
+ */
+test('分块只给原生 4× 用：2× 一律不分块', () => {
+  const big = 4000 * 3000;
+  assert.equal(aiPassTiling({ engine: 'realesrgan', scale: 4, pixels: big }), 256);
+  assert.equal(aiPassTiling({ engine: 'realesrgan', scale: 2, pixels: big }), 0);
+  assert.equal(aiPassTiling({ engine: 'realesrgan', scale: 3, pixels: big }), 0);
+  // 小图不分块（分了纯属浪费）
+  assert.equal(aiPassTiling({ engine: 'realesrgan', scale: 4, pixels: 800 * 600 }), 0);
+});
+
+test('CUGAN 只在原生 2× 时允许分块', () => {
+  const big = 4000 * 3000;
+  assert.equal(aiPassTiling({ engine: 'realcugan', scale: 2, pixels: big }), 256);
+  assert.equal(aiPassTiling({ engine: 'realcugan', scale: 4, pixels: big }), 0);
+});
 
 test('4K / 8K 才算高画质，2K 不算', () => {
   assert.equal(isHighQualityTarget(2560, 1440), false);

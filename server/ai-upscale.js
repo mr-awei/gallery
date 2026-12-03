@@ -159,15 +159,20 @@ export function cuganInstalled() {
   return fs.existsSync(CUGAN_EXE);
 }
 
-/** Real-CUGAN 包内的模型目录名（去噪档位不同） */
+/** Real-CUGAN 包内的模型目录名（models-se / models-pro / models-nose，直接放在包根下）
+ *  models-se 排最前：只有它同时带 denoise1/2/3 三档权重，降噪流程必须用它；
+ *  models-pro 只有 denoise3x，models-nose 根本没有降噪权重。 */
 export function listCuganModels() {
   if (!cuganInstalled()) return [];
-  const dir = path.join(CUGAN_DIR, 'models');
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name);
+  try {
+    return fs
+      .readdirSync(CUGAN_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && /^models-/.test(d.name))
+      .map((d) => d.name)
+      .sort((a, b) => (a === 'models-se' ? -1 : b === 'models-se' ? 1 : a.localeCompare(b)));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -824,12 +829,31 @@ export function runUpscale({
     }
     return new Promise((resolve, reject) => {
       const cwd = useCugan ? CUGAN_DIR : RUNTIME_DIR;
-      const args = ['-i', inputPath, '-o', outputPath, '-n', modelName, '-s', String(scale)];
-    if (useCugan) {
-      args.push('-d', String(denoise));
-      if (conservative) args.push('-c');
-    }
-    if (tile) args.push('-t', String(tile));
+      // 两个程序的参数语义完全不同，不能共用一份：
+      // - realesrgan：`-n` 是模型名，`-s` 是放大倍率；
+      // - realcugan：`-m` 是模型目录，`-n` 是降噪等级（-1 表示不降噪），`-c` 是 syncgap（默认 3）。
+      //   以前按 realesrgan 的语义传 `-n <目录名> -d <等级> -c`，CUGAN 直接以退出码 1 结束，
+      //   而列表又把模型目录找错（找了不存在的 models/），于是两级降噪从来没真正跑过。
+      // 另外目录里的降噪档位不是都齐：models-pro 只有 denoise3x，models-nose 完全没有，
+      // 指定的档位权重不存在时 CUGAN 会直接崩（0xC0000409），所以这里按文件存在性回落到不降噪。
+      const cuganDenoise = (() => {
+        const want = Number.isFinite(denoise) && denoise > 0 ? Math.min(3, Math.round(denoise)) : -1;
+        if (want < 0) return -1;
+        const file = path.join(CUGAN_DIR, modelName, `up${scale}x-denoise${want}x.param`);
+        return fs.existsSync(file) ? want : -1;
+      })();
+      const args = useCugan
+        ? [
+            '-i', inputPath,
+            '-o', outputPath,
+            '-m', modelName,
+            '-s', String(scale),
+            '-n', String(cuganDenoise),
+            // syncgap 越大块间越一致：保守修复用 3（官方默认），普通调用 2 换一点速度
+            '-c', conservative ? '3' : '2',
+          ]
+        : ['-i', inputPath, '-o', outputPath, '-n', modelName, '-s', String(scale)];
+      if (tile) args.push('-t', String(tile));
     const child = spawn(exe, args, { cwd, windowsHide: true });
     let out = '';
     let err = '';

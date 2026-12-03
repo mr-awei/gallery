@@ -7,6 +7,36 @@
  * 每一轮只放大 1.4~2 倍，最后再精确贴合到目标尺寸，失真明显更小。
  */
 
+/** 单轮产物超过这个像素量才考虑分块（小图分块纯属浪费） */
+export const TILE_MIN_PIXELS = 1_500_000;
+
+/**
+ * 单轮该不该给 ncnn 传 `-t`（分块大小）。
+ *
+ * 实机实测（realesrgan-ncnn-vulkan + x4plus，1600×2400 输入）：
+ * - `-s 4 -t 256` 与不分块的输出几乎一致（平均差 0.9/765）；
+ * - `-s 2 -t 256` 与不分块的输出平均差 57/765，块边界列差是内部列差的 9.9 倍
+ *   （不分块时只有 0.24），即每块内容被错位拼接 —— 用户看到的「4K 以上整张图变成错位方块」。
+ *
+ * 原因是分块只对「模型原生 4×」成立：`-s 2/3` 要先按倍率预缩放每块，块与块之间的
+ * 采样原点不同，拼回去就是错位的。而多轮渐进放大的 4K/8K 目标恰好每轮都是 2×，
+ * 于是必然踩中。
+ *
+ * 结论：只有 realesrgan 的 4× 大图才分块；其余一律不分块（工具内部本来就是 4× 网络，
+ * 内存不会因为不分块而翻倍），失败时再由调用方退回「4× + 分块 + 缩放」。
+ *
+ * @param {{engine?:string, scale?:number, pixels?:number}} opts
+ * @returns {number} 0 表示不分块
+ */
+export function aiPassTiling({ engine = 'realesrgan', scale = 4, pixels = 0 } = {}) {
+  if (pixels <= TILE_MIN_PIXELS) return 0;
+  // realesrgan 只有原生 4× 的分块是可靠的
+  if (engine === 'realesrgan') return scale === 4 ? 256 : 0;
+  // CUGAN 的原生 2× 分块实测干净（与不分块平均差 0.01/765），可放心用
+  if (engine === 'realcugan') return scale === 2 ? 256 : 0;
+  return 0;
+}
+
 /** 4K 及以上算高画质：必须多轮，不能一轮拉到位 */
 export function isHighQualityTarget(width, height) {
   const w = Math.max(0, Number(width) || 0);

@@ -66,9 +66,10 @@ let upscaleChecking = false;
             name,
             label: `Real-CUGAN · ${name}`,
             desc: '带降噪档位，适合噪点重的图（两级流程自动使用）',
-            maxScale: 4,
+            maxScale: 2,
             available: aiUsable && ai.cugan.installed,
-            tier: 'core',
+            // 它是自动两级流程的前置引擎，手动选属于进阶用法，不占默认下拉
+            tier: 'extra',
           })),
           // 第二档：Transformer 系（高画质·慢），首次使用自动下载模型
           ...deep.models.map((m) => ({
