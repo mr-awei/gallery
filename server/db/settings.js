@@ -40,6 +40,9 @@ const GLOBAL_SETTING_KEYS = new Set([
   'screensaver',
   // 水印预设是「排版方案」，用户不想每个库重新配一遍，跟着人走
   'watermarkPresets',
+  // 界面偏好（工具栏自定义）：跟人走，且不能依赖 localStorage ——
+  // Electron 用随机端口加载页面，升级后 origin 一变 localStorage 就被当成另一个站点
+  'ui',
   // 性能与加速是这台机器的属性（核数/显卡），换库不该重配；主进程启动时也要读它
   'performance',
 ]);
@@ -210,6 +213,14 @@ export const DEFAULT_SETTINGS = {
   },
   // 界面主题：light 明亮（默认）/ dark 暗色
   theme: 'light',
+  /**
+   * 界面偏好（跨库共享、跟人走）。
+   * pinned 形如 { lightbox: ['anno','ocr'], bulk: [...] }：工具栏自定义。
+   * 以前存在前端 localStorage，桌面端每次升级后端口变化 → origin 变化 → 配置全部丢失。
+   */
+  ui: {
+    pinned: {},
+  },
   // 画质增强：低于标准的图片自动收录，可一键增强至标准以上
   enhance: {
     standard: '2k', // 目标画质（默认 2K）：2k|2k+|3k|3k+|4k|4k+|5k|5k+|6k|6k+|7k|7k+|8k|8k+|custom

@@ -3,7 +3,8 @@
  *
  * 为什么单独做入口而不是塞进「画质增强」的模型下拉：这两件事的心智不一样。
  * 增强是「把图变大」，去模糊是「不改尺寸、把糊的边缘找回来」，用户看到糊图时
- * 不该先想到「放大」。所以这里只给两个选项：本地反卷积（秒级）与 NAFNet（AI）。
+ * 不该先想到「放大」。默认给「自动 · 最佳效果」：有 AI 权重就用 AI（翻转 TTA），
+ * 没有就用高质量反卷积（盲选 PSF + 高迭代），不会出现「一闪而过但没变化」。
  */
 import { useEffect, useState } from 'react';
 import type { EnhanceAiModel, ImageItem } from '../types';
@@ -38,7 +39,8 @@ export default function DeblurDialog({ open, items, onClose, onRun }: Props) {
         if (!alive) return;
         const list = m.repair || [];
         setModels(list);
-        const usable = list.find((x) => x.available !== false);
+        // 默认选自动档（AI 优先、本地兜底）；它不可用时再退回第一个可用项
+        const usable = list.find((x) => x.id === 'deblur:auto') || list.find((x) => x.available !== false);
         if (usable) setModel(usable.id);
       })
       .catch(() => setModels([]))
@@ -54,9 +56,12 @@ export default function DeblurDialog({ open, items, onClose, onRun }: Props) {
 
   const picked = models.find((m) => m.id === model);
   const canRun = !busy && !!picked && picked.available !== false;
-  // 推荐：通用反卷积 + 多尺度锐化 + 已下载的 AI 去模糊；TV 正则 / USM / 未下载的 AI 收进「更多」
+  // 推荐：自动档 + 通用反卷积 + 多尺度锐化 + 已下载的 AI 去模糊；TV / USM / 未下载的 AI 收进「更多」
   const isRecommended = (m: EnhanceAiModel) =>
-    m.id === 'deblur-detail' || m.id === 'sharpen-multiscale' || (m.id.startsWith('deblur:') && m.available !== false);
+    m.id === 'deblur:auto' ||
+    m.id === 'deblur-detail' ||
+    m.id === 'sharpen-multiscale' ||
+    (m.id.startsWith('deblur:') && m.available !== false);
   const shownModels = showMore ? models : models.filter(isRecommended);
   const hiddenCount = models.length - shownModels.length;
 
@@ -136,6 +141,9 @@ export default function DeblurDialog({ open, items, onClose, onRun }: Props) {
           )}
           <div className="hint" style={{ marginTop: 4 }}>
             {i18n.t('k34de09f7')}
+          </div>
+          <div className="hint" style={{ marginTop: 4 }}>
+            {i18n.t('k296c15a8')}
           </div>
         </div>
         <div className="modal-foot">

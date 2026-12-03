@@ -159,6 +159,8 @@ export default function Lightbox({
    * 不写进 hq —— 那是一次性核对，松手后没必要一直把大文件挂在解码器里。
    */
   const [peek, setPeek] = useState(false);
+  /** 按住手势生效中（与按钮锁定的原图区分，只影响提示文案） */
+  const [peekHeld, setPeekHeld] = useState(false);
   const peekTimerRef = useRef<number | null>(null);
   const peekOnRef = useRef(false);
   /** 松手后紧跟的 click 要吞掉一次（否则会冒到 body 上把灯箱关掉）；下个任务自动复位，避免误吞后面的点击 */
@@ -335,6 +337,7 @@ export default function Lightbox({
     setHq(false); // 新图先用 1920 的预览图，放大到 1.4 倍以上才去拉原图
     // 换图时取消未完成的「按住看原图」，否则松手会把上一张的原图状态带到新图
     setPeek(false);
+    setPeekHeld(false);
     peekOnRef.current = false;
     if (peekTimerRef.current) {
       window.clearTimeout(peekTimerRef.current);
@@ -998,7 +1001,9 @@ export default function Lightbox({
     }
     setDragging(false);
   };
-  const onBodyClick = () => {
+  const onBodyClick = (e: React.MouseEvent) => {
+    // 提示条是按钮：点它只切换原图，不能顺带把灯箱关掉
+    if ((e.target as HTMLElement | null)?.closest?.('.lightbox-peek-hint')) return;
     // 按住看原图松手后的那一次 click 不算「点空白关闭」
     if (peekSwallowRef.current) {
       peekSwallowRef.current = false;
@@ -1023,14 +1028,17 @@ export default function Lightbox({
    * 预览图是 1920 的，核对真原图（是否被压坏、细节还在不在）时不值得先双击放大。
    * 按住 180ms 才切，避免单击/双击被误判成按住；松手立刻回预览。
    * 已放大（>1）时按下是拖拽平移，编辑/标注/HEIF 各有自己的交互，都不抢这个手势。 */
-  const canPeek =
+  const peekAvailable =
     isImage && !hq && !previewFailed && !isHeif && !editor && !annoMode && zoom <= 1.001;
+  // 已经锁定原图时不再启动按住手势：否则松手会把按钮锁定的原图也一并关掉
+  const canPeek = peekAvailable && !peek;
   const peekStart = () => {
     if (!canPeek) return;
     if (peekTimerRef.current) window.clearTimeout(peekTimerRef.current);
     peekTimerRef.current = window.setTimeout(() => {
       peekTimerRef.current = null;
       peekOnRef.current = true;
+      setPeekHeld(true);
       setPeek(true);
     }, 180);
   };
@@ -1041,12 +1049,21 @@ export default function Lightbox({
     }
     if (!peekOnRef.current) return;
     peekOnRef.current = false;
+    setPeekHeld(false);
     setPeek(false);
     // 松手后紧跟的 click 会冒到 body 上关灯箱：标记一次，下个任务自动复位
     peekSwallowRef.current = true;
     window.setTimeout(() => {
       peekSwallowRef.current = false;
     }, 0);
+  };
+  /** 提示条上的切换：点一下看原图，再点回预览（不必一直按住） */
+  const togglePeek = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!peekAvailable && !peek) return;
+    peekOnRef.current = false;
+    setPeekHeld(false);
+    setPeek((v) => !v);
   };
 
   // 缩略图条：只渲染当前附近的一段
@@ -1308,10 +1325,21 @@ export default function Lightbox({
             <button onClick={resetZoom}>重置</button>
           </div>
         )}
-        {canPeek && (
-          <div className={`lightbox-peek-hint${peek ? ' is-on' : ''}`} aria-hidden>
-            {peek ? i18n.t('k8e3cb3a5') : i18n.t('ke2dd31f7')}
-          </div>
+        {peekAvailable && (
+          <button
+            type="button"
+            className={`lightbox-peek-hint${peek ? ' is-on' : ''}`}
+            onClick={togglePeek}
+            // 按钮自己拦住指针事件：不能让 body 的拖拽 / 关闭逻辑把它当成「点了空白」
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            {peekHeld
+              ? i18n.t('k8e3cb3a5')
+              : peek
+                ? i18n.t('k43a844e4')
+                : i18n.t('kfd1e2fff')}
+          </button>
         )}
       </div>
 

@@ -869,6 +869,11 @@ export interface Settings {
   historySteps: number;
   /** 水印预设（跨库共享）：整套排版参数，随设置一起存 */
   watermarkPresets?: WatermarkPreset[];
+  /**
+   * 界面偏好（跨库共享）：目前是工具栏自定义 pinned。
+   * 存服务端而不是 localStorage：桌面端随机端口会变，localStorage 按 origin 隔离，升级后必丢。
+   */
+  ui?: { pinned?: Record<string, string[]> };
   /** 关窗行为（桌面端）：true = 收到托盘继续后台跑，false = 关窗即退出 */
   closeToTray?: boolean;
   /** 局域网 / 手机扫码投送（跨库共享，默认关闭） */

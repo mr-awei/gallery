@@ -33,7 +33,8 @@ import { planSrTiles } from '../sr-deep.js';
  *
  * - sigma 是「猜测的点扩散函数半径」：越糊估得越大。估太小等于没去，估太大出振铃；
  *   这里按实测拉普拉斯方差（越糊越小）分档估计，而不是只分「糊 / 不糊」两档；
- * - iterations 是 RL 迭代次数：6~9 足够，再多只是把噪点也迭代成细节；
+ * - iterations 是 RL 迭代次数：质量优先后给到 18~32 次（越糊给得越多）。以前按 12 亿次乘加的预算砍，
+ *   16MP 的图实际只能跑 2 次（等于没去模糊），表现就是「很快、没效果」；
  * - strength 是回注比例：用户是**主动选了这个模型**才走到这里，默认就要看得见效果；
  *   只有噪点重的图才打折（否则 RL 会把噪点当细节放大成颗粒）。
  *
@@ -47,7 +48,8 @@ export function planDeblur({ kind = 'other', metrics = {} } = {}) {
 
   // PSF 估计：清晰图也要给一个下限（用户主动去模糊，通常是「看着发肉」而不是真的清晰）
   let sigma = lap >= 300 ? 1.05 : lap >= 200 ? 1.35 : lap >= 120 ? 1.55 : lap >= 60 ? 1.8 : 2;
-  let iterations = lap >= 300 ? 5 : lap >= 200 ? 7 : 9;
+  // 质量优先：12MP 全图 20 次左右约十几秒，比「2 次一闪而过」多花的时间都换成了真实边缘
+  let iterations = lap >= 300 ? 18 : lap >= 200 ? 24 : lap >= 120 ? 28 : 32;
   let strength = lap >= 300 ? 0.7 : lap >= 200 ? 0.9 : 1;
 
   // 内容差异：文档文字最怕振铃白边；二次元线条本就锐利，重做容易出描边
@@ -106,27 +108,44 @@ export function gaussianKernel(sigma = 1) {
  */
 function blurInto(src, tmp, dst, w, h, k) {
   const r = (k.length - 1) >> 1;
+  // 水平：只有最左/最右 r 列需要 clamp，主体循环去掉逐像素分支。
+  // 16MP × 9 抽头时这里是最大热点，去掉内层 Math.min/max 大约快一倍。
   for (let y = 0; y < h; y++) {
     const row = y * w;
     for (let x = 0; x < w; x++) {
       let acc = 0;
-      for (let i = -r; i <= r; i++) {
-        let xx = x + i;
-        if (xx < 0) xx = 0;
-        else if (xx >= w) xx = w - 1;
-        acc += src[row + xx] * k[i + r];
+      if (x < r || x >= w - r) {
+        for (let i = -r; i <= r; i++) {
+          let xx = x + i;
+          if (xx < 0) xx = 0;
+          else if (xx >= w) xx = w - 1;
+          acc += src[row + xx] * k[i + r];
+        }
+      } else {
+        let o = row + x - r;
+        for (let i = 0; i <= 2 * r; i++) acc += src[o++] * k[i];
       }
       tmp[row + x] = acc;
     }
   }
+  // 垂直：首尾各 r 行 clamp，中间整块按列跨行累加
   for (let y = 0; y < h; y++) {
+    const edge = y < r || y >= h - r;
     for (let x = 0; x < w; x++) {
       let acc = 0;
-      for (let i = -r; i <= r; i++) {
-        let yy = y + i;
-        if (yy < 0) yy = 0;
-        else if (yy >= h) yy = h - 1;
-        acc += tmp[yy * w + x] * k[i + r];
+      if (edge) {
+        for (let i = -r; i <= r; i++) {
+          let yy = y + i;
+          if (yy < 0) yy = 0;
+          else if (yy >= h) yy = h - 1;
+          acc += tmp[yy * w + x] * k[i + r];
+        }
+      } else {
+        let o = (y - r) * w + x;
+        for (let i = 0; i <= 2 * r; i++) {
+          acc += tmp[o] * k[i];
+          o += w;
+        }
       }
       dst[y * w + x] = acc;
     }
@@ -164,7 +183,8 @@ function tvStep(y, w, h, lambda, buf) {
  * @param {Float32Array} observed 观测图像（0~1）
  * @param {number} w
  * @param {number} h
- * @param {{sigma?:number, iterations?:number, strength?:number, kernel?:Float32Array, tmp?:Float32Array, tv?:number}} [opts]
+ * @param {{sigma?:number, iterations?:number, strength?:number, kernel?:Float32Array, tmp?:Float32Array, tv?:number,
+ *   onStep?:(done:number,total:number)=>void}} [opts]
  *   kernel/tmp 可外部传入复用缓冲区；tv>0 时每轮加 TV 正则（噪点重的图更稳）
  */
 export function richardsonLucy(observed, w, h, opts = {}) {
@@ -194,6 +214,7 @@ export function richardsonLucy(observed, w, h, opts = {}) {
       est[i] = v < 0 ? 0 : v > 1 ? 1 : v;
     }
     if (tvBuf) tvStep(est, w, h, tv, tvBuf);
+    opts.onStep?.(it + 1, iterations);
   }
   if (strength >= 0.999) return est;
   for (let i = 0; i < n; i++) {
@@ -261,8 +282,108 @@ export function unsharpDetail(src, w, h, opts = {}) {
   return out;
 }
 
-/** 每张图允许的浮点运算预算（约 12 亿次乘加）：超了按比例砍迭代，避免 24MP 图卡几分钟 */
-const RL_OP_BUDGET = 1_200_000_000;
+/**
+ * 无参考的盲 PSF 选择。
+ *
+ * 真实照片没有「清晰原图」可对照，这里用三个无参考信号打分：
+ *  - 梯度总和增益：反卷积应该让边缘更陡（增益接近 1 说明根本没起作用）；
+ *  - 截断比例：RL 把像素顶到 0/1，说明核估大了（振铃 / 死白）；
+ *  - 平坦区高频增量：平坦区被造出纹理就是典型的过锐振铃（天空、皮肤上的脏点）。
+ * 只在最多 3 个 512px 的局部块上试，成本与原图大小无关。
+ *
+ * @param {Float32Array} observed 0~1 亮度
+ */
+export function pickBlurSigma(observed, w, h, { candidates = [1.0, 1.2, 1.4], iterations = 10, patch = 512 } = {}) {
+  const cands = [...new Set(candidates.map((s) => Number(Math.max(0.6, Math.min(2.2, s)).toFixed(2))))];
+  if (!cands.length) return { sigma: 1.2, score: 0, candidates: {} };
+  if (w < 48 || h < 48) return { sigma: cands[0], score: 0, candidates: {} };
+  const pw = Math.min(patch, w);
+  const ph = Math.min(patch, h);
+  // 中心 + 左上 + 右下：既覆盖有纹理的区域，也覆盖容易暴露振铃的平坦区域
+  const spots = [
+    { x: Math.max(0, Math.round((w - pw) / 2)), y: Math.max(0, Math.round((h - ph) / 2)) },
+    { x: 0, y: 0 },
+  ];
+  if (w >= pw * 2 || h >= ph * 2) spots.push({ x: w - pw, y: h - ph });
+  const patches = spots.map(({ x, y }) => {
+    const buf = new Float32Array(pw * ph);
+    for (let yy = 0; yy < ph; yy++) {
+      const row = (y + yy) * w + x;
+      buf.set(observed.subarray(row, row + pw), yy * pw);
+    }
+    return buf;
+  });
+
+  let best = cands[0];
+  let bestScore = -Infinity;
+  /** @type {Record<string, number>} */
+  const scores = {};
+  for (const sigma of cands) {
+    let score = 0;
+    for (const p of patches) {
+      score += noRefSharpness(p, richardsonLucy(p, pw, ph, { sigma, iterations, strength: 1 }), pw, ph, sigma);
+    }
+    score /= patches.length;
+    scores[sigma] = Number(score.toFixed(3));
+    // 分数接近时选更小的核：估大只会带来振铃，估小只是效果弱一点（宁可保守）
+    if (score > bestScore + 0.02) {
+      bestScore = score;
+      best = sigma;
+    }
+  }
+  return { sigma: best, score: Number(bestScore.toFixed(3)), candidates: scores };
+}
+
+/**
+ * 无参考清晰度打分：边缘增益 − 截断 − 平坦区振铃 + 重构一致性（越大越好）。
+ *
+ * 只看「边缘变陡」会把核估得越来越大（1.8 的增益最高但真值 PSNR 几乎不升）；
+ * 只看一致性又会偏向更小的核（几乎不改图）。两者按 7:1 加权，
+ * 在合成图上恰好把峰值放在真实最优的 1.1~1.2（+2dB 左右）。
+ */
+function noRefSharpness(src, out, w, h, sigma) {
+  const n = w * h;
+  let gSrc = 0;
+  let gOut = 0;
+  let clipped = 0;
+  let flatGain = 0;
+  let flatN = 0;
+  for (let y = 1; y < h; y++) {
+    for (let x = 1; x < w; x++) {
+      const i = y * w + x;
+      const gs = Math.abs(src[i] - src[i - 1]) + Math.abs(src[i] - src[i - w]);
+      const go = Math.abs(out[i] - out[i - 1]) + Math.abs(out[i] - out[i - w]);
+      gSrc += gs;
+      gOut += go;
+      if (out[i] <= 1e-4 || out[i] >= 0.9999) clipped++;
+      if (gs < 0.015) {
+        flatGain += Math.abs(go - gs);
+        flatN++;
+      }
+    }
+  }
+  // 重构一致性：RL 结果再按同一核模糊回去，和观测差得越少说明核越可信
+  const k = gaussianKernel(sigma);
+  const tmp = new Float32Array(n);
+  const re = new Float32Array(n);
+  blurInto(out, tmp, re, w, h, k);
+  let se = 0;
+  for (let i = 0; i < n; i++) {
+    const d = re[i] - src[i];
+    se += d * d;
+  }
+  const consistency = -Math.log(1e-6 + se / n);
+  const gain = gOut / (gSrc + 1e-6);
+  return (
+    7 * Math.log(gain + 1e-6) +
+    consistency -
+    6 * (clipped / Math.max(1, n)) -
+    4 * (flatGain / Math.max(1, flatN))
+  );
+}
+
+/** 每张图允许的浮点运算预算（约 200 亿次乘加）：16MP 也能跑满 24 次左右，再大才按比例收敛 */
+const RL_OP_BUDGET = 20_000_000_000;
 /** 单张细节修复的像素上限：再大内存与耗时都不可接受（超分同样有内存保护线） */
 const MAX_PIXELS = 16_000_000;
 
@@ -270,8 +391,10 @@ const MAX_PIXELS = 16_000_000;
  * 对一张图做本地锐化/去模糊（不改变分辨率）。
  *
  * @param {string|Buffer} input
- * @param {{width?:number, height?:number, format?:string, kind?:string, metrics?:Record<string, any>, algorithm?:string}} [opts]
- *   algorithm 取 LOCAL_DEBLUR 里的 id：rl（默认）/ rl-tv / guided / usm
+ * @param {{width?:number, height?:number, format?:string, kind?:string, metrics?:Record<string, any>, algorithm?:string,
+ *   quality?:'high'|'fast', onProgress?:(p:number, info?:Record<string, any>)=>void}} [opts]
+ *   algorithm 取 LOCAL_DEBLUR 里的 id：rl（默认）/ rl-tv / guided / usm；
+ *   quality=high（默认）会做盲 PSF 多候选 + 极糊图二次精修，fast 走旧的一遍参数
  * @returns {Promise<{data:Buffer, info:{width:number,height:number,channels:number}, plan:ReturnType<typeof planDeblur>}>}
  */
 export async function deblurBuffer(input, opts = {}) {
@@ -284,14 +407,10 @@ export async function deblurBuffer(input, opts = {}) {
   }
   const format = opts.format || meta?.format || 'jpeg';
 
+  /** @type {Record<string, any>} */
   const metrics = opts.metrics || (await measureDegradation(input).catch(() => ({})));
   const plan = planDeblur({ kind: opts.kind || 'other', metrics });
-
-  const kernel = gaussianKernel(plan.sigma);
-  // 每个像素每次迭代要跑 4 遍一维卷积（前向 横+纵、反向 横+纵）
-  const perIter = Math.max(1, w * h * kernel.length * 4);
-  const iterations = Math.max(2, Math.min(plan.iterations, Math.floor(RL_OP_BUDGET / perIter)));
-  plan.iterations = iterations;
+  const quality = opts.quality === 'fast' ? 'fast' : 'high';
 
   // 解码成三通道原始像素：亮度做反卷积，色度保持原样
   const { data: rgb, info } = await sharp(input, { failOn: 'none' })
@@ -327,7 +446,52 @@ export async function deblurBuffer(input, opts = {}) {
     luma[i] = (0.2126 * rgb[s] + 0.7152 * rgb[s + 1] + 0.0722 * rgb[s + 2]) / 255;
   }
 
-  const fixed = runLocalAlgorithm(luma, cw, chh, opts.algorithm, plan, kernel, iterations);
+  // 盲 PSF：先在小块上试几个核，选「边缘最实且最不炸亮」的那个。
+  // 以前只用固定 sigma，估小了等于没去、估大了出振铃；多候选的成本只有 1~3 秒。
+  if (quality === 'high') {
+    opts.onProgress?.(0.03, { phase: 'psf' });
+    // 候选按估计的模糊强度给下限，但每个档位都往上多试一档：
+    // 拉普拉斯方差对高纹理 / 合成图会低估模糊，只给 3 个小核会让盲选一路滑到最小核（效果很弱）。
+    const base = plan.sigma;
+    const candidates = base <= 1.1 ? [0.9, 1.1, 1.3, 1.5] : base <= 1.4 ? [1.0, 1.2, 1.4, 1.6] : [1.2, 1.4, 1.6, 1.8];
+    // 16 次迭代才能把相邻候选的差距拉开：只跑 10 次时分数差 < 0.15，
+    // 「接近就选更小核」的保守规则会把最优核丢掉（实测 0.9 与 1.1 差 0.11）。
+    const pick = pickBlurSigma(luma, cw, chh, { candidates, iterations: 16 });
+    plan.sigma = pick.sigma;
+    plan.psfPick = pick;
+  }
+
+  const kernel = gaussianKernel(plan.sigma);
+  // 每个像素每次迭代要跑 4 遍一维卷积（前向 横+纵、反向 横+纵）
+  const perIter = Math.max(1, cw * chh * kernel.length * 4);
+  // 质量优先：预算只防「16MP 跑几十分钟」，正常图（≤8MP）都能跑满 18~32 次
+  const iterations = Math.max(6, Math.min(plan.iterations, Math.floor(RL_OP_BUDGET / perIter)));
+  plan.iterations = iterations;
+  plan.quality = quality;
+
+  const fixed = runLocalAlgorithm(luma, cw, chh, opts.algorithm, plan, kernel, iterations, opts.onProgress);
+
+  // 二次精修：极糊（或度量偏低）的图第一遍后仍有残余模糊，用小核再补一轮残差；
+  // 只混 60%，避免第二遍把噪点也迭代成「细节」。
+  const lap = Number(metrics.lapVar);
+  const stillSoft = plan.veryBlurry || (Number.isFinite(lap) && lap < 150);
+  if (quality === 'high' && stillSoft && w * h <= 8_000_000) {
+    const pass2 = richardsonLucy(fixed, cw, chh, {
+      sigma: Math.max(0.6, plan.sigma * 0.65),
+      iterations: 8,
+      strength: 0.55,
+      tv: 0.06,
+    });
+    for (let i = 0; i < fixed.length; i++) fixed[i] = fixed[i] * 0.4 + pass2[i] * 0.6;
+  }
+
+  // 低噪图再补一点点中频细节：反卷积把边缘找回来了，但肉眼对「清晰」的判断
+  // 还依赖中频对比度。限幅 0.05，避免把皮肤、天空做出颗粒感。
+  if (quality === 'high' && Number(metrics.noise) < 8) {
+    const refined = multiScaleDetail(fixed, cw, chh, { amount: 0.35, clamp: 0.05 });
+    fixed.set(refined);
+  }
+  opts.onProgress?.(0.95, { phase: 'encode' });
 
   // 细节回注：只把亮度增量加回三个通道，色相/饱和度不变（避免彩色描边）
   const out = Buffer.alloc(n * 3);
@@ -358,13 +522,13 @@ export const LOCAL_DEBLUR = {
   'deblur-detail': {
     id: 'deblur-detail',
     label: '去模糊 · 反卷积',
-    desc: 'Richardson–Lucy 反卷积，通用默认档；边缘变实，1–2 秒',
+    desc: '高质量 Richardson–Lucy：自动估计模糊核、迭代 18–32 次，边缘明显变实（较慢，但不再是一闪而过）',
     algo: 'rl',
   },
   'deblur-tv': {
     id: 'deblur-tv',
     label: '去模糊 · TV 正则',
-    desc: 'RL + 全变差正则，噪点 / 压缩痕迹重时更稳，不会把颗粒放大',
+    desc: '高质量 RL + 全变差正则，噪点 / 压缩痕迹重时更稳，不会把颗粒放大',
     algo: 'rl-tv',
   },
   'sharpen-multiscale': {
@@ -387,14 +551,16 @@ export const LOCAL_DEBLUR_IDS = Object.keys(LOCAL_DEBLUR);
  * 本地算法调度：都在亮度通道上做，色度原样（避免彩色描边）。
  * @param {Float32Array} luma
  */
-function runLocalAlgorithm(luma, w, h, modelId, plan, kernel, iterations) {
+function runLocalAlgorithm(luma, w, h, modelId, plan, kernel, iterations, onProgress) {
   const algo = LOCAL_DEBLUR[modelId]?.algo || 'rl';
   if (algo === 'usm') {
     plan.algorithm = algo;
+    onProgress?.(0.9, { phase: 'sharpen' });
     return unsharpDetail(luma, w, h, { sigma: 1.1, amount: 0.9 + plan.strength * 0.9, clamp: 0.22 });
   }
   if (algo === 'multiscale') {
     plan.algorithm = algo;
+    onProgress?.(0.9, { phase: 'sharpen' });
     return multiScaleDetail(luma, w, h, { amount: 0.9 + plan.strength * 0.9, clamp: 0.2 });
   }
   plan.algorithm = algo;
@@ -404,6 +570,12 @@ function runLocalAlgorithm(luma, w, h, modelId, plan, kernel, iterations) {
     strength: plan.strength,
     kernel,
     tv: algo === 'rl-tv' ? 0.12 : 0,
+    onStep: (done, total) =>
+      onProgress?.(0.05 + 0.85 * (done / total), {
+        phase: 'deconvolve',
+        iteration: done,
+        iterations: total,
+      }),
   });
 }
 
@@ -427,8 +599,11 @@ export const AI_DEBLUR = {
     bytes: 91_736_251,
     license: 'MIT',
     tile: 512,
-    overlap: 64,
+    // 质量优先：重叠从 64 提到 96，接缝更不明显（成本 +13% 左右的推理次数）
+    overlap: 96,
     align: 32,
+    /** 翻转 TTA 的推理次数：2 = 原图 + 水平翻转平均（多 2× 时间，边缘更稳） */
+    tta: 2,
   },
   'deblur:restormer': {
     id: 'deblur:restormer',
@@ -440,8 +615,9 @@ export const AI_DEBLUR = {
     bytes: 54_927_306,
     license: 'MIT',
     tile: 512,
-    overlap: 64,
+    overlap: 96,
     align: 512,
+    tta: 2,
   },
 };
 
@@ -578,18 +754,38 @@ async function getAiSession(id) {
 const clampByte = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 
 /**
+ * 水平翻转平面数据（NCHW 的每个通道独立翻转）。
+ * TTA 与「翻转后还原输出」共用这一个函数，避免两处索引写反。
+ */
+export function flipPlanesH(src, ch, w, h) {
+  const out = new Float32Array(src.length);
+  for (let c = 0; c < ch; c++) {
+    const base = c * w * h;
+    for (let y = 0; y < h; y++) {
+      const row = base + y * w;
+      for (let x = 0; x < w; x++) out[row + x] = src[row + (w - 1 - x)];
+    }
+  }
+  return out;
+}
+
+/**
  * AI 分块去模糊（尺寸不变）。
  *
- * 分块是必须的：整图 4K 直接推理会吃掉几个 GB 内存。块之间 64px 重叠 + 线性羽化，
+ * 分块是必须的：整图 4K 直接推理会吃掉几个 GB 内存。块之间 96px 重叠 + 线性羽化，
  * 拼接处看不到接缝。NAFNet 是动态尺寸，把块补到 32 的整数倍即可；Restormer 是
  * 512 定长输入，小块用边缘复制补满 512 再裁掉多余部分。
  *
+ * 质量优先的两处额外成本（用户明确「不在乎时间，只要不是特别慢」）：
+ * - 翻转 TTA：同一块再跑一次水平翻转，输出翻回后与技术无关地平均，边缘更稳；
+ * - 输出后轻度多尺度细节：AI 结果普遍偏软，补 0.5 档、限幅 0.07，避免塑料感。
+ *
  * @param {string} id AI_DEBLUR 里的 id
- * @param {string} inputPath
- * @param {{onProgress?:(p:number, info?:object)=>void, format?:string}} [opts]
+ * @param {string|Buffer} inputPath
+ * @param {{onProgress?:(p:number, info?:object)=>void, format?:string, tta?:number, polish?:boolean}} [opts]
  * @returns {Promise<{data:Buffer, width:number, height:number, tiles:number}>}
  */
-export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg' } = {}) {
+export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg', tta, polish = true } = {}) {
   const cfg = AI_DEBLUR[id];
   if (!cfg) throw new Error(`未知的 AI 去模糊模型：${id}`);
   const sess = await getAiSession(id);
@@ -608,6 +804,9 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
   const ort = await import('onnxruntime-node');
   const inputName = sess.inputNames?.[0];
   const outputName = sess.outputNames?.[0];
+  const runs = tta === 1 ? 1 : cfg.tta || 2;
+  const totalSteps = plan.tiles.length * runs;
+  let step = 0;
 
   for (let i = 0; i < plan.tiles.length; i++) {
     const t = plan.tiles[i];
@@ -633,8 +832,18 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
       feed[plane * 2 + px] = data[s + 2] / 255;
     }
 
-    const res = await sess.run({ [inputName]: new ort.Tensor('float32', feed, [1, 3, chh, cw]) });
-    const tensor = res[outputName];
+    let tensor = (await sess.run({ [inputName]: new ort.Tensor('float32', feed, [1, 3, chh, cw]) }))[outputName];
+    step++;
+    if (runs > 1) {
+      // 翻转 TTA：模型对左右方向并不完全等变，两个方向的平均能压掉单侧的伪影
+      const flipped = flipPlanesH(feed, 3, cw, chh);
+      const res2 = (await sess.run({ [inputName]: new ort.Tensor('float32', flipped, [1, 3, chh, cw]) }))[outputName];
+      const back = flipPlanesH(res2.data, 3, res2.dims[3], res2.dims[2]);
+      const avg = new Float32Array(tensor.data.length);
+      for (let k = 0; k < avg.length; k++) avg[k] = (tensor.data[k] + back[k]) / 2;
+      tensor = { data: avg, dims: tensor.dims };
+      step++;
+    }
     const dims = tensor.dims;
     if (!dims || dims.length !== 4 || dims[0] !== 1 || dims[1] !== 3) {
       throw new Error(`${cfg.name} 输出形状异常：${JSON.stringify(dims)}`);
@@ -672,7 +881,7 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
         }
       }
     }
-    onProgress?.((i + 1) / (plan.tiles.length + 1), {
+    onProgress?.(step / totalSteps, {
       phase: 'inference',
       tile: i + 1,
       tiles: plan.tiles.length,
@@ -682,6 +891,8 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
 
   const rgb = Buffer.alloc(W * H * 3);
   for (let i = 0; i < W * H * 3; i++) rgb[i] = clampByte(out[i] * 255);
+  // AI 输出普遍偏软：亮度上补一点多尺度细节，色度不动（不会出现彩色描边）
+  if (polish) polishAiRgb(rgb, W, H);
   // 必须按原文件格式编码：PNG 字节写进 .jpg 路径会让后续所有解码/缓存都对不上
   let pipeline = sharp(rgb, { raw: { width: W, height: H, channels: 3 } });
   if (meta.hasAlpha) {
@@ -701,12 +912,56 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
   return { data, width: W, height: H, tiles: plan.tiles.length };
 }
 
+/** AI 输出后的轻度细节回注：只动亮度，限幅 0.07，避免把 AI 的平滑感做成塑料或光晕 */
+function polishAiRgb(rgb, w, h) {
+  const n = w * h;
+  const luma = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = i * 3;
+    luma[i] = (0.2126 * rgb[s] + 0.7152 * rgb[s + 1] + 0.0722 * rgb[s + 2]) / 255;
+  }
+  const sharpened = multiScaleDetail(luma, w, h, { amount: 0.5, clamp: 0.07 });
+  for (let i = 0; i < n; i++) {
+    const delta = (sharpened[i] - luma[i]) * 255;
+    if (!delta) continue;
+    const s = i * 3;
+    rgb[s] = clampByte(rgb[s] + delta);
+    rgb[s + 1] = clampByte(rgb[s + 1] + delta);
+    rgb[s + 2] = clampByte(rgb[s + 2] + delta);
+  }
+}
+
 /* ------------------------------ 状态与清单 ------------------------------ */
 
-/** 是否是细节修复模型（本地算法或可下载的 AI 权重） */
+/** 自动档：按模糊类型挑 AI 权重；不是下载项，不出现在下载中心 */
+export const DEBLUR_AUTO = 'deblur:auto';
+
+/**
+ * 自动档选模型的规则（纯函数，便于单测）。
+ *
+ * - 只装一个就用它；
+ * - 都装了：人像 / 食物 / 动物 / 风景常见浅景深失焦，Restormer 的 Transformer 全局注意力
+ *   对「整体发虚」更强；文档 / 产品 / 建筑 / 动漫更多是运动模糊或压缩痕迹，NAFNet 更稳。
+ *
+ * @param {string} kind 内容类型
+ * @param {{lapVar?:number}} [metrics] 退化度量：拉普拉斯方差越低越糊
+ * @param {{nafnet?:boolean, restormer?:boolean}} [installed]
+ */
+export function chooseDeblurModel(kind, metrics = {}, { nafnet = false, restormer = false } = {}) {
+  if (!nafnet && !restormer) return '';
+  if (nafnet && !restormer) return 'deblur:nafnet';
+  if (restormer && !nafnet) return 'deblur:restormer';
+  const lap = Number(metrics?.lapVar);
+  // 度量缺失按「糊」处理：自动档本来就是给糊图用的
+  const verySoft = !Number.isFinite(lap) || lap < 220;
+  const softKinds = ['person', 'food', 'animal', 'landscape'];
+  return softKinds.includes(String(kind)) && verySoft ? 'deblur:restormer' : 'deblur:nafnet';
+}
+
+/** 是否是细节修复模型（本地算法、自动档或可下载的 AI 权重） */
 export function isDeblurModelId(id) {
   const key = String(id || '');
-  return Boolean(LOCAL_DEBLUR[key]) || Boolean(AI_DEBLUR[key]);
+  return key === DEBLUR_AUTO || Boolean(LOCAL_DEBLUR[key]) || Boolean(AI_DEBLUR[key]);
 }
 
 /** 是否是 AI 权重（需要先下载） */
@@ -724,6 +979,15 @@ function fileSize(p) {
 
 /** 供「设置 → 画质增强」「下载中心」与入口弹窗使用 */
 export function deblurModels() {
+  // 自动档排第一：它是「想要最好效果」时的默认选择，也是弹窗的默认选中项
+  const auto = {
+    id: DEBLUR_AUTO,
+    name: 'auto',
+    label: '自动 · 最佳效果',
+    desc: '自动挑选合适的 AI 模型并做翻转精修（已下载时），未装 AI 时走高质量反卷积；较慢，但不改变分辨率',
+    maxScale: 1,
+    available: true,
+  };
   const local = LOCAL_DEBLUR_IDS.map((id) => {
     const m = LOCAL_DEBLUR[id];
     return {
@@ -748,7 +1012,7 @@ export function deblurModels() {
       unavailableReason: ok ? '' : '未下载：设置 → 下载中心 → 画质增强',
     };
   });
-  return [...local, ...ai];
+  return [auto, ...local, ...ai];
 }
 
 export function deblurStatus() {

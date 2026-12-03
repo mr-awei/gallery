@@ -326,11 +326,11 @@ export function isDeblurModel(modelId) {
 
 /**
  * 细节修复入口：保持原分辨率，只把被模糊抹掉的边缘找回来。
- * - deblur:nafnet → NAFNet 分块推理（AI，需要先下载权重）
- * - deblur-detail → Richardson–Lucy 反卷积 + 亮度细节回注（本地，秒级）
+ * - deblur:auto → 自动挑 AI 模型（已下载时）并做翻转 TTA；未装 AI 走高质量反卷积
+ * - deblur:nafnet / restormer → 指定 AI 分块推理
+ * - deblur-detail / deblur-tv → 高质量 Richardson–Lucy（盲选 PSF、迭代 18~32 次）
  */
 async function enhanceImageDeblur(id, row, modelId, opts = {}) {
-  // 细节修复的耗时与分辨率成正比、内部没有逐块回调，先报「说不清进度」而不是一直 0%
   opts.onProgress?.(0, { indeterminate: true });
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -343,8 +343,45 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
     /* 缓存读取失败按通用处理 */
   }
 
+  // 自动档：先决定「用哪个 AI」，没有 AI 就用高质量本地反卷积。
+  // 这不是为了显得慢：TTA、盲选 PSF、二次精修都是实打实的计算，且都只提升质量。
+  if (modelId === deblur.DEBLUR_AUTO) {
+    let metrics = {};
+    try {
+      metrics = await measureDegradation(row.abs_path);
+    } catch {
+      /* 度量失败按「糊」处理 */
+    }
+    const pick = deblur.chooseDeblurModel(kind, metrics, {
+      nafnet: deblur.aiDeblurDownloaded('deblur:nafnet'),
+      restormer: deblur.aiDeblurDownloaded('deblur:restormer'),
+    });
+    if (pick) {
+      const r = await deblur.aiDeblurBuffer(pick, row.abs_path, {
+        onProgress: opts.onProgress,
+        format,
+        tta: 2,
+      });
+      return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
+    }
+    const r = await deblur.deblurBuffer(row.abs_path, {
+      width: meta.width,
+      height: meta.height,
+      format,
+      kind,
+      algorithm: 'deblur-detail',
+      quality: 'high',
+      onProgress: opts.onProgress,
+    });
+    return writeEnhancedBuffer(id, row, r.data, r.info);
+  }
+
   if (deblur.isAiDeblurModel(modelId)) {
-    const r = await deblur.aiDeblurBuffer(modelId, row.abs_path, { onProgress: opts.onProgress, format });
+    const r = await deblur.aiDeblurBuffer(modelId, row.abs_path, {
+      onProgress: opts.onProgress,
+      format,
+      tta: 2,
+    });
     return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
   }
 
@@ -354,6 +391,9 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
     format,
     kind,
     algorithm: modelId,
+    // 本地档一律质量优先：盲选 PSF + 高迭代 + 极糊二次精修（快档由 usm 承担）
+    quality: 'high',
+    onProgress: opts.onProgress,
   });
   return writeEnhancedBuffer(id, row, r.data, r.info);
 }

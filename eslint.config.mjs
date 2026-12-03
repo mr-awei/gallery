@@ -140,4 +140,15 @@ export default [
     files: ['extension/**/*.js'],
     languageOptions: { globals: extensionGlobals },
   },
+  {
+    // landing/ 是纯静态宣传页（index.html + main.js + styles.css），跑在浏览器里
+    files: ['landing/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...extensionGlobals,
+        IntersectionObserver: 'readonly',
+        requestAnimationFrame: 'readonly',
+      },
+    },
+  },
 ];

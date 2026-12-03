@@ -5062,6 +5062,8 @@
   "ka6c3daac": "{{p0}} / {{p1}}",
   "k881dfa18": "This image {{p0}}%",
   "kd0e28729": "Elapsed {{p0}}",
-  "ke2dd31f7": "Hold to view original",
-  "k8e3cb3a5": "Original · release to return"
+  "k8e3cb3a5": "Original · release to return",
+  "kfd1e2fff": "View original",
+  "k43a844e4": "Back to preview",
+  "k296c15a8": "High quality may take tens of seconds to a few minutes per image; keep this window open."
 }
