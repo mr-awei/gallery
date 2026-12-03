@@ -37,11 +37,82 @@ export function aiPassTiling({ engine = 'realesrgan', scale = 4, pixels = 0 } = 
   return 0;
 }
 
+/**
+ * 固定 4× 的 realesrgan 模型能不能直接交给 ncnn 的 `-s` 处理。
+ *
+ * 不能：`-s≠4` 时 ncnn 会先按倍率预缩放再分块，块间采样原点不同，拼回去就是错位色块
+ * （实测 `-s2` 的块边界列差是内部列的 5 倍）。所以这类模型一律只跑原生 4×，
+ * 倍率交给 sharp 在整图上缩放。只有自带 2×/3× 权重的可变倍率模型（animevideov3）例外。
+ *
+ * @param {{engine?:string, scalable?:boolean, scale?:number}} opts
+ */
+export function needsNative4x({ engine = 'realesrgan', scalable = false, scale = 4 } = {}) {
+  return engine === 'realesrgan' && !scalable && scale !== 4;
+}
+
 /** 4K 及以上算高画质：必须多轮，不能一轮拉到位 */
 export function isHighQualityTarget(width, height) {
   const w = Math.max(0, Number(width) || 0);
   const h = Math.max(0, Number(height) || 0);
   return w >= 3840 || h >= 2160;
+}
+
+/**
+ * 大图分块超分规划（纯函数）。
+ *
+ * 为什么需要它：整图跑一轮 2× 就会超过内存保护线时（例如 6144×9558 的 2× 是 235MP），
+ * `planUpscaleStages` 会直接返回空数组，调用方于是把 AI 整段跳过、退化成 lanczos 插值 ——
+ * 用户看到的就是「4K 以上增强肉眼没区别」。这里把源图切成带上下文的块逐块跑模型，
+ * 再按「核心区」拼回目标尺寸的画布。
+ *
+ * 拼接不留缝的关键：每块的目标矩形按**核心区**（不含上下文 padding）计算，
+ * 相邻块的边界都取 round(x*scale)，所以 A 的右边界与 B 的左边界是同一个整数，
+ * 既不重叠也不空一列。
+ *
+ * @param {object} opts
+ * @param {number} opts.width 源宽
+ * @param {number} opts.height 源高
+ * @param {number} opts.targetW 目标宽（含放大后的最终宽）
+ * @param {number} opts.targetH 目标高
+ * @param {number} [opts.tile] 每块的核心边长（源像素）
+ * @param {number} [opts.pad] 每块四周多取的上下文（源像素），避免块边界被模型切出硬边
+ * @returns {{scale:number, outW:number, outH:number, tiles:object[]}}
+ */
+export function planUpscaleTiles({ width, height, targetW, targetH, tile = 1280, pad = 32 }) {
+  const w = Math.max(1, Math.round(Number(width) || 1));
+  const h = Math.max(1, Math.round(Number(height) || 1));
+  const tw = Math.max(1, Math.round(Number(targetW) || 1));
+  const th = Math.max(1, Math.round(Number(targetH) || 1));
+  const scale = Math.max(tw / w, th / h);
+  const outW = Math.max(1, Math.round(w * scale));
+  const outH = Math.max(1, Math.round(h * scale));
+  const t = Math.max(64, Math.round(Number(tile) || 1280));
+  const p = Math.max(0, Math.round(Number(pad) || 0));
+
+  const tiles = [];
+  for (let sy = 0; sy < h; sy += t) {
+    const sh = Math.min(t, h - sy);
+    for (let sx = 0; sx < w; sx += t) {
+      const sw = Math.min(t, w - sx);
+      // 取块：核心 + 四周上下文（边缘块自动裁到图内，不能出现负坐标）
+      const ex = Math.max(0, sx - p);
+      const ey = Math.max(0, sy - p);
+      const ew = Math.min(w, sx + sw + p) - ex;
+      const eh = Math.min(h, sy + sh + p) - ey;
+      // 目标矩形：整块（含上下文）映射到输出画布上的位置与尺寸
+      const dx = Math.round(ex * scale);
+      const dy = Math.round(ey * scale);
+      const dw = Math.max(1, Math.round((ex + ew) * scale) - dx);
+      const dh = Math.max(1, Math.round((ey + eh) * scale) - dy);
+      // 核心区在「整块产物」里的偏移与尺寸（拼回画布时只取这一块）
+      const cx = Math.round(sx * scale) - dx;
+      const cy = Math.round(sy * scale) - dy;
+      const cw = Math.max(1, Math.round((sx + sw) * scale) - Math.round(sx * scale));
+      const ch = Math.max(1, Math.round((sy + sh) * scale) - Math.round(sy * scale));
+      tiles.push({ sx, sy, sw, sh, ex, ey, ew, eh, dx, dy, dw, dh, cx, cy, cw, ch });
+    }
+  }
+  return { scale, outW, outH, tiles };
 }
 
 /**

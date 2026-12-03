@@ -8,7 +8,7 @@
  *   图库里删掉的素材下次打开会自动剔除，不会留下打不开的空卡。
  * - 不清空数据库、不加表：热更包要求 schemaVersion 与安装的壳一致，加表就得强制换安装包。
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, quiet } from '../api';
 import type { ImageItem } from '../types';
 import { promptDialog } from '../components/Dialogs';
@@ -28,15 +28,10 @@ import {
   makeNodeId,
   nextBoardName,
   saveBoardStore,
-  SHAPE_KINDS,
-  shapePolygon,
   takeQueuedCanvasAdd,
-  type CanvasArrow,
   type CanvasCard,
   type CanvasDoc,
-  type CanvasLink,
   type CanvasNote,
-  type CanvasNoteShape,
   type CanvasShape,
   type CanvasShapeKind,
   type CanvasStore,
@@ -44,24 +39,14 @@ import {
 } from '../lib/canvas-board';
 import { filesFromDrop } from '../lib/drop-files';
 import { downloadBlob, exportCanvasPdf, exportCanvasPng, renderCanvasPreview } from '../lib/canvas-export';
-import {
-  IconArrowUpRight,
-  IconClose,
-  IconDownload,
-  IconExpand,
-  IconFolderOpen,
-  IconGrid,
-  IconLayers,
-  IconLink,
-  IconMinus,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconSquare,
-  IconTrash,
-  IconType,
-} from '../components/Icons';
+import { IconDownload, IconLayers, IconMinus, IconPlus } from '../components/Icons';
 import i18n from '../i18n';
+import Arrows from './canvas/Arrows';
+import CanvasPicker from './canvas/CanvasPicker';
+import CanvasToolbar from './canvas/CanvasToolbar';
+import StylePanel from './canvas/StylePanel';
+import { ARROW_COLORS, ARROW_WIDTHS, docRects, edgeOf, freeSpot, hitNode, snapAnchor, type Rect, type SnapAnchor } from './canvas/geometry';
+import { CardView, LinkView, NoteView, SHAPE_COLORS, ShapeView } from './canvas/views';
 
 type Toast = (msg: string, kind?: 'info' | 'error') => void;
 
@@ -81,575 +66,6 @@ type Gesture =
     }
   | { kind: 'resize'; startX: number; zoom: number; id: number; w: number; ratio: number }
   | { kind: 'marquee'; startX: number; startY: number; additive: boolean; base: Set<number> };
-
-/** 节点拖拽：拖动期间只改本地偏移，松手才写回文档，避免每帧都触发持久化 */
-function useNodeDrag(
-  x: number,
-  y: number,
-  zoom: number,
-  onCommit: (x: number, y: number) => void
-) {
-  const [off, setOff] = useState({ dx: 0, dy: 0 });
-  const down = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('textarea,button,a,input,iframe')) return;
-    e.stopPropagation();
-    const sx = e.clientX;
-    const sy = e.clientY;
-    let dx = 0;
-    let dy = 0;
-    const move = (ev: PointerEvent) => {
-      dx = (ev.clientX - sx) / zoom;
-      dy = (ev.clientY - sy) / zoom;
-      setOff({ dx, dy });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setOff({ dx: 0, dy: 0 });
-      if (dx || dy) onCommit(x + dx, y + dy);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return { off, down };
-}
-
-/** 节点缩放手柄：拖动期间只改本地尺寸，松手才写回文档 */
-function useNodeResize(
-  w: number,
-  h: number,
-  zoom: number,
-  onCommit: (w: number, h: number) => void,
-  minW = 80,
-  minH = 60
-) {
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const down = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    e.preventDefault();
-    const sx = e.clientX;
-    const sy = e.clientY;
-    let nw = w;
-    let nh = h;
-    const move = (ev: PointerEvent) => {
-      nw = Math.max(minW, w + (ev.clientX - sx) / zoom);
-      nh = Math.max(minH, h + (ev.clientY - sy) / zoom);
-      setSize({ w: Math.round(nw), h: Math.round(nh) });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setSize(null);
-      if (Math.round(nw) !== Math.round(w) || Math.round(nh) !== Math.round(h)) {
-        onCommit(Math.round(nw), Math.round(nh));
-      }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return { size: size ?? { w, h }, down };
-}
-
-const NOTE_COLORS = ['#f5e6a8', '#cfd8f7', '#d8f0d0', '#f7d6e0', '#e7d9ff', '#ffe0c2', '#ffffff', '#262633'];
-const NOTE_TEXT_COLORS = ['#241f16', '#5b5340', '#8a1f2d', '#1f3d8a', '#1f6b3a', '#ffffff'];
-const NOTE_FONT_SIZES = [12, 14, 16, 20, 24];
-const NOTE_SHAPES: CanvasNoteShape[] = ['rect', 'rounded', 'ellipse'];
-
-function NoteView({
-  note,
-  zoom,
-  onMove,
-  onChange,
-  onDelete,
-  onStyle,
-}: {
-  note: CanvasNote;
-  zoom: number;
-  onMove: (id: string, x: number, y: number) => void;
-  onChange: (id: string, patch: Partial<CanvasNote>) => void;
-  onDelete: (id: string) => void;
-  onStyle: (id: string) => void;
-}) {
-  const { off, down } = useNodeDrag(note.x, note.y, zoom, (x, y) => onMove(note.id, x, y));
-  const { size, down: resizeDown } = useNodeResize(note.w, note.h, zoom, (w, h) =>
-    onChange(note.id, { w, h })
-  );
-  const radius = note.noteShape === 'ellipse' ? '50%' : note.noteShape === 'rect' ? 4 : 10;
-  return (
-    <div
-      className="cv-note"
-      style={{
-        left: note.x + off.dx,
-        top: note.y + off.dy,
-        width: size.w,
-        height: size.h,
-        background: note.color,
-        borderRadius: radius,
-      }}
-    >
-      {/* 文本域会吃掉指针事件，必须单独给一条可拖动的标题栏 */}
-      <div className="cv-note-head" onPointerDown={down} title={i18n.t('k7c3f1c4e')}>
-        <span className="cv-note-grip" />
-        <span className="cv-note-actions">
-          <button
-            type="button"
-            className="cv-note-style-btn"
-            data-style-toggle="note"
-            title={i18n.t('k7c3f1c59')}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onStyle(note.id)}
-          >
-            Aa
-          </button>
-          <button
-            type="button"
-            className="cv-node-del inline"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onDelete(note.id)}
-            title={i18n.t('k7c3f1a37')}
-          >
-            <IconClose size={11} />
-          </button>
-        </span>
-      </div>
-      <textarea
-        value={note.text}
-        placeholder={i18n.t('k7c3f1c01')}
-        style={{ color: note.textColor, fontSize: note.fontSize }}
-        onChange={(e) => onChange(note.id, { text: e.target.value.slice(0, 4000) })}
-        onPointerDown={(e) => e.stopPropagation()}
-      />
-      <span className="cv-resize" onPointerDown={resizeDown} title={i18n.t('k7c3f1c4f')} />
-    </div>
-  );
-}
-
-const SHAPE_COLORS = ['#7c6cf0', '#ff4d8d', '#34c88a', '#f5a623', '#4aa8ff', '#e04f4f'];
-const SHAPE_LABEL_KEYS: Record<CanvasShapeKind, string> = {
-  rect: 'k7c3f1c51',
-  ellipse: 'k7c3f1c52',
-  triangle: 'k7c3f1c53',
-  diamond: 'k7c3f1c54',
-  pentagon: 'k7c3f1c55',
-  hexagon: 'k7c3f1c56',
-  star: 'k7c3f1c57',
-  parallelogram: 'k7c3f1c58',
-};
-
-/** 形状图形：SVG 预览与画布共用，preserveAspectRatio=none 让形状跟着节点拉伸 */
-function ShapeGlyph({ kind, filled }: { kind: CanvasShapeKind; filled?: boolean }) {
-  const fill = filled ? 'currentColor' : 'none';
-  const fillOpacity = filled ? 0.14 : undefined;
-  if (kind === 'ellipse') {
-    return <ellipse cx={50} cy={50} rx={47} ry={47} fill={fill} fillOpacity={fillOpacity} stroke="currentColor" strokeWidth={3} vectorEffect="non-scaling-stroke" />;
-  }
-  if (kind === 'rect') {
-    return <rect x={2} y={2} width={96} height={96} rx={9} fill={fill} fillOpacity={fillOpacity} stroke="currentColor" strokeWidth={3} vectorEffect="non-scaling-stroke" />;
-  }
-  const pts = shapePolygon(kind) || [];
-  return (
-    <polygon
-      points={pts.map((p) => p.join(',')).join(' ')}
-      fill={fill}
-      fillOpacity={fillOpacity}
-      stroke="currentColor"
-      strokeWidth={3}
-      strokeLinejoin="round"
-      vectorEffect="non-scaling-stroke"
-    />
-  );
-}
-
-function ShapeView({
-  shape,
-  zoom,
-  onMove,
-  onChange,
-  onDelete,
-  onStyle,
-}: {
-  shape: CanvasShape;
-  zoom: number;
-  onMove: (id: string, x: number, y: number) => void;
-  onChange: (id: string, patch: Partial<CanvasShape>) => void;
-  onDelete: (id: string) => void;
-  onStyle: (id: string) => void;
-}) {
-  const { off, down } = useNodeDrag(shape.x, shape.y, zoom, (x, y) => onMove(shape.id, x, y));
-  const { size, down: resizeDown } = useNodeResize(
-    shape.w,
-    shape.h,
-    zoom,
-    (w, h) => onChange(shape.id, { w, h }),
-    40,
-    40
-  );
-  return (
-    <div
-      className={`cv-shape ${shape.shape}`}
-      style={{ left: shape.x + off.dx, top: shape.y + off.dy, width: size.w, height: size.h }}
-      onPointerDown={down}
-      onDoubleClick={() => onStyle(shape.id)}
-      title={i18n.t('k7c3f1c02')}
-    >
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <g style={{ color: shape.color }}>
-          <ShapeGlyph kind={shape.shape} filled />
-        </g>
-      </svg>
-      <button
-        type="button"
-        className="cv-shape-toggle"
-        data-style-toggle="shape"
-        title={i18n.t('k7c3f1c59')}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => onStyle(shape.id)}
-      >
-        <IconPencil size={11} />
-      </button>
-      <button
-        type="button"
-        className="cv-node-del"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => onDelete(shape.id)}
-        title={i18n.t('k7c3f1a37')}
-      >
-        <IconClose size={11} />
-      </button>
-      <span className="cv-resize" onPointerDown={resizeDown} title={i18n.t('k7c3f1c4f')} />
-    </div>
-  );
-}
-
-/** 把常见视频站点的链接转成可嵌入地址；其他站点只显示链接卡 */
-function embedUrl(raw: string): string {
-  try {
-    const u = new URL(raw);
-    if (u.hostname.includes('youtube.com') || u.hostname === 'youtu.be') {
-      const id = u.searchParams.get('v') || u.pathname.split('/').filter(Boolean).pop() || '';
-      return id ? `https://www.youtube.com/embed/${id}` : '';
-    }
-    if (u.hostname.includes('bilibili.com')) {
-      const m = u.pathname.match(/\/video\/(BV[\w]+)/);
-      return m ? `https://player.bilibili.com/player.html?bvid=${m[1]}` : '';
-    }
-    if (u.hostname.includes('vimeo.com')) {
-      const id = u.pathname.split('/').filter(Boolean)[0] || '';
-      return id ? `https://player.vimeo.com/video/${id}` : '';
-    }
-  } catch {
-    return '';
-  }
-  return '';
-}
-
-type Rect = { x: number; y: number; w: number; h: number };
-
-/** 画布上所有会占位的元素：图片卡、便签、形状、链接卡 */
-const docRects = (doc: Pick<CanvasDoc, 'cards' | 'notes' | 'shapes' | 'links'>): Rect[] => [
-  ...doc.cards,
-  ...doc.notes,
-  ...doc.shapes,
-  ...doc.links,
-];
-
-/**
- * 找一块不压住已有元素的位置。
- * 之前只检查图片卡：便签/形状先放在中间时，新加的图片正好压上去，看着像「全叠在一起无法选择」。
- */
-function freeSpot(rects: Rect[], blockW: number, blockH: number, cx: number, cy: number, gap = 20) {
-  let x = Math.round(cx - blockW / 2);
-  let y = Math.round(cy - blockH / 2);
-  const collide = () =>
-    rects.some(
-      (r) => x < r.x + r.w + gap && x + blockW + gap > r.x && y < r.y + r.h + gap && y + blockH + gap > r.y
-    );
-  for (let guard = 0; collide() && guard < 300; guard++) {
-    x += blockW + gap * 2;
-    if (guard % 4 === 3) {
-      x = Math.round(cx - blockW / 2);
-      y += blockH + gap * 2;
-    }
-  }
-  return { x, y };
-}
-
-/** 节点边缘上朝向目标点的位置：连线从卡片边缘出发，不会穿过素材 */
-function edgeOf(r: Rect, toward: { x: number; y: number }) {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  const dx = toward.x - cx;
-  const dy = toward.y - cy;
-  if (!dx && !dy) return { x: cx, y: cy };
-  const sx = dx ? r.w / 2 / Math.abs(dx) : Infinity;
-  const sy = dy ? r.h / 2 / Math.abs(dy) : Infinity;
-  const s = Math.min(sx, sy);
-  return { x: cx + dx * s, y: cy + dy * s };
-}
-
-/** 点是否落在某个节点上（带一点容差），连线用它在两端吸附 */
-function hitNode(rects: Rect[], p: { x: number; y: number }, pad = 12): Rect | null {
-  for (let i = rects.length - 1; i >= 0; i--) {
-    const r = rects[i];
-    if (p.x >= r.x - pad && p.x <= r.x + r.w + pad && p.y >= r.y - pad && p.y <= r.y + r.h + pad) return r;
-  }
-  return null;
-}
-
-type SnapAnchor = { x: number; y: number; rect: Rect };
-
-/** 节点的 8 个吸附锚点：4 个角 + 4 条边的中点（中心不参与，避免线头缩在卡片里） */
-function anchorsOf(r: Rect): { x: number; y: number }[] {
-  const mx = r.x + r.w / 2;
-  const my = r.y + r.h / 2;
-  return [
-    { x: r.x, y: r.y },
-    { x: mx, y: r.y },
-    { x: r.x + r.w, y: r.y },
-    { x: r.x + r.w, y: my },
-    { x: r.x + r.w, y: r.y + r.h },
-    { x: mx, y: r.y + r.h },
-    { x: r.x, y: r.y + r.h },
-    { x: r.x, y: my },
-  ];
-}
-
-/**
- * 在阈值内找最近的角 / 边中点。
- * 连线起点只要靠近任意实体（图片卡、便签、形状、链接卡）的锚点，就直接吸上去，
- * 不再依赖「必须点进卡片里」，画出来的线头也整齐。
- */
-function snapAnchor(rects: Rect[], p: { x: number; y: number }, tol: number): SnapAnchor | null {
-  let best: SnapAnchor | null = null;
-  let bestDist = tol;
-  for (const r of rects) {
-    for (const a of anchorsOf(r)) {
-      const d = Math.hypot(a.x - p.x, a.y - p.y);
-      if (d <= bestDist) {
-        bestDist = d;
-        best = { x: a.x, y: a.y, rect: r };
-      }
-    }
-  }
-  return best;
-}
-
-/** 贝塞尔连线的控制点：按两点的主方向弯，读起来像 Figma 的连接线而不是一条呆板直线 */
-function curveOf(a: { x1: number; y1: number; x2: number; y2: number }) {
-  const dx = a.x2 - a.x1;
-  const dy = a.y2 - a.y1;
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    const mx = a.x1 + dx / 2;
-    return { c1x: mx, c1y: a.y1, c2x: mx, c2y: a.y2 };
-  }
-  const my = a.y1 + dy / 2;
-  return { c1x: a.x1, c1y: my, c2x: a.x2, c2y: my };
-}
-
-/** 连线可选颜色 / 粗细（新线用当前选择，选中旧线时直接改那一条） */
-const ARROW_COLORS = ['#ff4d8d', '#7c6cf0', '#38c8ff', '#4cd964', '#ffcc00', '#8f8fab'];
-const ARROW_WIDTHS = [1, 2, 4];
-
-function LinkView({
-  link,
-  zoom,
-  onMove,
-  onDelete,
-}: {
-  link: CanvasLink;
-  zoom: number;
-  onMove: (id: string, x: number, y: number) => void;
-  onDelete: (id: string) => void;
-}) {
-  const { off, down } = useNodeDrag(link.x, link.y, zoom, (x, y) => onMove(link.id, x, y));
-  const embed = embedUrl(link.url);
-  let host = link.url;
-  try {
-    host = new URL(link.url).hostname.replace(/^www\./, '');
-  } catch {
-    /* 保留原串 */
-  }
-  return (
-    <div
-      className="cv-link"
-      style={{ left: link.x + off.dx, top: link.y + off.dy, width: link.w, height: link.h }}
-    >
-      <div className="cv-link-head" onPointerDown={down}>
-        <IconLink size={12} />
-        <span>{link.title || host}</span>
-        <a href={link.url} target="_blank" rel="noreferrer" title={link.url}>
-          <IconArrowUpRight size={12} />
-        </a>
-        <button type="button" className="cv-node-del inline" onClick={() => onDelete(link.id)}>
-          <IconClose size={11} />
-        </button>
-      </div>
-      {embed ? (
-        <iframe src={embed} title={link.title || host} allowFullScreen loading="lazy" />
-      ) : (
-        <div className="cv-link-body">
-          <b>{link.title || host}</b>
-          <span>{link.url}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const CardView = memo(function CardView({
-  card,
-  item,
-  selected,
-  offset,
-  overrideW,
-  onPointerDown,
-  onResizeDown,
-  onOpen,
-}: {
-  card: CanvasCard;
-  item?: ImageItem;
-  selected: boolean;
-  /** 拖动中的临时位移（世界坐标） */
-  offset?: { dx: number; dy: number };
-  /** 缩放中的临时宽度（世界坐标） */
-  overrideW?: number;
-  onPointerDown: (e: React.PointerEvent, card: CanvasCard) => void;
-  onResizeDown: (e: React.PointerEvent, card: CanvasCard) => void;
-  onOpen: (id: number) => void;
-}) {
-  const w = overrideW ?? card.w;
-  const h = overrideW ? Math.max(40, Math.round(overrideW * (card.h / card.w))) : card.h;
-  return (
-    <div
-      className={`cv-card${selected ? ' selected' : ''}`}
-      style={{
-        left: card.x,
-        top: card.y,
-        width: w,
-        height: h,
-        transform: offset ? `translate(${offset.dx}px, ${offset.dy}px)` : undefined,
-        zIndex: selected ? 5 : 1,
-      }}
-      onPointerDown={(e) => onPointerDown(e, card)}
-      onDoubleClick={() => onOpen(card.id)}
-      title={item?.title || ''}
-    >
-      {item ? (
-        <img src={item.thumbUrl} alt={item.title} draggable={false} loading="lazy" decoding="async" />
-      ) : (
-        <span className="cv-card-ph" />
-      )}
-      <span className="cv-card-name">{item?.title || ''}</span>
-      <span className="cv-resize" onPointerDown={(e) => onResizeDown(e, card)} />
-    </div>
-  );
-});
-
-/** 右侧素材抽屉：复用图库接口，点一下就加到画布中心 */
-function CanvasPicker({
-  chosen,
-  onPick,
-  onDragStart,
-  onClose,
-}: {
-  chosen: Set<number>;
-  onPick: (item: ImageItem) => void;
-  /** 按住拖到画布上，可精确决定落点 */
-  onDragStart: (item: ImageItem) => void;
-  onClose: () => void;
-}) {
-  const [q, setQ] = useState('');
-  const [list, setList] = useState<ImageItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const seqRef = useRef(0);
-
-  useEffect(() => {
-    const seq = ++seqRef.current;
-    const timer = window.setTimeout(
-      () => {
-        setLoading(true);
-        api
-          .images({ ...DEFAULT_FILTERS, q: q.trim() }, 1, 60)
-          .then((r) => {
-            if (seq !== seqRef.current) return;
-            setList(r.items);
-            setTotal(r.total);
-            setPage(1);
-          })
-          .catch(quiet)
-          .finally(() => {
-            if (seq === seqRef.current) setLoading(false);
-          });
-      },
-      q ? 260 : 0
-    );
-    return () => window.clearTimeout(timer);
-  }, [q]);
-
-  const more = () => {
-    const next = page + 1;
-    setLoading(true);
-    api
-      .images({ ...DEFAULT_FILTERS, q: q.trim() }, next, 60)
-      .then((r) => {
-        setList((prev) => [...prev, ...r.items]);
-        setTotal(r.total);
-        setPage(next);
-      })
-      .catch(quiet)
-      .finally(() => setLoading(false));
-  };
-
-  return (
-    <aside className="cv-picker">
-      <header>
-        <b>{i18n.t('k7c3f1a30')}</b>
-        <button type="button" className="cv-icon-btn" onClick={onClose} title={i18n.t('kb15d9127')}>
-          <IconClose size={14} />
-        </button>
-      </header>
-      <label className="cv-picker-search">
-        <IconSearch size={14} />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={i18n.t('k7c3f1a3f')}
-          autoFocus
-        />
-      </label>
-      <div className="cv-picker-grid">
-        {list.map((it) => (
-          <button
-            type="button"
-            key={it.id}
-            className={chosen.has(it.id) ? 'on' : ''}
-            draggable
-            onDragStart={(e) => {
-              onDragStart(it);
-              e.dataTransfer.effectAllowed = 'copy';
-              e.dataTransfer.setData('text/plain', String(it.id));
-            }}
-            onClick={() => onPick(it)}
-            title={it.title}
-          >
-            <img src={it.thumbUrl} alt="" loading="lazy" decoding="async" />
-          </button>
-        ))}
-      </div>
-      {loading && <div className="cv-picker-note">{i18n.t('k7c3f1a3e')}</div>}
-      {!loading && list.length < total && (
-        <button type="button" className="btn sm cv-picker-more" onClick={more}>
-          {i18n.t('k7c3f1a41')}
-        </button>
-      )}
-      {!loading && !list.length && <div className="cv-picker-note">{i18n.t('k7c3f1a40')}</div>}
-    </aside>
-  );
-}
 
 export default function CanvasBoard({
   onToast,
@@ -682,9 +98,6 @@ export default function CanvasBoard({
   /** 新连线使用的颜色 / 粗细；选中已有连线时改的是那一条 */
   const [arrowStyle, setArrowStyle] = useState<{ color: string; width: number }>({ color: '#ff4d8d', width: 2 });
   const [arrowSel, setArrowSel] = useState<string | null>(null);
-  const [templateMenu, setTemplateMenu] = useState(false);
-  /** 工具条里的形状菜单：一次给出全部形状 */
-  const [shapeMenu, setShapeMenu] = useState(false);
   /** 新建形状沿用上次选择的颜色 */
   const [shapeColor, setShapeColor] = useState(SHAPE_COLORS[0]);
   /**
@@ -769,19 +182,6 @@ export default function CanvasBoard({
         : doc.shapes.some((s) => s.id === styleTarget.id);
     if (!exists) setStyleTarget(null);
   }, [doc, styleTarget]);
-
-  // 形状 / 模板两个下拉互斥：点外面时一起收起，避免两块面板叠在一起
-  useEffect(() => {
-    if (!shapeMenu && !templateMenu) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest('.cv-toolbar')) return;
-      setShapeMenu(false);
-      setTemplateMenu(false);
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
-  }, [shapeMenu, templateMenu]);
 
   /* ------------------------------ 载入与保存 ------------------------------ */
 
@@ -1506,8 +906,6 @@ export default function CanvasBoard({
         setArrowCursor(null);
         setSnapHint(null);
         setArrowSel(null);
-        setTemplateMenu(false);
-        setShapeMenu(false);
         setStyleTarget(null);
         setExportPreview(null);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1756,7 +1154,6 @@ export default function CanvasBoard({
         };
         return { ...prev, notes: [...prev.notes, ...notes], view };
       });
-      setTemplateMenu(false);
       onToast(i18n.t('k7c3f1c25'));
     },
     [setDoc, onToast]
@@ -1848,6 +1245,10 @@ export default function CanvasBoard({
   }, [doc?.cards, view.x, view.y, view.zoom]);
 
   const chosen = useMemo(() => new Set(doc?.cards.map((c) => c.id) ?? []), [doc?.cards]);
+  /** 「清空画布」只要还有任何元素（卡片/便签/形状/链接/连线）就该可用 */
+  const canClear =
+    !!doc &&
+    !!(doc.cards.length || doc.notes.length || doc.shapes.length || doc.links.length || doc.arrows.length);
 
   /** 样式面板跟随节点：用世界坐标 × 当前缩放/平移算屏幕位置，缩放拖动时不会跑偏 */
   const styleNote =
@@ -1923,90 +1324,21 @@ export default function CanvasBoard({
             />
           ))}
 
-          <svg className="cv-arrows" width="1" height="1" aria-hidden="true">
-            {doc?.arrows.map((a) => {
-              const { c1x, c1y, c2x, c2y } = curveOf(a);
-              const d = `M ${a.x1} ${a.y1} C ${c1x} ${c1y} ${c2x} ${c2y} ${a.x2} ${a.y2}`;
-              const ang = Math.atan2(a.y2 - c2y, a.x2 - c2x);
-              const s = 8 + a.width * 1.8;
-              const p1 = `${a.x2 - s * Math.cos(ang - 0.42)},${a.y2 - s * Math.sin(ang - 0.42)}`;
-              const p2 = `${a.x2 - s * Math.cos(ang + 0.42)},${a.y2 - s * Math.sin(ang + 0.42)}`;
-              const on = arrowSel === a.id;
-              return (
-                <g
-                  key={a.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setArrowSel(a.id);
-                    setArrowStyle({ color: a.color, width: a.width });
-                  }}
-                  onDoubleClick={() => deleteNode(a.id)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <path d={d} fill="none" stroke="transparent" strokeWidth={Math.max(16, a.width + 14)} />
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={a.color}
-                    strokeWidth={on ? a.width + 1.5 : a.width}
-                    strokeLinecap="round"
-                  />
-                  <polygon points={`${a.x2},${a.y2} ${p1} ${p2}`} fill={a.color} />
-                </g>
-              );
-            })}
-
-            {/* 连线预览：第一次点击后跟着指针走，第二下才真正落线 */}
-            {arrowMode &&
-              arrowFrom &&
-              (arrowCursor || snapHint) &&
-              (() => {
-                const end = snapHint ? { x: snapHint.x, y: snapHint.y } : arrowCursor!;
-                // 起点落在卡片里时，预览也要从朝向指针的边缘出发，和最终落线一致
-                const start = arrowFrom.fixed
-                  ? { x: arrowFrom.x, y: arrowFrom.y }
-                  : arrowFrom.rect
-                    ? edgeOf(arrowFrom.rect, end)
-                    : { x: arrowFrom.x, y: arrowFrom.y };
-                const preview = { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
-                const { c1x, c1y, c2x, c2y } = curveOf(preview);
-                const d = `M ${preview.x1} ${preview.y1} C ${c1x} ${c1y} ${c2x} ${c2y} ${preview.x2} ${preview.y2}`;
-                const ang = Math.atan2(preview.y2 - c2y, preview.x2 - c2x);
-                const s = 8 + arrowStyle.width * 1.8;
-                const p1 = `${preview.x2 - s * Math.cos(ang - 0.42)},${preview.y2 - s * Math.sin(ang - 0.42)}`;
-                const p2 = `${preview.x2 - s * Math.cos(ang + 0.42)},${preview.y2 - s * Math.sin(ang + 0.42)}`;
-                return (
-                  <g pointerEvents="none">
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={arrowStyle.color}
-                      strokeWidth={arrowStyle.width}
-                      strokeDasharray="6 5"
-                      strokeLinecap="round"
-                      opacity={0.85}
-                    />
-                    <polygon points={`${preview.x2},${preview.y2} ${p1} ${p2}`} fill={arrowStyle.color} opacity={0.85} />
-                  </g>
-                );
-              })()}
-
-            {/* 吸附提示：指针靠近实体的角 / 边中点时，高亮那个锚点 */}
-            {arrowMode && snapHint && (
-              <g pointerEvents="none">
-                <circle
-                  cx={snapHint.x}
-                  cy={snapHint.y}
-                  r={9 / view.zoom}
-                  fill="none"
-                  stroke={arrowStyle.color}
-                  strokeWidth={2 / view.zoom}
-                  opacity={0.9}
-                />
-                <circle cx={snapHint.x} cy={snapHint.y} r={3.5 / view.zoom} fill={arrowStyle.color} />
-              </g>
-            )}
-          </svg>
+          <Arrows
+            arrows={doc?.arrows ?? []}
+            zoom={view.zoom}
+            arrowSel={arrowSel}
+            arrowMode={arrowMode}
+            arrowFrom={arrowFrom}
+            arrowCursor={arrowCursor}
+            snapHint={snapHint}
+            arrowStyle={arrowStyle}
+            onSelect={(a) => {
+              setArrowSel(a.id);
+              setArrowStyle({ color: a.color, width: a.width });
+            }}
+            onDelete={deleteNode}
+          />
 
           {doc?.links.map((l) => (
             <LinkView key={l.id} link={l} zoom={view.zoom} onMove={moveNode} onDelete={deleteNode} />
@@ -2025,138 +1357,14 @@ export default function CanvasBoard({
           ))}
         </div>
 
-        {/* 便签 / 形状样式面板：独立于舞台，层级高于工具条，不会被遮挡 */}
         {styleNode && (
-          <div
-            className="cv-node-style"
-            style={stylePos}
-            onPointerDown={(e) => e.stopPropagation()}
-            onWheel={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            {styleNote && (
-              <>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c5a')}</span>
-                  <div className="cv-style-opts">
-                    {NOTE_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`cv-swatch${styleNote.color === c ? ' on' : ''}`}
-                        style={{ background: c }}
-                        title={c}
-                        onClick={() => changeNote(styleNote.id, { color: c })}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      className="cv-color-input"
-                      value={styleNote.color}
-                      title={i18n.t('k7c3f1c61')}
-                      onChange={(e) => changeNote(styleNote.id, { color: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c5b')}</span>
-                  <div className="cv-style-opts">
-                    {NOTE_TEXT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`cv-swatch${styleNote.textColor === c ? ' on' : ''}`}
-                        style={{ background: c }}
-                        title={c}
-                        onClick={() => changeNote(styleNote.id, { textColor: c })}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      className="cv-color-input"
-                      value={styleNote.textColor}
-                      title={i18n.t('k7c3f1c61')}
-                      onChange={(e) => changeNote(styleNote.id, { textColor: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c5c')}</span>
-                  <div className="cv-style-opts">
-                    {NOTE_FONT_SIZES.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className={`cv-opt${styleNote.fontSize === s ? ' on' : ''}`}
-                        onClick={() => changeNote(styleNote.id, { fontSize: s })}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c5d')}</span>
-                  <div className="cv-style-opts">
-                    {NOTE_SHAPES.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className={`cv-opt${styleNote.noteShape === s ? ' on' : ''}`}
-                        onClick={() => changeNote(styleNote.id, { noteShape: s })}
-                      >
-                        {i18n.t(s === 'rect' ? 'k7c3f1c5e' : s === 'rounded' ? 'k7c3f1c5f' : 'k7c3f1c60')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-            {styleShape && (
-              <>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c08')}</span>
-                  <div className="cv-shape-kinds">
-                    {SHAPE_KINDS.map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        className={`cv-shape-pick${styleShape.shape === k ? ' on' : ''}`}
-                        title={i18n.t(SHAPE_LABEL_KEYS[k])}
-                        onClick={() => changeShape(styleShape.id, { shape: k })}
-                      >
-                        <svg viewBox="0 0 100 100">
-                          <ShapeGlyph kind={k} />
-                        </svg>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="cv-style-sec">
-                  <span className="cv-style-label">{i18n.t('k7c3f1c62')}</span>
-                  <div className="cv-style-opts">
-                    {SHAPE_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`cv-swatch${styleShape.color === c ? ' on' : ''}`}
-                        style={{ background: c }}
-                        title={c}
-                        onClick={() => changeShape(styleShape.id, { color: c })}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      className="cv-color-input"
-                      value={styleShape.color}
-                      title={i18n.t('k7c3f1c61')}
-                      onChange={(e) => changeShape(styleShape.id, { color: e.target.value })}
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+          <StylePanel
+            note={styleNote}
+            shape={styleShape}
+            pos={stylePos}
+            onChangeNote={changeNote}
+            onChangeShape={changeShape}
+          />
         )}
 
         {(arrowMode || arrowSel) && (
@@ -2228,184 +1436,42 @@ export default function CanvasBoard({
         {loading && <div className="cv-loading">{i18n.t('k7c3f1a3e')}</div>}
       </div>
 
-      <div className="cv-toolbar">
-        <select
-          className="cv-board-select"
-          value={store?.activeId ?? ''}
-          onChange={(e) => switchBoard(e.target.value)}
-          title={i18n.t('k7c3f1a53')}
-        >
-          {store?.boards.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <button type="button" className="cv-icon-btn" onClick={createBoard} title={i18n.t('k7c3f1a54')}>
-          <IconPlus size={14} />
-        </button>
-        <button type="button" className="cv-icon-btn" onClick={() => renameBoard()} title={i18n.t('k7c3f1a55')}>
-          <IconPencil size={14} />
-        </button>
-        <button type="button" className="cv-icon-btn" onClick={deleteBoard} title={i18n.t('k7c3f1a56')}>
-          <IconTrash size={14} />
-        </button>
-        <span className="cv-tool-sep" />
-        <button type="button" className="btn sm primary" onClick={() => setPickerOpen(true)}>
-          <IconPlus size={14} />
-          {i18n.t('k7c3f1a30')}
-        </button>
-        <button type="button" className="btn sm" onClick={() => folderInputRef.current?.click()}>
-          <IconFolderOpen size={14} />
-          {i18n.t('k7c3f1a4c')}
-        </button>
-        <span className="cv-tool-sep" />
-        <button type="button" className="cv-icon-btn" title={i18n.t('k7c3f1c07')} onClick={() => addNote()}>
-          <IconType size={14} />
-        </button>
-        <div className="cv-template-wrap">
-          <button
-            type="button"
-            className="cv-icon-btn"
-            title={i18n.t('k7c3f1c08')}
-            onClick={() => {
-              setShapeMenu((v) => !v);
-              setTemplateMenu(false);
-            }}
-          >
-            <IconSquare size={14} />
-          </button>
-          {shapeMenu && (
-            <div className="cv-shape-menu">
-              {SHAPE_KINDS.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  title={i18n.t(SHAPE_LABEL_KEYS[k])}
-                  onClick={() => {
-                    addShape(k);
-                    setShapeMenu(false);
-                  }}
-                >
-                  <svg viewBox="0 0 100 100" style={{ color: shapeColor }}>
-                    <ShapeGlyph kind={k} />
-                  </svg>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button type="button" className="cv-icon-btn" title={i18n.t('k7c3f1c09')} onClick={() => void addLink()}>
-          <IconLink size={14} />
-        </button>
-        <button
-          type="button"
-          className={`cv-icon-btn${arrowMode ? ' on' : ''}`}
-          title={i18n.t('k7c3f1c0a')}
-          onClick={() => {
-            setArrowMode((v) => !v);
-            setArrowFrom(null);
-            setArrowCursor(null);
-            setSnapHint(null);
-          }}
-        >
-          <IconArrowUpRight size={14} />
-        </button>
-        <div className="cv-template-wrap">
-          <button
-            type="button"
-            className="cv-icon-btn"
-            title={i18n.t('k7c3f1c0b')}
-            onClick={() => {
-              setTemplateMenu((v) => !v);
-              setShapeMenu(false);
-            }}
-          >
-            <IconGrid size={14} />
-          </button>
-          {templateMenu && (
-            <div className="cv-template-menu">
-              <button type="button" onClick={() => addTemplate('mood')}>
-                {i18n.t('k7c3f1c10')}
-              </button>
-              <button type="button" onClick={() => addTemplate('character')}>
-                {i18n.t('k7c3f1c11')}
-              </button>
-              <button type="button" onClick={() => addTemplate('competitor')}>
-                {i18n.t('k7c3f1c12')}
-              </button>
-              <button type="button" onClick={() => addTemplate('storyboard')}>
-                {i18n.t('k7c3f1c37')}
-              </button>
-              <button type="button" onClick={() => addTemplate('journey')}>
-                {i18n.t('k7c3f1c39')}
-              </button>
-              <button type="button" onClick={() => addTemplate('swot')}>
-                {i18n.t('k7c3f1c3f')}
-              </button>
-              <button type="button" onClick={() => addTemplate('kanban')}>
-                {i18n.t('k7c3f1c44')}
-              </button>
-            </div>
-          )}
-        </div>
-        <span className="cv-tool-sep" />
-        <button
-          type="button"
-          className="cv-icon-btn"
-          title={i18n.t('k7c3f1c28')}
-          disabled={!doc || !!exporting}
-          onClick={() => void openExport('png')}
-        >
-          <IconDownload size={14} />
-        </button>
-        <button
-          type="button"
-          className="cv-icon-btn cv-text-btn"
-          title={i18n.t('k7c3f1c29')}
-          disabled={!doc || !!exporting}
-          onClick={() => void openExport('pdf')}
-        >
-          PDF
-        </button>
-        <span className="cv-tool-sep" />
-        <button type="button" className="btn sm" disabled={!doc?.cards.length} onClick={arrange}>
-          <IconGrid size={14} />
-          {i18n.t('k7c3f1a31')}
-        </button>
-        <button type="button" className="btn sm" disabled={!doc?.cards.length} onClick={() => fitView()}>
-          <IconExpand size={14} />
-          {i18n.t('k7c3f1a32')}
-        </button>
-        <button type="button" className="btn sm" disabled={!selected.size} onClick={removeSelected}>
-          <IconTrash size={14} />
-          {i18n.t('k7c3f1a37')}
-        </button>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={
-            !doc ||
-            (!doc.cards.length && !doc.notes.length && !doc.shapes.length && !doc.links.length && !doc.arrows.length)
-          }
-          onClick={clearBoard}
-        >
-          {i18n.t('k7c3f1a33')}
-        </button>
-        <span className="cv-tool-sep" />
-        <button
-          type="button"
-          className={`btn sm${tool === 'pan' ? ' on' : ''}`}
-          onClick={() => setTool((t) => (t === 'pan' ? 'select' : 'pan'))}
-          title={i18n.t('k7c3f1a3a')}
-        >
-          {tool === 'pan' ? '✋' : '⬚'} {tool === 'pan' ? i18n.t('k7c3f1a45') : i18n.t('k7c3f1a46')}
-        </button>
-        <span className="cv-count">
-          {doc?.cards.length ?? 0} {i18n.t('k7c3f1a47')}
-          {cullCount > 0 ? ` · ${i18n.t('k7c3f1a48')} ${cullCount}` : ''}
-        </span>
-      </div>
+      <CanvasToolbar
+        boards={store?.boards ?? []}
+        activeId={store?.activeId}
+        hasDoc={!!doc}
+        hasCards={!!doc?.cards.length}
+        canClear={canClear}
+        selectedCount={selected.size}
+        cardCount={doc?.cards.length ?? 0}
+        cullCount={cullCount}
+        exporting={!!exporting}
+        arrowMode={arrowMode}
+        tool={tool}
+        shapeColor={shapeColor}
+        onSwitchBoard={switchBoard}
+        onCreateBoard={createBoard}
+        onRenameBoard={() => void renameBoard()}
+        onDeleteBoard={deleteBoard}
+        onOpenPicker={() => setPickerOpen(true)}
+        onPickFolder={() => folderInputRef.current?.click()}
+        onAddNote={() => addNote()}
+        onAddShape={addShape}
+        onAddLink={() => void addLink()}
+        onToggleArrow={() => {
+          setArrowMode((v) => !v);
+          setArrowFrom(null);
+          setArrowCursor(null);
+          setSnapHint(null);
+        }}
+        onAddTemplate={addTemplate}
+        onExport={(kind) => void openExport(kind)}
+        onArrange={arrange}
+        onFit={() => fitView()}
+        onRemoveSelected={removeSelected}
+        onClear={clearBoard}
+        onToggleTool={() => setTool((t) => (t === 'pan' ? 'select' : 'pan'))}
+      />
 
       <div className="cv-zoom">
         <button type="button" className="cv-icon-btn" onClick={() => zoomBy(1 / 1.25)} title={i18n.t('k7c3f1a49')}>

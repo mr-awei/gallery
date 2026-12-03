@@ -1,110 +1,47 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AdjustParams, EditSaveOptions, EnhanceStandard, ImageItem } from '../types';
 import { ADJUST_DEFAULTS, isAdjustDefault } from '../types';
-import { api, BASE, copyImageToClipboard, copyText, isDesktop, pickFolder, BUCKET_LABELS, SOURCE_LABELS, formatDate, formatSize, quiet, revealFile } from '../api';
-import { buildASE, buildPngSheet, downloadBlob } from '../lib/palette';
+import { api, BASE, quiet, revealFile } from '../api';
 import ExportDialog from './ExportDialog';
 import WallpaperPreview from './WallpaperPreview';
 import ImageToolkit, { type ToolkitTab } from './ImageToolkit';
 import CompareView from './CompareView';
 import i18n from '../i18n';
-import { downloadPreview, previewHoverProps } from '../lib/preview-prefetch';
+import { downloadPreview } from '../lib/preview-prefetch';
 
 /** 取文件路径所在目录（用于「另存副本」默认落到原图目录） */
 const dirOfPath = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
 import CropOverlay, { initialRect, type CropRect } from './CropOverlay';
-import CropSettings, {
+import {
   cropFocusRatio,
   cropOutputSize,
   cropRatioStr,
   defaultCropControls,
   type CropControlState,
 } from './CropSettings';
-import SaveModeBlock, { type SaveModeState } from './SaveModeBlock';
 import ColorRoom from './ColorRoom';
 import MediaViewer from './MediaViewer';
 import AnnotationLayer from './AnnotationLayer';
 import CommentsPanel from './CommentsPanel';
 import WatermarkStudio from './WatermarkStudio';
 import ToolbarCustomizer from './ToolbarCustomizer';
-import Select from './Select';
 import { usePinnedActions } from '../lib/pinned';
 
 /** 顶栏默认放的「更多」项：标注、OCR、下载最常用，其余留在菜单里 */
 const LB_PINNED_DEFAULT = ['anno', 'ocr', 'download'];
 import InfoPanel from './lightbox/InfoPanel';
+import FilmStrip from './lightbox/FilmStrip';
+import SimilarPanel from './lightbox/SimilarPanel';
+import CropPanel from './lightbox/CropPanel';
+import ColorRoomBar from './lightbox/ColorRoomBar';
+import EnhanceDialog from './lightbox/EnhanceDialog';
+import LightboxContextMenu from './lightbox/ContextMenu';
+import LightboxTopBar from './lightbox/TopBar';
+import { buildLbActions } from './lightbox/actions';
 import EditOpsPanel from './lightbox/EditOpsPanel';
 import { confirmDialog } from './Dialogs';
 import { ensureHardware } from '../lib/hardware';
 import type { WbSample } from './AdjustPanel';
-import {
-  IconClock,
-  IconClose,
-  IconComment,
-  IconCompare,
-  IconCopy,
-  IconDownload,
-  IconEraser,
-  IconExpand,
-  IconFile,
-  IconFilm,
-  IconFolder,
-  IconGear,
-  IconGlobe,
-  IconHeart,
-  IconInfo,
-  IconLink,
-  IconMonitor,
-  IconMore,
-  IconMusic,
-  IconPause,
-  IconPencil,
-  IconPlay,
-  IconRotateCcw,
-  IconSquare,
-  IconRotateCw,
-  IconScissors,
-  IconSearch,
-  IconSliders,
-  IconStrip,
-  IconSun,
-  IconTool,
-  IconTrash,
-  IconType,
-  IconWallpaper,
-  IconWand,
-  IconHighlight,
-} from './Icons';
-
-/**
- * 灯箱底部缩略图条的一格。
- * 以前只给 image/gif 渲染 <img>：RAW / 设计稿明明有内嵌 JPEG 缩略图，却整条只显示 📄。
- * 现在「有画面」的类型都加载缩略图；后端还没生成时带 retry=1 补一次，
- * 两次都失败才回退文件图标，避免 404 破图。
- */
-function LbThumb({ item, fallback }: { item: ImageItem; fallback: React.ReactNode }) {
-  const [stage, setStage] = useState(0);
-  if (stage >= 2) return <>{fallback}</>;
-  const sep = item.thumbUrl.includes('?') ? '&' : '?';
-  const src = stage
-    ? `${BASE}${item.thumbUrl}${sep}retry=1&grt=${item.id}`
-    : `${BASE}${item.thumbUrl}`;
-  return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      // 底部胶片条只做导航，别跟主图抢带宽/连接
-      ref={(el) => {
-        if (el) el.setAttribute('fetchpriority', 'low');
-      }}
-      draggable={false}
-      onError={() => setStage((s) => s + 1)}
-    />
-  );
-}
 
 interface Props {
   items: ImageItem[];
@@ -144,7 +81,6 @@ interface Props {
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 8;
-const SLIDE_SECONDS = [3, 5, 10, 20];
 /** 缩略图条只渲染当前附近的这些张，避免几百张时卡顿 */
 const THUMB_WINDOW = 48;
 
@@ -218,6 +154,15 @@ export default function Lightbox({
   });
   /** 已换成原图：放大看细节、进调色台时才需要，浏览状态下不拉 20MB 的原图 */
   const [hq, setHq] = useState(false);
+  /**
+   * 按住看原图：按下 180ms 后临时切原图，松手立刻回预览。
+   * 不写进 hq —— 那是一次性核对，松手后没必要一直把大文件挂在解码器里。
+   */
+  const [peek, setPeek] = useState(false);
+  const peekTimerRef = useRef<number | null>(null);
+  const peekOnRef = useRef(false);
+  /** 松手后紧跟的 click 要吞掉一次（否则会冒到 body 上把灯箱关掉）；下个任务自动复位，避免误吞后面的点击 */
+  const peekSwallowRef = useRef(false);
   /* ---------------- 标注 / 评论（Eagle Annotations） ---------------- */
   const [annoMode, setAnnoMode] = useState(false);
   const [annoCount, setAnnoCount] = useState(0);
@@ -243,7 +188,7 @@ export default function Lightbox({
   const [moreOpen, setMoreOpen] = useState(false); // 顶部「更多」菜单
   /** 大图右键菜单（在图片上右键）：常用操作不用再回到顶栏找 */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const ctxRef = useRef<HTMLDivElement | null>(null);
+  const ctxRef = useRef<HTMLDivElement>(null);
   /** 上一组已预取的下/上一张（导航池补全会重复触发 effect，避免重复请求） */
   const prefetchSigRef = useRef('');
   // 哪些「更多」里的功能被用户挪到了顶栏（顺序即显示顺序）
@@ -296,7 +241,7 @@ export default function Lightbox({
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const stripRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const draggedRef = useRef(false);
   const wheelAcc = useRef(0);
@@ -388,6 +333,13 @@ export default function Lightbox({
     setImgLoaded(false);
     setPreviewFailed(false);
     setHq(false); // 新图先用 1920 的预览图，放大到 1.4 倍以上才去拉原图
+    // 换图时取消未完成的「按住看原图」，否则松手会把上一张的原图状态带到新图
+    setPeek(false);
+    peekOnRef.current = false;
+    if (peekTimerRef.current) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
     setBackdropSrc(cur.thumbUrl ? BASE + cur.thumbUrl : '');
     setAiDesc(null);
     /**
@@ -830,7 +782,7 @@ export default function Lightbox({
   /* HEIC/HEIF：Chromium 解不了原文件，原图地址拉下来只会是一张破图。
    * 这种格式永远停在服务端转出来的预览图上（放大也一样，宁可略糊也别空屏）。 */
   const isHeif = /\.(heic|heif|hif)$/i.test(item.title || '');
-  const wantOriginal = colorRoom || hq || previewFailed;
+  const wantOriginal = colorRoom || hq || previewFailed || peek;
   const mainSrc = wantOriginal && !isHeif ? item.url : previewUrl;
 
   /* 这张图的主色板：优先用导入时 MMCQ 提取的 palette，缺失时退回单一主色 */
@@ -1047,6 +999,11 @@ export default function Lightbox({
     setDragging(false);
   };
   const onBodyClick = () => {
+    // 按住看原图松手后的那一次 click 不算「点空白关闭」
+    if (peekSwallowRef.current) {
+      peekSwallowRef.current = false;
+      return;
+    }
     // 拖拽平移结束时不要误关
     if (draggedRef.current) {
       draggedRef.current = false;
@@ -1060,6 +1017,36 @@ export default function Lightbox({
     if (editorRef.current || annoMode) return;
     if (zoomRef.current > 1.001) resetZoom();
     else zoomAt(e.clientX, e.clientY, 2.5);
+  };
+
+  /* ---------------------- 按住看原图 ----------------------
+   * 预览图是 1920 的，核对真原图（是否被压坏、细节还在不在）时不值得先双击放大。
+   * 按住 180ms 才切，避免单击/双击被误判成按住；松手立刻回预览。
+   * 已放大（>1）时按下是拖拽平移，编辑/标注/HEIF 各有自己的交互，都不抢这个手势。 */
+  const canPeek =
+    isImage && !hq && !previewFailed && !isHeif && !editor && !annoMode && zoom <= 1.001;
+  const peekStart = () => {
+    if (!canPeek) return;
+    if (peekTimerRef.current) window.clearTimeout(peekTimerRef.current);
+    peekTimerRef.current = window.setTimeout(() => {
+      peekTimerRef.current = null;
+      peekOnRef.current = true;
+      setPeek(true);
+    }, 180);
+  };
+  const peekEnd = () => {
+    if (peekTimerRef.current) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+    if (!peekOnRef.current) return;
+    peekOnRef.current = false;
+    setPeek(false);
+    // 松手后紧跟的 click 会冒到 body 上关灯箱：标记一次，下个任务自动复位
+    peekSwallowRef.current = true;
+    window.setTimeout(() => {
+      peekSwallowRef.current = false;
+    }, 0);
   };
 
   // 缩略图条：只渲染当前附近的一段
@@ -1077,14 +1064,7 @@ export default function Lightbox({
     )?.desc ||
     enhanceModelList.remote.find((r) => `remote:${r.id}` === enhanceModelPick)?.name ||
     '';
-  // 与增强页同一套规则：只列本机真能跑的模型（当前选中项例外），
-  // 推荐档放前面，旧的/二选一的高级档收进「更多模型」，下拉不再一长串灰项
-  const lbAiOptions = enhanceModelList.ai.filter((m) => m.available !== false || m.id === enhanceModelPick);
-  const lbAiCore = lbAiOptions.filter((m) => m.tier !== 'extra');
-  const lbAiExtra = lbAiOptions.filter((m) => m.tier === 'extra');
-  const lbRepairOptions = enhanceModelList.repair.filter(
-    (m) => m.available !== false || m.id === enhanceModelPick
-  );
+  // 与增强页同一套规则：只列本机真能跑的模型，筛选与分组在 EnhanceDialog 里做
   const openEnhanceDialog = () => {
     // 不再因为「已到最高档」直接拦住：细节修复（去模糊）与分辨率无关，8K 的糊图也要能修
     if (!isImage || enhancing || rotating) return;
@@ -1115,263 +1095,36 @@ export default function Lightbox({
       .catch((err) => onChangeToast?.((err as Error).message));
   };
 
-  /**
-   * 「更多」菜单的条目清单。
-   * 之前这些按钮是硬编码在 JSX 里的，用户想把常用的挪到顶栏只能提需求；
-   * 现在改成数据表 + 自定义面板（ToolbarCustomizer），谁常用谁自己挪。
-   */
-  const acts: {
-    key: string;
-    label: string;
-    short?: string;
-    icon: React.ReactNode;
-    title: string;
-    run: () => void;
-    disabled?: boolean;
-    group: 'edit' | 'wall' | 'tool' | 'io' | 'view';
-    show?: boolean;
-  }[] = [
-    {
-      key: 'enhance',
-      label: enhancing ? i18n.t('k15b69940') : i18n.t('kfd5e4c21'),
-      icon: <IconWand />,
-      title: enhanceMaxed ? i18n.t('k21418af7') : i18n.t('k650731de'),
-      disabled: !isImage || !!rotating || !!enhancing,
-      group: 'edit',
-      run: () => openEnhanceDialog(),
-    },
-    {
-      key: 'deblur',
-      label: i18n.t('ka652cfaf'),
-      icon: <IconHighlight />,
-      title: i18n.t('ka652cfaf'),
-      disabled: !isImage || !!rotating || !!enhancing,
-      group: 'edit',
-      // 与卡片、顶栏共用一个弹窗：事件由 App 统一接住，这里不管批量/单张的差别
-      run: () => window.dispatchEvent(new CustomEvent('tuku:deblur', { detail: { item } })),
-    },
-    {
-      key: 'edit-ops',
-      label: i18n.t('k85a409ea', { p0: item.editOps ? `（${item.editOps}）` : '' }),
-      icon: <IconSliders />,
-      title: i18n.t('k182f21db'),
-      disabled: !isImage || !item.editOps,
-      group: 'edit',
-      run: () => setOpsOpen(true),
-    },
-    {
-      key: 'watermark',
-      label: i18n.t('ka450c5a3'),
-      icon: <IconType />,
-      title: i18n.t('kd13b8a67'),
-      disabled: !isImage,
-      group: 'edit',
-      run: () => setWmOpen(true),
-    },
-    {
-      key: 'anno',
-      label: i18n.t('kd4b7ab9b', { p0: annoCount > 0 ? `（${annoCount}）` : '' }),
-      icon: <IconPencil />,
-      title: i18n.t('k30141fcd'),
-      group: 'edit',
-      show: isAnnotatable,
-      run: () => {
-        setAnnoMode((v) => !v);
-        resetZoom();
-      },
-    },
-    {
-      key: 'matte-ai',
-      label: matting ? i18n.t('kaea5345b') : i18n.t('kb3faecb7'),
-      icon: <IconScissors />,
-      title: i18n.t('k6c15e0c5'),
-      disabled: !isImage || matting,
-      group: 'edit',
-      run: () => void runCut('ai'),
-    },
-    {
-      key: 'matte-flat',
-      label: i18n.t('k898dea8a'),
-      icon: <IconScissors />,
-      title: i18n.t('k30fdfd54'),
-      disabled: !isImage || matting,
-      group: 'edit',
-      run: () => void runCut('flat'),
-    },
-    {
-      key: 'wallpaper',
-      label: i18n.t('k25843df6'),
-      icon: <IconWallpaper />,
-      title: i18n.t('k1f478968'),
-      group: 'wall',
-      run: () => onSetWallpaper(item),
-    },
-    {
-      key: 'wallpaper-preview',
-      label: i18n.t('k18d5b5e2'),
-      icon: <IconMonitor />,
-      title: i18n.t('kf3a181ca'),
-      group: 'wall',
-      run: () => setWpPreviewOpen(true),
-    },
-    {
-      key: 'toolbox',
-      label: i18n.t('k30dff965'),
-      icon: <IconTool />,
-      title: i18n.t('k247c463e'),
-      group: 'tool',
-      run: () => setToolkit('info'),
-    },
-    {
-      key: 'ocr',
-      label: i18n.t('kb40ee7b3'),
-      short: 'OCR',
-      icon: <IconType />,
-      title: i18n.t('ke2cb0e24'),
-      group: 'tool',
-      run: () => setToolkit('ocr'),
-    },
-    {
-      key: 'source',
-      label: i18n.t('k87edf025'),
-      short: i18n.t('k98e1611e'),
-      icon: <IconGlobe />,
-      title: i18n.t('k819bb213'),
-      group: 'tool',
-      show: isImage,
-      run: () => setToolkit('source'),
-    },
-    {
-      key: 'reverse',
-      label: i18n.t('k375e3ed7'),
-      short: i18n.t('k84ea34ec'),
-      icon: <IconSearch />,
-      title: i18n.t('ke7ab2ed0'),
-      group: 'tool',
-      show: isImage,
-      run: () => {
-        // 搜图面板统一挂在 App 上，这里只派发事件，避免每个页面各存一份弹窗
-        window.dispatchEvent(
-          new CustomEvent('tuku:reverse-search', {
-            detail: { imageId: item.id, title: item.title, previewUrl: `${BASE}${item.thumbUrl}` },
-          })
-        );
-      },
-    },
-    {
-      key: 'versions',
-      label: i18n.t('k34c8cf7e'),
-      short: i18n.t('kfe2df04a'),
-      icon: <IconClock />,
-      title: i18n.t('k0708fc3f'),
-      group: 'tool',
-      run: () => setToolkit('versions'),
-    },
-    {
-      key: 'inpaint',
-      label: i18n.t('k22498c9b'),
-      short: i18n.t('kce03b0ad'),
-      icon: <IconEraser />,
-      title: i18n.t('k9b33234c'),
-      group: 'tool',
-      show: isImage,
-      run: () => setToolkit('inpaint'),
-    },
-    {
-      key: 'compare',
-      label: i18n.t('k29272efa'),
-      short: i18n.t('kf5deaa17'),
-      icon: <IconCompare />,
-      title: i18n.t('k8703f9e7'),
-      group: 'tool',
-      show: isImage && items.length > 1,
-      run: () => setCmpIds({ left: item.id, right: items[(index + 1) % items.length].id }),
-    },
-    {
-      key: 'download',
-      label: i18n.t('kf26ef914'),
-      icon: <IconDownload />,
-      title: i18n.t('k4d554a90'),
-      group: 'io',
-      show: !!onDownload,
-      run: () => onDownload?.(item),
-    },
-    {
-      key: 'copy',
-      label: i18n.t('k1819ff01'),
-      short: i18n.t('k79d3abe9'),
-      icon: <IconCopy />,
-      title: i18n.t('k3f7b25e1'),
-      group: 'io',
-      run: () => {
-        void copyImageToClipboard(item.url).then(
-          () => onChangeToast?.(i18n.t('k4fb42e6e')),
-          (err: Error) => onChangeToast?.(i18n.t('k2c3115d0', { p0: err.message }))
-        );
-      },
-    },
-    {
-      key: 'export',
-      label: i18n.t('k053a58f4'),
-      short: i18n.t('k55405ea6'),
-      icon: <IconDownload />,
-      title: i18n.t('k9d50ac92'),
-      group: 'io',
-      show: isImage,
-      run: () => setExportOpen(true),
-    },
-    {
-      key: 'to-canvas',
-      label: i18n.t('k7c3f1a52'),
-      short: i18n.t('k7c3f1a52'),
-      icon: <IconSquare />,
-      title: i18n.t('k7c3f1a52'),
-      group: 'io',
-      run: () =>
-        window.dispatchEvent(new CustomEvent('tuku:canvas-add', { detail: { ids: [item.id] } })),
-    },
-    {
-      key: 'reveal',
-      label: i18n.t('k69c50ffd'),
-      icon: <IconFolder />,
-      title: i18n.t('k69c50ffd'),
-      group: 'io',
-      run: () =>
-        revealFile(item.path).catch((err: Error) =>
-          onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
-        ),
-    },
-    {
-      key: 'slideshow',
-      label: playing ? i18n.t('ke30538f0') : i18n.t('k00822dd1'),
-      icon: playing ? <IconPause /> : <IconPlay />,
-      title: i18n.t('k34a799f3'),
-      group: 'view',
-      run: () => setPlaying((p) => !p),
-    },
-    {
-      key: 'thumbs',
-      label: showThumbs ? i18n.t('k53d341ca') : i18n.t('ke0ff25bb'),
-      short: i18n.t('k0f088d8f'),
-      icon: <IconStrip />,
-      title: i18n.t('kd9c2ebfe'),
-      group: 'view',
-      run: () => setShowThumbs((v) => !v),
-    },
-  ];
-  const visible = acts.filter((a) => a.show !== false);
-  const pinned = visible.filter((a) => pinnedActs.includes(a.key));
-  const groupOrder: { key: 'edit' | 'wall' | 'tool' | 'io' | 'view'; name: string }[] = [
-    { key: 'edit', name: i18n.t('k95b351c8') },
-    { key: 'wall', name: i18n.t('k8e92193d') },
-    { key: 'tool', name: i18n.t('k20dce2c6') },
-    { key: 'io', name: i18n.t('k98b13cbd') },
-    { key: 'view', name: i18n.t('k9c5c5cdb') },
-  ];
-  // 菜单里剩下的（没被挪到顶栏的），空分组不渲染也不留分隔线
-  const menuGroups = groupOrder
-    .map((g) => ({ ...g, list: visible.filter((a) => a.group === g.key && !pinnedActs.includes(a.key)) }))
-    .filter((g) => g.list.length > 0);
+  const actions = buildLbActions({
+    item,
+    itemsCount: items.length,
+    isImage,
+    isAnnotatable,
+    enhancing,
+    rotating,
+    annoCount,
+    matting,
+    playing,
+    showThumbs,
+    enhanceMaxed,
+    onDownload,
+    onChangeToast,
+    onSetWallpaper,
+    runCut: (mode) => void runCut(mode),
+    openEnhanceDialog,
+    openToolkit: (tab) => setToolkit(tab),
+    openExport: () => setExportOpen(true),
+    openWatermark: () => setWmOpen(true),
+    openEditOps: () => setOpsOpen(true),
+    openWallpaperPreview: () => setWpPreviewOpen(true),
+    openCompare: () => setCmpIds({ left: item.id, right: items[(index + 1) % items.length].id }),
+    togglePlay: () => setPlaying((p) => !p),
+    toggleThumbs: () => setShowThumbs((v) => !v),
+    toggleAnno: () => setAnnoMode((v) => !v),
+    resetZoom,
+  });
+  // 自定义工具栏只列当前这张图真正可用的项
+  const visible = actions.filter((a) => a.show !== false);
 
   return (
     <div
@@ -1383,221 +1136,43 @@ export default function Lightbox({
       onMouseUp={endDrag}
       onMouseLeave={endDrag}
     >
-      <div className="lightbox-top" onClick={(e) => e.stopPropagation()}>
-        <div className="lb-top-left">
-          <span className="lb-counter">
-            {index + 1} / {items.length}
-          </span>
-          {/* 文件名：之前只有序号，连自己在看哪张都不知道（Eagle / 系统看图都放标题）
-              点它在资源管理器里定位（和卡片右键「打开所在文件夹」同一件事，这里更好找） */}
-          <span
-            className="lb-title is-clickable"
-            title={i18n.t('k6d89daf9', { p0: item.title })}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' && e.key !== ' ') return;
-              e.preventDefault();
-              e.stopPropagation();
-              revealFile(item.path).catch((err: Error) =>
-                onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
-              );
-            }}
-            onClick={() =>
-              revealFile(item.path).catch((err: Error) =>
-                onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
-              )
-            }
-          >
-            {item.title}
-          </span>
-        </div>
-
-        <div className="lb-top-actions">
-          <button
-            className={`btn sm${item.favorite ? ' primary' : ''}`}
-            onClick={() => onToggleFavorite(item)}
-            title={item.favorite ? i18n.t('kf22cec28') : i18n.t('k05b72da9')}
-            aria-pressed={!!item.favorite}
-          >
-            <IconHeart filled={item.favorite} />
-            <span className="lb-txt">{item.favorite ? i18n.t('k934ebd87') : i18n.t('kae336cd0')}</span>
-            <span className="lb-txt-short">{item.favorite ? i18n.t('k934ebd87') : i18n.t('kae336cd0')}</span>
-          </button>
-          <span className="lb-divider" />
-          {/* 高频编辑只留三个：裁切 / 调色 / 旋转（左转右转合成一个下拉） */}
-          <button
-            className={`btn sm${editor === 'crop' ? ' primary' : ''}`}
-            title={i18n.t('k61aa5612')}
-            disabled={!isImage || !!rotating || !!enhancing}
-            onClick={() => (editor === 'crop' ? closeEditor() : openEditor('crop'))}
-          >
-            <IconExpand />
-            <span className="lb-txt">{i18n.t('k096cbe88')}</span>
-            <span className="lb-txt-short">{i18n.t('k096cbe88')}</span>
-          </button>
-          <button
-            className={`btn sm${colorRoom ? ' primary' : ''}`}
-            title={i18n.t('k44a93c0b')}
-            disabled={!isImage || !!rotating || !!enhancing}
-            onClick={() => (colorRoom ? setColorRoom(false) : openEditor('color'))}
-          >
-            <IconSun />
-            <span className="lb-txt">{i18n.t('k9e368d03')}</span>
-            <span className="lb-txt-short">{i18n.t('k9e368d03')}</span>
-          </button>
-          <div className="lb-more-wrap">
-            <button
-              className={`btn sm${rotOpen ? ' primary' : ''}`}
-              title={i18n.t('k605f30a2')}
-              aria-expanded={rotOpen}
-              disabled={!isImage || !!rotating}
-              onClick={() => setRotOpen((v) => !v)}
-            >
-              <IconRotateCw />
-              <span className="lb-txt">{rotating ? i18n.t('k9b5d32d1') : i18n.t('k79b5a656')}</span>
-              <span className="lb-txt-short">{rotating ? i18n.t('k9b5d32d1') : i18n.t('k79b5a656')}</span>
-              <span className="lb-icon-only">
-                <IconRotateCw size={14} />
-              </span>
-            </button>
-            {rotOpen && (
-              <div className="lb-more-menu" onMouseDown={(e) => e.stopPropagation()}>
-                <button
-                  className="btn sm ghost"
-                  title={i18n.t('kef8895c7')}
-                  onClick={() => {
-                    setRotOpen(false);
-                    rotate('ccw');
-                  }}
-                >
-                  <IconRotateCcw /> {i18n.t('kb3852620')}
-                </button>
-                <button
-                  className="btn sm ghost"
-                  title={i18n.t('kcff2412d')}
-                  onClick={() => {
-                    setRotOpen(false);
-                    rotate('cw');
-                  }}
-                >
-                  <IconRotateCw /> {i18n.t('k328a58c6')}
-                </button>
-              </div>
-            )}
-          </div>
-          <button
-            className={`btn sm${commentsOpen ? ' primary' : ''}`}
-            title={i18n.t('k375442ad')}
-            aria-expanded={commentsOpen}
-            onClick={() => setCommentsOpen((v) => !v)}
-          >
-            <span className="lb-icon-only">
-              <IconComment size={14} />
-            </span>
-            <span className="lb-txt">{i18n.t('k55374d7b')}{cmtCount > 0 ? ` ${cmtCount}` : ''}</span>
-            <span className="lb-txt-short">{i18n.t('k55374d7b')}{cmtCount > 0 ? ` ${cmtCount}` : ''}</span>
-          </button>
-          <button
-            className={`btn sm${infoOpen ? ' lb-on' : ''}`}
-            title={i18n.t('kf2afaf4d')}
-            aria-expanded={infoOpen}
-            onClick={() => setInfoOpen((v) => !v)}
-          >
-            <span className="lb-icon-only">
-              <IconInfo size={14} />
-            </span>
-            <span className="lb-txt">{i18n.t('kd8c7e04c')}</span>
-            <span className="lb-txt-short">{i18n.t('kd8c7e04c')}</span>
-          </button>
-          <span className="lb-divider" />
-          {/* 用户自己挪到顶栏的常用项：由「更多 → 自定义工具栏」控制 */}
-          {pinned.map((a) => (
-            <button key={a.key} className="btn sm" title={a.title} disabled={a.disabled} onClick={a.run}>
-              {a.icon}
-              <span className="lb-txt">{a.short ?? a.label}</span>
-              <span className="lb-txt-short">{a.short ?? a.label}</span>
-            </button>
-          ))}
-          {/* 其余低频操作留在「更多」，菜单内容同样由上面那张数据表生成 */}
-          <div className="lb-more-wrap">
-            <button
-              className={`btn sm${moreOpen ? ' primary' : ''}`}
-              onClick={() => setMoreOpen((v) => !v)}
-              title={i18n.t('kec89f68a')}
-              aria-expanded={moreOpen}
-            >
-              <span className="lb-icon-only">
-                <IconMore size={14} />
-              </span>
-              <span className="lb-txt">{i18n.t('k0ec9eaf9')}</span>
-              <span className="lb-txt-short">{i18n.t('k0ec9eaf9')}</span>
-            </button>
-            {moreOpen && (
-              <div className="lb-more-menu" onMouseDown={(e) => e.stopPropagation()}>
-                {menuGroups.map((g, gi) => (
-                  <React.Fragment key={g.key}>
-                    {gi > 0 && <div className="lb-more-sep" />}
-                    {g.list.map((a) => (
-                      <button
-                        key={a.key}
-                        className="btn sm ghost"
-                        title={a.title}
-                        disabled={a.disabled}
-                        onClick={() => {
-                          setMoreOpen(false);
-                          a.run();
-                        }}
-                      >
-                        {a.icon} {a.label}
-                      </button>
-                    ))}
-                  </React.Fragment>
-                ))}
-                <div className="lb-more-sep" />
-                <div className="lb-more-row">
-                  <span className="lb-more-label">幻灯片间隔</span>
-                  <Select
-                    className="select-sm"
-                    value={slideSec}
-                    onChange={(v) => setSlideSec(Number(v))}
-                    title={i18n.t('kd07e0032')}
-                  >
-                    {SLIDE_SECONDS.map((s) => (
-                      <option key={s} value={s}>
-                        {s} 秒
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <button
-                  className="btn sm ghost"
-                  title={i18n.t('kd37ecc61')}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTczOpen(true);
-                  }}
-                >
-                  <IconGear size={13} /> 自定义工具栏…
-                </button>
-              </div>
-            )}
-          </div>
-          <button className="btn sm danger" onClick={() => onDelete(item)} title={i18n.t('k007a5315')}>
-            <IconTrash />
-            <span className="lb-txt">{i18n.t('k2f4aaddd')}</span>
-            <span className="lb-txt-short">{i18n.t('k2f4aaddd')}</span>
-          </button>
-        </div>
-        {/* 关闭固定在右上角（Eagle / 系统看图的一致位置），不再跟功能按钮挤在一起 */}
-        <div className="lb-top-right">
-          <button className="btn ghost sm lb-close" onClick={onClose} title={`${i18n.t('k806092ad')} (Esc)`}>
-            <IconClose />
-            <span className="lb-txt">{i18n.t('kb15d9127')}</span>
-            <span className="lb-txt-short">{i18n.t('kb15d9127')}</span>
-          </button>
-        </div>
-      </div>
+      <LightboxTopBar
+        item={item}
+        index={index}
+        total={items.length}
+        editor={editor}
+        colorRoom={colorRoom}
+        rotating={rotating}
+        enhancing={enhancing}
+        isImage={isImage}
+        moreOpen={moreOpen}
+        rotOpen={rotOpen}
+        setMoreOpen={setMoreOpen}
+        setRotOpen={setRotOpen}
+        commentsOpen={commentsOpen}
+        cmtCount={cmtCount}
+        infoOpen={infoOpen}
+        pinnedActs={pinnedActs}
+        acts={actions}
+        slideSec={slideSec}
+        setSlideSec={setSlideSec}
+        onToggleFavorite={() => onToggleFavorite(item)}
+        onOpenCrop={() => openEditor('crop')}
+        onCloseCrop={closeEditor}
+        onOpenColor={() => openEditor('color')}
+        onCloseColor={() => setColorRoom(false)}
+        onRotate={(dir) => void rotate(dir)}
+        onRevealFile={() =>
+          revealFile(item.path).catch((err: Error) =>
+            onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
+          )
+        }
+        onToggleComments={() => setCommentsOpen((v) => !v)}
+        onToggleInfo={() => setInfoOpen((v) => !v)}
+        onOpenCustomize={() => setTczOpen(true)}
+        onClose={onClose}
+        onDelete={() => onDelete(item)}
+      />
 
       <div
         className="lightbox-body"
@@ -1657,6 +1232,11 @@ export default function Lightbox({
             decoding="async"
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={toggleZoom}
+            // 按住看原图：只在这个手势可用的状态下才挂副作用（见 peekStart）
+            onPointerDown={peekStart}
+            onPointerUp={peekEnd}
+            onPointerLeave={peekEnd}
+            onPointerCancel={peekEnd}
             onError={() => {
               // HEIC 是浏览器不认识的 HEVC，退回原图也只会再破一次
               if (isHeif) return;
@@ -1728,181 +1308,65 @@ export default function Lightbox({
             <button onClick={resetZoom}>重置</button>
           </div>
         )}
+        {canPeek && (
+          <div className={`lightbox-peek-hint${peek ? ' is-on' : ''}`} aria-hidden>
+            {peek ? i18n.t('k8e3cb3a5') : i18n.t('ke2dd31f7')}
+          </div>
+        )}
       </div>
 
-      {/* 找相似悬浮面板：覆盖在图片区右侧，不挤占信息栏 */}
-      {sim.open && (
-        <div className="lb-sim-panel" onClick={(e) => e.stopPropagation()}>
-          <div className="lb-sim-head">
-            <b>找相似</b>
-            <input
-              type="range"
-              min={0.8}
-              max={0.98}
-              step={0.01}
-              value={sim.minCos}
-              style={{ flex: 1 }}
-              onChange={(e) => setSim((s) => ({ ...s, minCos: Number(e.target.value) }))}
-            />
-            <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-              ≥ {(sim.minCos * 100).toFixed(0)}%
-            </span>
-            <button
-              className="btn sm ghost"
-              aria-label={i18n.t('k1cce8c40')}
-              title={i18n.t('kb15d9127')}
-              onClick={() => setSim((s) => ({ ...s, open: false }))}
-            >
-              <IconClose size={14} />
-            </button>
-          </div>
-          <div className="lb-sim-grid">
-            {sim.loading && <span className="lb-sim-empty">搜索中…</span>}
-            {!sim.loading && sim.error && <span className="lb-sim-empty" style={{ color: 'var(--err, #e5484d)' }}>{sim.error}</span>}
-            {!sim.loading && !sim.error && !sim.items.length && (
-              <span className="lb-sim-empty">该阈值下没有相似图片，把滑杆往左调低试试</span>
-            )}
-            {!sim.loading &&
-              sim.items.map((it) => (
-                <button
-                  key={it.id}
-                  className="lb-sim-item"
-                  title={`${it.title} · ${it.width}×${it.height}`}
-                  onClick={() => onOpenSimilar?.([item, ...sim.items], it.id)}
-                >
-                  <img src={it.thumbUrl} alt={it.title} loading="lazy" />
-                  <span className="lb-sim-cos">{(it.cos! * 100).toFixed(1)}%</span>
-                </button>
-              ))}
-          </div>
-        </div>
-      )}
+      <SimilarPanel
+        open={sim.open}
+        minCos={sim.minCos}
+        items={sim.items}
+        loading={sim.loading}
+        error={sim.error}
+        onMinCos={(v) => setSim((s) => ({ ...s, minCos: v }))}
+        onClose={() => setSim((s) => ({ ...s, open: false }))}
+        onOpen={(it) => onOpenSimilar?.([item, ...sim.items], it.id)}
+      />
 
-      {/* 裁切面板：调色已改到独立的全屏调色台 */}
       {editor === 'crop' && (
-        <div className="lb-edit-panel" onClick={(e) => e.stopPropagation()}>
-          <div className="lb-edit-head">
-            <b>裁切</b>
-            <button
-              className="btn sm ghost"
-              onClick={closeEditor}
-              title={i18n.t('k4ede3d3e')}
-              aria-label={i18n.t('k4ede3d3e')}
-            >
-              <IconClose size={14} />
-            </button>
-          </div>
-
-          <CropSettings
-            value={crop}
-            allowFree
-            onChange={(p) => {
-              patchCrop(p);
-              if (p.autoFocus) void runCropFocus();
-            }}
-            busy={cropFocusBusy}
-            outputHint={
-              cropOut ? i18n.t('k9169a065', { p0: cropOut.w, p1: cropOut.h }) : i18n.t('kc7fddbb3', { p0: cropPixels.w, p1: cropPixels.h })
-            }
-            onCenter={() => setCropRect(initialRect(cropRatio, imageAspect))}
-            onFocus={() => void runCropFocus()}
-            centerLabel={i18n.t('k942414c4')}
-            focusLabel={i18n.t('k5df941c3')}
-          />
-          <div className="lb-edit-hint">拖动选框内部平移，拖四边/四角调整大小</div>
-
-          {/* 保存方式：与批量裁切台同一个组件（覆盖原图 / 另存副本到自定目录） */}
-          <SaveModeBlock
-            value={{ saveMode, targetDir, addToLibrary }}
-            count={1}
-            overwriteHint={
-              ndOn
-                ? i18n.t('kdd63949f')
-                : i18n.t('k68ff08a7')
-            }
-            onChange={(p: Partial<SaveModeState>) => {
-              if (p.saveMode !== undefined) setSaveMode(p.saveMode);
-              if (p.targetDir !== undefined) setTargetDir(p.targetDir);
-              if (p.addToLibrary !== undefined) setAddToLibrary(p.addToLibrary);
-            }}
-          />
-
-          <div className="lb-edit-actions">
-            <button
-              className="btn sm ghost"
-              onClick={() => {
-                setCrop(defaultCropControls('free'));
-                setCropRect(initialRect('free', imageAspect));
-              }}
-            >
-              重置
-            </button>
-            <button className="btn sm primary" disabled={saving} onClick={saveCrop}>
-              {saving ? i18n.t('k9b5d32d1') : saveMode === 'copy' ? i18n.t('kdf3bb6a7') : i18n.t('kba2046f3')}
-            </button>
-          </div>
-        </div>
+        <CropPanel
+          crop={crop}
+          cropOut={cropOut}
+          cropPixels={cropPixels}
+          ndOn={ndOn}
+          saveMode={saveMode}
+          targetDir={targetDir}
+          addToLibrary={addToLibrary}
+          busy={cropFocusBusy}
+          saving={saving}
+          onCropChange={(p) => {
+            patchCrop(p);
+            if (p.autoFocus) void runCropFocus();
+          }}
+          onCenter={() => setCropRect(initialRect(cropRatio, imageAspect))}
+          onFocus={() => void runCropFocus()}
+          onSaveModeChange={(p) => {
+            if (p.saveMode !== undefined) setSaveMode(p.saveMode);
+            if (p.targetDir !== undefined) setTargetDir(p.targetDir);
+            if (p.addToLibrary !== undefined) setAddToLibrary(p.addToLibrary);
+          }}
+          onReset={() => {
+            setCrop(defaultCropControls('free'));
+            setCropRect(initialRect('free', imageAspect));
+          }}
+          onSave={() => void saveCrop()}
+          onClose={closeEditor}
+        />
       )}
 
-      {/* 标注时把缩略图条收起：画布能高出一截，底部工具条也不会压住图片 */}
       {showThumbs && !annoMode && items.length > 1 && (
-        <div
-          className="lightbox-thumbs"
-          ref={stripRef}
-          onClick={(e) => e.stopPropagation()}
-          // 条子是横向滚动的：竖向滚轮顺手翻成横向（触控板横向滑动则原样跟随）。
-          // 这里不翻页，翻页只发生在图片舞台上（见 wheel 处理器）
-          onWheel={(e) => {
-            const el = e.currentTarget;
-            if (el.scrollWidth <= el.clientWidth) return;
-            const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-            el.scrollLeft += e.deltaMode === 1 ? raw * 40 : raw;
-          }}
-        >
-          {strip.map((it, i) => {
-            const kind = it.mediaKind || 'image';
-            const glyph =
-              kind === 'video' ? (
-                <IconFilm size={18} />
-              ) : kind === 'audio' ? (
-                <IconMusic size={18} />
-              ) : kind === 'font' ? (
-                <span className="lb-thumb-aa">Aa</span>
-              ) : (
-                <IconFile size={18} />
-              );
-            // RAW / 设计稿 / 书签都有真实缩略图；视频取过封面帧（coverTs）同样有画面
-            const hasBitmap =
-              kind === 'image' ||
-              kind === 'gif' ||
-              kind === 'raw' ||
-              kind === 'design' ||
-              kind === 'bookmark' ||
-              it.coverTs > 0;
-            return (
-              <button
-                key={it.id}
-                data-thumb={it.id}
-                className={`lb-thumb${from + i === index ? ' on' : ''}`}
-                title={it.title}
-                // 胶片条上停一下就把这张的 1920 预览取好，点过去基本是命中
-                {...previewHoverProps(it)}
-                onClick={() => onIndex(from + i)}
-              >
-                {hasBitmap ? (
-                  <LbThumb item={it} fallback={<span className="lb-thumb-glyph">{glyph}</span>} />
-                ) : (
-                  <span className="lb-thumb-glyph">{glyph}</span>
-                )}
-              </button>
-            );
-          })}
-          {to - from < items.length && (
-            <span className="lb-thumb-more" title={i18n.t('ka281efcf', { p0: items.length })}>
-              共 {items.length} 张
-            </span>
-          )}
-        </div>
+        <FilmStrip
+          items={items}
+          strip={strip}
+          from={from}
+          to={to}
+          index={index}
+          stripRef={stripRef}
+          onIndex={onIndex}
+        />
       )}
 
       {/* 全屏调色台：单张调色独立成界面，保存方式与按钮仍走 Lightbox 的逻辑 */}
@@ -1918,74 +1382,21 @@ export default function Lightbox({
           busy={saving}
           onClose={() => setColorRoom(false)}
           saveBar={
-            <>
-              <div className="cr-save-mode">
-                <label className="lb-radio">
-                  <input
-                    type="radio"
-                    name="cr-save-mode"
-                    checked={saveMode === 'overwrite'}
-                    onChange={() => setSaveMode('overwrite')}
-                  />
-                  <span>覆盖原图</span>
-                </label>
-                <label className="lb-radio">
-                  <input
-                    type="radio"
-                    name="cr-save-mode"
-                    checked={saveMode === 'copy'}
-                    onChange={() => setSaveMode('copy')}
-                  />
-                  <span>另存为副本</span>
-                </label>
-              </div>
-              {saveMode === 'copy' && (
-                <div className="lb-save-dir">
-                  <div className="lb-dir-row">
-                    <input
-                      className="input"
-                      value={targetDir}
-                      placeholder={i18n.t('k5dc8aaa9')}
-                      readOnly={isDesktop}
-                      onChange={(e) => setTargetDir(e.target.value)}
-                    />
-                    {isDesktop && (
-                      <button
-                        className="btn sm"
-                        onClick={async () => {
-                          const d = await pickFolder();
-                          if (d) setTargetDir(d);
-                        }}
-                      >
-                        选择…
-                      </button>
-                    )}
-                  </div>
-                  <label className="lb-radio">
-                    <input type="checkbox" checked={addToLibrary} onChange={(e) => setAddToLibrary(e.target.checked)} />
-                    <span>保存后加入图库</span>
-                  </label>
-                </div>
-              )}
-              <div className="lb-edit-actions">
-                <button
-                  className="btn sm ghost"
-                  onClick={() => {
-                    setAdjust(ADJUST_DEFAULTS);
-                    setSample(null);
-                  }}
-                >
-                  重置
-                </button>
-                <button
-                  className="btn sm primary"
-                  disabled={saving || (saveMode === 'overwrite' && isAdjustDefault(adjust))}
-                  onClick={saveAdjust}
-                >
-                  {saving ? i18n.t('k9b5d32d1') : saveMode === 'copy' ? i18n.t('k476e5b62') : i18n.t('k8a562d6a')}
-                </button>
-              </div>
-            </>
+            <ColorRoomBar
+              saveMode={saveMode}
+              targetDir={targetDir}
+              addToLibrary={addToLibrary}
+              saving={saving}
+              canSave={!(saveMode === 'overwrite' && isAdjustDefault(adjust))}
+              onSaveMode={setSaveMode}
+              onTargetDir={setTargetDir}
+              onAddToLibrary={setAddToLibrary}
+              onReset={() => {
+                setAdjust(ADJUST_DEFAULTS);
+                setSample(null);
+              }}
+              onSave={() => void saveAdjust()}
+            />
           }
         />
       )}
@@ -2030,121 +1441,25 @@ export default function Lightbox({
 
       {exportOpen && <ExportDialog item={item} onClose={() => setExportOpen(false)} onToast={(m) => onChangeToast?.(m)} />}
 
-      {enhanceOpen && (
-        <div className="modal-backdrop" onClick={() => setEnhanceOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <b><IconWand /> {i18n.t('k650731de')}</b>
-              <button className="btn ghost sm" onClick={() => setEnhanceOpen(false)}>
-                <IconClose />
-              </button>
-            </div>
-            <div className="modal-body" style={{ display: 'block' }}>
-              <div className="hint" style={{ marginBottom: 10 }}>
-                {i18n.t('k3089d772', { p0: item.width, p1: item.height })}
-              </div>
-              <div className="field">
-                <label>{i18n.t('k8000f187')}</label>
-                <select
-                  className="select"
-                  style={{ width: '100%' }}
-                  value={enhanceModelPick}
-                  onChange={(e) => setEnhanceModelPick(e.target.value)}
-                >
-                  <optgroup label={i18n.t('ka86133b1')}>
-                    {enhanceModelList.builtin.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {lbRepairOptions.length > 0 && (
-                    <optgroup label={i18n.t('k857b0ebb')}>
-                      {lbRepairOptions.map((m) => (
-                        <option key={m.id} value={m.id} disabled={m.available === false}>
-                          {m.label}
-                          {m.available === false ? i18n.t('k6e8eee75') : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {lbAiCore.length > 0 && (
-                    <optgroup label={i18n.t('k40f0918b')}>
-                      {lbAiCore.map((m) => (
-                        <option key={m.id} value={m.id} disabled={m.available === false}>
-                          {m.label}
-                          {m.available === false ? i18n.t('k6e8eee75') : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {lbAiExtra.length > 0 && (
-                    <optgroup label={i18n.t('k5a36007d')}>
-                      {lbAiExtra.map((m) => (
-                        <option key={m.id} value={m.id} disabled={m.available === false}>
-                          {m.label}
-                          {m.available === false ? i18n.t('k6e8eee75') : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {enhanceModelList.remote.length > 0 && (
-                    <optgroup label={i18n.t('k9ec2b4af')}>
-                      {enhanceModelList.remote.map((r) => (
-                        <option key={r.id} value={`remote:${r.id}`}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-                {enhancePickDesc && (
-                  <div className="hint" style={{ marginTop: 4 }}>
-                    {enhancePickDesc}
-                  </div>
-                )}
-              </div>
-              {!enhanceIsRepair && enhanceStandards.length > 0 && (
-                <div className="field">
-                  <label>{i18n.t('kac78e34e')}</label>
-                  <select
-                    className="select"
-                    style={{ width: '100%' }}
-                    value={enhanceTarget}
-                    onChange={(e) => setEnhanceTarget(e.target.value)}
-                  >
-                    {enhanceStandards.map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="hint" style={{ marginTop: 8 }}>
-                {enhanceIsRepair ? i18n.t('k34de09f7') : i18n.t('kc0aa8acf')}
-              </div>
-            </div>
-            <div className="modal-foot">
-              <button className="btn" onClick={() => setEnhanceOpen(false)}>
-                {i18n.t('k7c3f1a5c')}
-              </button>
-              <button
-                className="btn primary"
-                disabled={!enhanceIsRepair && !enhanceTarget}
-                onClick={() => {
-                  const chosen = enhanceIsRepair ? undefined : enhanceTarget;
-                  const picked = enhanceModelPick;
-                  setEnhanceOpen(false);
-                  onEnhance(item, chosen, picked);
-                }}
-              >
-                {i18n.t('k4d7006d8')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <EnhanceDialog
+        open={enhanceOpen}
+        item={item}
+        standards={enhanceStandards}
+        target={enhanceTarget}
+        onTarget={setEnhanceTarget}
+        modelPick={enhanceModelPick}
+        onModelPick={setEnhanceModelPick}
+        models={enhanceModelList}
+        pickDesc={enhancePickDesc}
+        isRepair={enhanceIsRepair}
+        onClose={() => setEnhanceOpen(false)}
+        onConfirm={() => {
+          const chosen = enhanceIsRepair ? undefined : enhanceTarget;
+          const picked = enhanceModelPick;
+          setEnhanceOpen(false);
+          onEnhance(item, chosen, picked);
+        }}
+      />
 
       {opsOpen && (
         <EditOpsPanel
@@ -2209,162 +1524,29 @@ export default function Lightbox({
         onClose={() => setTczOpen(false)}
       />
 
-      {/* 图片右键菜单：portal 到 body（.lightbox 有 backdrop-filter，fixed 子元素会被它当定位基准） */}
-      {ctxMenu &&
-        createPortal(
-          <div
-            ref={ctxRef}
-            className="card-ctx lb-ctx"
-            style={{ left: ctxMenu.x, top: ctxMenu.y }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-          >
-            <div className="card-ctx-head" title={item.title}>
-              {item.title}
-            </div>
-            <button
-              onClick={() => {
-                setCtxMenu(null);
-                onToggleFavorite(item);
-              }}
-            >
-              <IconHeart filled={item.favorite} />
-              {item.favorite ? i18n.t('kf22cec28') : i18n.t('kae336cd0')}
-            </button>
-            {isImage && (
-              <>
-                <div className="card-ctx-sep" />
-                <button
-                  onClick={() => {
-                    setCtxMenu(null);
-                    openEditor('crop');
-                  }}
-                >
-                  <IconExpand /> {i18n.t('k096cbe88')}
-                </button>
-                <button
-                  onClick={() => {
-                    setCtxMenu(null);
-                    openEditor('color');
-                  }}
-                >
-                  <IconSun /> {i18n.t('k9e368d03')}
-                </button>
-                <button
-                  disabled={!!rotating}
-                  onClick={() => {
-                    setCtxMenu(null);
-                    void rotate('cw');
-                  }}
-                >
-                  <IconRotateCw /> {i18n.t('k0d403239')}
-                </button>
-                <button
-                  disabled={!!rotating}
-                  onClick={() => {
-                    setCtxMenu(null);
-                    void rotate('ccw');
-                  }}
-                >
-                  <IconRotateCcw /> {i18n.t('k9b95ba68')}
-                </button>
-                {!hq && !isHeif && (
-                  <button
-                    onClick={() => {
-                      setCtxMenu(null);
-                      setPreviewFailed(false);
-                      setHq(true);
-                    }}
-                  >
-                    <IconExpand /> 查看原图
-                  </button>
-                )}
-              </>
-            )}
-            <div className="card-ctx-sep" />
-            <button
-              onClick={async () => {
-                setCtxMenu(null);
-                try {
-                  await copyImageToClipboard(`${BASE}${item.downloadUrl || item.url}`);
-                  onChangeToast?.(i18n.t('kb8183ecf'));
-                } catch (err) {
-                  onChangeToast?.((err as Error).message);
-                }
-              }}
-            >
-              <IconCopy /> {i18n.t('k1819ff01')}
-            </button>
-            <button
-              onClick={async () => {
-                setCtxMenu(null);
-                const ok = await copyText(`${BASE}${item.downloadUrl || item.url}`);
-                onChangeToast?.(ok ? i18n.t('k035afe33') : i18n.t('ka2ddaa77'));
-              }}
-            >
-              <IconLink /> {i18n.t('k5f5eb2ec')}
-            </button>
-            {!!item.path && (
-              <>
-                <button
-                  onClick={async () => {
-                    setCtxMenu(null);
-                    const ok = await copyText(item.path);
-                    onChangeToast?.(ok ? i18n.t('kb7074ce6') : i18n.t('ka2ddaa77'));
-                  }}
-                >
-                  <IconFile /> {i18n.t('k87f5fb6d')}
-                </button>
-                <button
-                  onClick={() => {
-                    setCtxMenu(null);
-                    revealFile(item.path).catch((err: Error) => onChangeToast?.(err.message));
-                  }}
-                >
-                  <IconFolder /> {i18n.t('kc24fc05a')}
-                </button>
-              </>
-            )}
-            <button
-              onClick={() => {
-                setCtxMenu(null);
-                setInfoOpen((v) => !v);
-              }}
-            >
-              <IconInfo /> {i18n.t('kd8c7e04c')}
-            </button>
-            <button
-              onClick={() => {
-                setCtxMenu(null);
-                onSetWallpaper(item);
-              }}
-            >
-              <IconWallpaper /> {i18n.t('kb91e3e16')}
-            </button>
-            {onDownload && (
-              <button
-                onClick={() => {
-                  setCtxMenu(null);
-                  onDownload(item);
-                }}
-              >
-                <IconDownload /> {i18n.t('kf26ef914')}
-              </button>
-            )}
-            <div className="card-ctx-sep" />
-            <button
-              className="danger"
-              onClick={() => {
-                setCtxMenu(null);
-                onDelete(item);
-              }}
-            >
-              <IconTrash /> {i18n.t('k1e96a9c8')}
-            </button>
-          </div>,
-          document.body
-        )}
+      <LightboxContextMenu
+        ctx={ctxMenu}
+        item={item}
+        ctxRef={ctxRef}
+        isImage={isImage}
+        rotating={rotating}
+        hq={hq}
+        isHeif={isHeif}
+        onClose={() => setCtxMenu(null)}
+        onToggleFavorite={() => onToggleFavorite(item)}
+        onOpenCrop={() => openEditor('crop')}
+        onOpenColor={() => openEditor('color')}
+        onRotate={(dir) => void rotate(dir)}
+        onShowOriginal={() => {
+          setPreviewFailed(false);
+          setHq(true);
+        }}
+        onToggleInfo={() => setInfoOpen((v) => !v)}
+        onSetWallpaper={() => onSetWallpaper(item)}
+        onDownload={onDownload ? () => onDownload(item) : undefined}
+        onDelete={() => onDelete(item)}
+        onToast={onChangeToast}
+      />
     </div>
   );
 }

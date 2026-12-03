@@ -23,6 +23,25 @@ interface Props {
   onLibraryChanged: () => void;
 }
 
+/** 内容类型 id → 词条 key；与 server/lib/content-type.js 的 CONTENT_KINDS 对齐 */
+const KIND_KEYS: Record<string, string> = {
+  person: 'keec124ab',
+  landscape: 'kfc30335a',
+  product: 'ka015434e',
+  food: 'kc8922754',
+  animal: 'k83d7b8a4',
+  architecture: 'k4b7aab3e',
+  anime: 'k613849e5',
+  document: 'k65aaa03e',
+  other: 'k0d98c747',
+};
+
+/** 任务耗时用 m:ss：只有整批进度的数字看不出「还在跑还是卡住」 */
+function fmtDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export default function Enhance({ onToast, onLibraryChanged }: Props) {
   const [standards, setStandards] = useState<EnhanceStandard[]>([]);
   const [config, setConfig] = useState<EnhanceConfig | null>(null);
@@ -141,6 +160,14 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     onLibraryChanged();
   }, [loadCandidates, onLibraryChanged]);
 
+  // 已耗时每秒自己走：模型推理阶段可能很久没有进度事件，数字不能停在启动那一刻
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!job?.running) return;
+    const timer = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [job?.running]);
+
   /** 目标画质：只提供到 8K（再高会撞单张内存保护线），高画质由服务端分多轮增强 */
   const changeTarget = (value: string) => {
     if (value === targetRef.current) return;
@@ -245,6 +272,12 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
   // 跳过的（已达标）也算已处理，否则进度条会停在半路
   const jobHandled = job ? job.done + (job.skipped || 0) + job.failed : 0;
   const progressPct = job ? Math.round((jobHandled / Math.max(1, job.total)) * 100) : 0;
+  // 自动档决策：内容类型 id 走词条，未知 id 原样展示（后端新增类型也不至于空白）
+  const plan = job?.currentPlan || null;
+  const planKindLabel = plan?.kind ? i18n.t(KIND_KEYS[plan.kind] || plan.kind) : '';
+  const elapsedText = job?.startedAt ? fmtDuration(Date.now() - Date.parse(job.startedAt)) : '';
+  const currentPct = Math.round((job?.currentProgress || 0) * 100);
+  const currentPos = job ? Math.min(jobHandled + 1, Math.max(1, job.total)) : 0;
 
   return (
     <div>
@@ -379,7 +412,7 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
       )}
 
       {job?.running && (
-        <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card enh-job" style={{ marginBottom: 14 }}>
           <div className="label">
             增强进行中：{jobHandled} / {job.total}（{progressPct}%）
             {job.skipped ? i18n.t('k61a2b59a', { p0: job.skipped }) : ''}
@@ -388,13 +421,38 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
           <div className="enh-progress" style={{ marginTop: 8 }}>
             <div style={{ width: `${progressPct}%` }} />
           </div>
+          {/* 当前这张大图的独立进度：一张 8K 图能跑几分钟，只有整批进度看不出是卡住还是在跑 */}
+          {job.currentId != null && !job.currentIndeterminate && (
+            <div
+              className="enh-progress enh-progress-sub"
+              style={{ marginTop: 6 }}
+              title={i18n.t('k881dfa18', { p0: currentPct })}
+            >
+              <div style={{ width: `${currentPct}%` }} />
+            </div>
+          )}
           <div className="hint" style={{ marginTop: 6 }}>
             正在处理：{job.currentTitle || i18n.t('kaea8b780', { p0: job.currentId })}
             {job.currentIndeterminate
               ? i18n.t('kd058d034')
               : job.currentProgress > 0
-                ? i18n.t('k16762c50', { p0: Math.round(job.currentProgress * 100) })
+                ? i18n.t('k16762c50', { p0: currentPct })
                 : ''}
+          </div>
+          <div className="enh-job-meta">
+            <span className="enh-plan-chip">{i18n.t('ka6c3daac', { p0: currentPos, p1: job.total })}</span>
+            {/* 自动档的决策如实展示：为什么选了这个人像模型 / 有没有先降噪，不让用户猜黑盒 */}
+            {planKindLabel && (
+              <span className="enh-plan-chip">{i18n.t('kb53f0ae1', { p0: planKindLabel })}</span>
+            )}
+            {plan?.model && <span className="enh-plan-chip">{i18n.t('k6c4cd555', { p0: plan.model })}</span>}
+            {!!plan?.detail && (
+              <span className="enh-plan-chip ok">{i18n.t('kecff476d', { p0: plan.detail })}</span>
+            )}
+            {plan?.twoStage && (
+              <span className="enh-plan-chip warn">{i18n.t('k54d8ff9b')}</span>
+            )}
+            <span className="enh-job-time">{i18n.t('kd0e28729', { p0: elapsedText })}</span>
           </div>
         </div>
       )}

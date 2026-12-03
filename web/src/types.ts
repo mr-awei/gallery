@@ -1106,6 +1106,14 @@ export interface EnhanceJobStatus {
   currentProgress: number;
   /** true = 当前这张图拿不到中间进度（如 Swin2SR 推理阶段），别显示百分比 */
   currentIndeterminate?: boolean;
+  /** 自动档对当前这张图的决策（内容类型 / 模型 / 补细节强度），供界面如实展示 */
+  currentPlan?: {
+    kind: string;
+    model: string;
+    detail: number;
+    twoStage: boolean;
+    reason: string;
+  } | null;
   startedAt: string | null;
   finishedAt: string | null;
   lastError: string;

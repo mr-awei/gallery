@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>增强任务卡</title>
+    <link rel="stylesheet" href="../../../web/src/styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0b0b12;
+      }
+      /* 截图必须可重复：动画/过渡/光标闪烁一律关掉 */
+      * {
+        animation: none !important;
+        transition: none !important;
+        caret-color: transparent !important;
+      }
+      .stage {
+        width: 880px;
+        padding: 24px 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <!-- 运行中：整批进度 + 当前这张的细进度 + 自动档决策 chips -->
+      <div class="card enh-job">
+        <div class="label">增强进行中：3 / 8（38%） · 跳过 1</div>
+        <div class="enh-progress" style="margin-top: 8px"><div style="width: 38%"></div></div>
+        <div class="enh-progress enh-progress-sub" style="margin-top: 6px"><div style="width: 62%"></div></div>
+        <div class="hint" style="margin-top: 6px">正在处理：海边日落.jpg · 当前 62%</div>
+        <div class="enh-job-meta">
+          <span class="enh-plan-chip">第 5 / 8 张</span>
+          <span class="enh-plan-chip">内容：风景</span>
+          <span class="enh-plan-chip">模型：4xNomos8kSC</span>
+          <span class="enh-plan-chip ok">补细节 0.6</span>
+          <span class="enh-plan-chip warn">先降噪再超分</span>
+          <span class="enh-job-time">已耗时 2:41</span>
+        </div>
+      </div>
+
+      <!-- 进度不可知（模型推理阶段）：不画子进度条，只留文字说明 -->
+      <div class="card enh-job" style="margin-top: 16px">
+        <div class="label">增强进行中：6 / 8（75%）</div>
+        <div class="enh-progress" style="margin-top: 8px"><div style="width: 75%"></div></div>
+        <div class="hint" style="margin-top: 6px">正在处理：夜景长曝光.png · 模型推理中（这一档拿不到中间进度）</div>
+        <div class="enh-job-meta">
+          <span class="enh-plan-chip">第 7 / 8 张</span>
+          <span class="enh-plan-chip">内容：建筑</span>
+          <span class="enh-plan-chip">模型：Swin2SR</span>
+          <span class="enh-job-time">已耗时 4:08</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

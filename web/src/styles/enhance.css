@@ -83,6 +83,49 @@
   transition: width 0.3s ease;
 }
 
+/* 当前这张图的进度：比整批进度细一档并换色，避免两个条被看成同一个 */
+.enh-progress.enh-progress-sub {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.enh-progress.enh-progress-sub > div {
+  background: linear-gradient(90deg, #4ade80, #38bdf8);
+}
+
+/* 任务卡里的决策 chips：第几张 / 内容类型 / 模型 / 补细节 / 两级流程 / 已耗时 */
+.enh-job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.enh-plan-chip {
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.enh-plan-chip.ok {
+  color: var(--ok);
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+.enh-plan-chip.warn {
+  color: var(--warn);
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.3);
+}
+.enh-job-time {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* 常用免费服务预设卡片 */
 .preset-grid {
   display: grid;

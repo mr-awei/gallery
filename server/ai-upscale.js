@@ -10,6 +10,12 @@ import { DATA_DIR } from './config.js';
 import { httpFetch } from './http.js';
 import { KNOWN_ZIP_SHA256 } from './model-fetch.js';
 import { catalogItem } from './lib/model-catalog.js';
+import {
+  abortError,
+  buildUpscaleArgs,
+  resolveCuganDenoise,
+  spawnUpscaleProcess,
+} from './lib/ai-invoke.js';
 
 /**
  * 真·AI 超分：Real-ESRGAN（ncnn + Vulkan 版，免 Python / 免 CUDA）
@@ -796,6 +802,7 @@ export async function selfTest() {
 /**
  * 调用 Real-ESRGAN 放大单张图片。
  * onProgress 会收到 0~1 的进度（解析 exe 的百分比输出）。
+ * signal 中止时直接 kill 子进程 —— 一张 8K 图能跑几分钟，只在图片之间响应取消等于没取消。
  */
 export function runUpscale({
   inputPath,
@@ -807,7 +814,9 @@ export function runUpscale({
   engine = 'realesrgan',
   denoise = 0,
   conservative = false,
+  signal,
 }) {
+  if (signal?.aborted) return Promise.reject(abortError());
   const useCugan = engine === 'realcugan';
   const exe = useCugan ? CUGAN_EXE : EXE;
   if (!fs.existsSync(exe)) {
@@ -827,59 +836,34 @@ export function runUpscale({
         throw new Error(`AI 运行库${useCugan ? '（Real-CUGAN）' : ''}${binCheck.reason}，已删除并请重新下载`);
       });
     }
-    return new Promise((resolve, reject) => {
-      const cwd = useCugan ? CUGAN_DIR : RUNTIME_DIR;
-      // 两个程序的参数语义完全不同，不能共用一份：
-      // - realesrgan：`-n` 是模型名，`-s` 是放大倍率；
-      // - realcugan：`-m` 是模型目录，`-n` 是降噪等级（-1 表示不降噪），`-c` 是 syncgap（默认 3）。
-      //   以前按 realesrgan 的语义传 `-n <目录名> -d <等级> -c`，CUGAN 直接以退出码 1 结束，
-      //   而列表又把模型目录找错（找了不存在的 models/），于是两级降噪从来没真正跑过。
-      // 另外目录里的降噪档位不是都齐：models-pro 只有 denoise3x，models-nose 完全没有，
-      // 指定的档位权重不存在时 CUGAN 会直接崩（0xC0000409），所以这里按文件存在性回落到不降噪。
-      const cuganDenoise = (() => {
-        const want = Number.isFinite(denoise) && denoise > 0 ? Math.min(3, Math.round(denoise)) : -1;
-        if (want < 0) return -1;
-        const file = path.join(CUGAN_DIR, modelName, `up${scale}x-denoise${want}x.param`);
-        return fs.existsSync(file) ? want : -1;
-      })();
-      const args = useCugan
-        ? [
-            '-i', inputPath,
-            '-o', outputPath,
-            '-m', modelName,
-            '-s', String(scale),
-            '-n', String(cuganDenoise),
-            // syncgap 越大块间越一致：保守修复用 3（官方默认），普通调用 2 换一点速度
-            '-c', conservative ? '3' : '2',
-          ]
-        : ['-i', inputPath, '-o', outputPath, '-n', modelName, '-s', String(scale)];
-      if (tile) args.push('-t', String(tile));
-    const child = spawn(exe, args, { cwd, windowsHide: true });
-    let out = '';
-    let err = '';
-    // 进度百分比走 stderr，且用 \r 原地刷新，取每段里最后一个百分比即为当前进度
-    const scanProgress = (s) => {
-      const m = [...s.matchAll(/(\d+(?:\.\d+)?)%/g)];
-      if (m.length && onProgress) onProgress(Math.min(1, Number(m[m.length - 1][1]) / 100));
-    };
-    child.stdout?.on('data', (d) => {
-      const s = String(d);
-      out += s;
-      scanProgress(s);
+    const cwd = useCugan ? CUGAN_DIR : RUNTIME_DIR;
+    // 目录里的降噪档位不是都齐：models-pro 只有 denoise3x，models-nose 完全没有，
+    // 指定的档位权重不存在时 CUGAN 会直接崩（0xC0000409），所以这里按文件存在性回落到不降噪。
+    // 参数语义与回落规则都在 ai-invoke.js（纯函数，契约测试覆盖）。
+    const cuganDenoise = useCugan
+      ? resolveCuganDenoise(denoise, (level) =>
+          fs.existsSync(path.join(CUGAN_DIR, modelName, `up${scale}x-denoise${level}x.param`))
+        )
+      : -1;
+    const args = buildUpscaleArgs({
+      engine,
+      inputPath,
+      outputPath,
+      modelName,
+      scale,
+      tile,
+      denoise,
+      conservative,
+      cuganDenoise,
     });
-    child.stderr?.on('data', (d) => {
-      const s = String(d);
-      err += s;
-      scanProgress(s);
-    });
-    child.on('error', (e) => reject(new Error(`无法启动 AI 程序：${e.message}`)));
-    child.on('close', (code) => {
-      if (code === 0 && fs.existsSync(outputPath)) {
-        resolve({ output: out + err });
-      } else {
-        reject(new Error(`AI 超分失败（退出码 ${code}）：${(err || out).slice(-300) || '无输出'}`));
-      }
-    });
+    return spawnUpscaleProcess({
+      exe,
+      args,
+      cwd,
+      spawnFn: spawn,
+      onProgress,
+      signal,
+      outputExists: () => fs.existsSync(outputPath),
     });
   });
 }

@@ -3,12 +3,9 @@
 import * as aiUpscale from '../ai-upscale.js';
 import * as enhanceJob from '../enhance-job.js';
 import * as lib from '../library.js';
-import { buildEnhancePlan, installedUpscaleModels, isDeblurModel } from '../lib/enhance.js';
-import { catalogItem } from '../lib/model-catalog.js';
-import * as deblur from '../lib/deblur.js';
 import * as srDeep from '../sr-deep.js';
+import * as enhanceService from '../lib/enhance-service.js';
 import { getSettings } from '../db.js';
-import { logOp } from '../oplog.js';
 
 export function register(app, ctx) {
   const { asyncRoute } = ctx;
@@ -45,50 +42,7 @@ let upscaleChecking = false;
   app.get(
     '/api/enhance/models',
     (_req, res) => {
-      const cfg = getSettings().enhance || {};
-      const ai = aiUpscale.aiStatus();
-      const aiUsable = ai.installed && ai.usable !== false;
-      // 第二档（transformers/Swin2SR）走的是另一套运行库，是否可点要单独判
-      const deep = srDeep.srStatus();
-      const deepRuntime = srDeep.srRuntimeStatus();
-      // 分层跟着下载中心那份清单走，避免两处各写一套「谁是推荐」而漂移；
-      // 运行库内置档 / CUGAN 这类不在清单里的引擎一律按推荐处理
-      const tierOf = (id) => catalogItem(id)?.tier || 'core';
-      res.json({
-        builtin: lib.ENHANCE_MODELS,
-        remote: cfg.remoteServices || [],
-        // 内置 Real-ESRGAN 模型 + 社区模型（未安装的会标注，可在设置页一键安装）
-        ai: [
-          ...ai.models.map((m) => ({ ...m, available: aiUsable, tier: tierOf(m.id) })),
-          ...ai.community.map((m) => ({ ...m, available: aiUsable && m.installed, tier: tierOf(m.id) })),
-          ...ai.cugan.models.map((name) => ({
-            id: `cugan:${name}`,
-            name,
-            label: `Real-CUGAN · ${name}`,
-            desc: '带降噪档位，适合噪点重的图（两级流程自动使用）',
-            maxScale: 2,
-            available: aiUsable && ai.cugan.installed,
-            // 它是自动两级流程的前置引擎，手动选属于进阶用法，不占默认下拉
-            tier: 'extra',
-          })),
-          // 第二档：Transformer 系（高画质·慢），首次使用自动下载模型
-          ...deep.models.map((m) => ({
-            id: m.id,
-            name: m.repo,
-            label: m.label,
-            desc: `${m.desc}（高画质·慢${m.downloaded ? '' : '，首次使用需下载'}）`,
-            maxScale: m.scale,
-            available: m.available,
-            unavailableReason: m.unavailableReason,
-            tier: tierOf(m.id),
-          })),
-        ],
-        // 细节修复（锐化 / 去模糊）：不放大尺寸，专门处理「分辨率够高但发糊」的图
-        repair: deblur.deblurModels().map((m) => ({ ...m, tier: tierOf(m.id) })),
-        aiInstalled: ai.installed,
-        cugan: ai.cugan,
-        deepRuntime,
-      });
+      res.json(enhanceService.enhanceModelsPayload());
     }
   );
 
@@ -97,26 +51,10 @@ let upscaleChecking = false;
   app.get(
     '/api/enhance/plan/:id',
     asyncRoute(async (req, res) => {
-      const id = Number(req.params.id);
-      const row = lib.getImage(id);
-      if (!row) return res.status(404).json({ error: '图片不存在' });
-      const plan = await buildEnhancePlan(row);
+      const payload = await enhanceService.enhancePlanPayload(Number(req.params.id));
+      if (!payload) return res.status(404).json({ error: '图片不存在' });
       res.set('Cache-Control', 'no-store');
-      res.json({
-        ok: true,
-        installed: installedUpscaleModels(),
-        plan: {
-          kind: plan.kind,
-          confidence: plan.confidence,
-          model: plan.model,
-          reason: plan.reason,
-          twoStage: plan.twoStage,
-          denoise: plan.denoise,
-          finish: plan.finish,
-          detail: plan.detail,
-          metrics: plan.metrics,
-        },
-      });
+      res.json(payload);
     })
   );
 
@@ -208,52 +146,16 @@ let upscaleChecking = false;
   app.post(
     '/api/enhance/:id',
     asyncRoute(async (req, res) => {
-      const id = Number(req.params.id);
-      const model = String(req.body?.model || '');
       try {
-        const settings = getSettings().enhance || {};
-        let item;
-        // 实际用了哪个模型要能从结果里看到：自动档会改写成具体模型，
-        // 以前只回 item，用户只能靠「快得像没跑」猜，排查时无从下手
-        let appliedModel = model || settings.model || 'ai-auto';
-        const startedAt = Date.now();
-        if (model.startsWith('remote:')) {
-          const svc = (settings.remoteServices || []).find((s) => `remote:${s.id}` === model);
-          if (!svc) return res.status(400).json({ error: '指定的线上服务不存在' });
-          item = await lib.enhanceImageRemote(id, svc);
-        } else {
-          item = await lib.enhanceImage(id, appliedModel, {
+        res.json(
+          await enhanceService.enhanceOne({
+            id: Number(req.params.id),
+            model: req.body?.model,
             standard: req.body?.standard,
-            onPlan: (plan) => {
-              appliedModel = plan.model;
-            },
-          });
-        }
-        // 已达标时底层什么都不做：如实回 noop，别让前端弹「已增强至 W×H」却没变化
-        const noop = Boolean(item && item.noop);
-        if (noop) delete item.noop; // 标记只在本层用，不混进 ImageItem
-        const elapsed = Date.now() - startedAt;
-        if (!noop) {
-          console.log(
-            `[enhance] id=${id} model=${appliedModel} -> ${item.width}x${item.height} ${Math.round(elapsed / 1000)}s`
-          );
-        }
-        // 细节修复不改变分辨率：不能沿用「已增强至 W×H」这种听起来像放大的提示
-        const deblurred = isDeblurModel(appliedModel);
-        res.json({
-          ok: true,
-          noop,
-          message: noop
-            ? '已是目标分辨率，无需增强'
-            : deblurred
-              ? `细节修复完成（${item.width}×${item.height}，分辨率未改变）`
-              : '',
-          model: appliedModel,
-          elapsed,
-          item,
-        });
+          })
+        );
       } catch (err) {
-        res.status(500).json({ error: err.message || '增强失败' });
+        res.status(err.status || 500).json({ error: err.message || '增强失败' });
       }
     })
   );
@@ -263,31 +165,7 @@ let upscaleChecking = false;
     asyncRoute(async (req, res) => {
       const ids = (req.body.ids || []).map(Number).filter(Boolean);
       const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
-      const standard = req.body?.standard;
-      const results = [];
-      let success = 0;
-      let skipped = 0; // 已达标、未改动：以前会和真正增强的一起算进 success
-      for (const id of ids) {
-        try {
-          const settings = getSettings().enhance || {};
-          let item;
-          if (model.startsWith('remote:')) {
-            const svc = (settings.remoteServices || []).find((s) => `remote:${s.id}` === model);
-            if (!svc) throw new Error('线上服务不存在');
-            item = await lib.enhanceImageRemote(id, svc);
-          } else {
-            item = await lib.enhanceImage(id, model, { standard });
-          }
-          const noop = Boolean(item && item.noop);
-          if (noop) delete item.noop;
-          results.push({ id, ok: true, noop, item });
-          if (noop) skipped++;
-          else success++;
-        } catch (err) {
-          results.push({ id, ok: false, error: String((err && err.message) || err) });
-        }
-      }
-      res.json({ ok: true, success, skipped, total: ids.length, results });
+      res.json(await enhanceService.enhanceMany({ ids, model, standard: req.body?.standard }));
     })
   );
 
@@ -295,48 +173,7 @@ let upscaleChecking = false;
     '/api/images/batch',
     asyncRoute(async (req, res) => {
       const ids = (req.body.ids || []).map(Number).filter(Boolean);
-      const action = req.body.action;
-      let affected = 0;
-      // 批量操作全部记进撤销栈：删除/打标/收藏以前都不可回滚，误点一次几百张就废了
-      const tagChanges = [];
-      const favChanges = [];
-      const trashed = [];
-      for (const id of ids) {
-        const row = lib.getImage(id);
-        if (!row) continue;
-        if (action === 'favorite') {
-          favChanges.push({ id, before: !!row.favorite });
-          lib.setFavorite(id, true);
-        } else if (action === 'unfavorite') {
-          favChanges.push({ id, before: !!row.favorite });
-          lib.setFavorite(id, false);
-        } else if (action === 'delete') {
-          const r = await lib.removeImage(id);
-          if (r.ok) trashed.push(id);
-        } else if (action === 'addTag' && req.body.tag) {
-          const tags = row.tags ? row.tags.split(',').filter(Boolean) : [];
-          const tag = String(req.body.tag).trim();
-          if (tag && !tags.includes(tag)) {
-            tagChanges.push({ id, before: row.tags || '' });
-            lib.setTags(id, [...tags, tag]);
-          }
-        }
-        affected++;
-      }
-      if (tagChanges.length) {
-        logOp({ op: 'tags', summary: `批量打标「${req.body.tag}」${tagChanges.length} 张`, payload: { items: tagChanges } });
-      }
-      if (favChanges.length) {
-        logOp({
-          op: 'favorite',
-          summary: `${action === 'favorite' ? '收藏' : '取消收藏'} ${favChanges.length} 张`,
-          payload: { items: favChanges },
-        });
-      }
-      if (trashed.length) {
-        logOp({ op: 'trash', summary: `批量删除 ${trashed.length} 张`, payload: { imageIds: trashed } });
-      }
-      res.json({ ok: true, affected });
+      res.json(await enhanceService.applyBatchImageAction({ ids, action: req.body.action, tag: req.body.tag }));
     })
   );
 }

@@ -14,13 +14,15 @@ import { pushEditBackup } from './undo.js';
 import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, listCommunityModels, runUpscale, aiStatus } from '../ai-upscale.js';
 import { runSr, srModelOf, srStatus } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
-import { aiPassTiling, isHighQualityTarget, planUpscaleStages } from './upscale-plan.js';
+import { aiPassTiling, isHighQualityTarget, needsNative4x, planUpscaleStages } from './upscale-plan.js';
+import { AI_GUARD_PIXELS, planAiPipeline, planFinalFit } from './ai-plan.js';
 import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
 import { classifyImage, cachedContent } from './content-detect.js';
 import * as deblur from './deblur.js';
 import { measureDegradation, bytesPerPixel } from './degrade.js';
-import { planEnhance } from './enhance-plan.js';
+import { planEnhance, planFinish } from './enhance-plan.js';
 import { withDetailFinish, encode } from './detail-finish.js';
+import { tiledUpscale } from './ai-tiled.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
 import { getImage, indexPhash, removeFileRetry, toDTO, translateError, writeFileAtomic } from '../library.js';
@@ -44,11 +46,9 @@ export const ENHANCE_MODELS = [
  * 单张处理的内存保护上限（不是画质上限）。
  * 用户可选目标最高 8K+（8192×4608，约 3800 万像素），单轮中间产物再多也不该超过这道线。
  * 超限时明确报错并给出数字，而不是悄悄把目标砍小 —— 那会让用户以为「我设的 8K 生效了」。
+ * 数值来自 ai-plan.js（AI 决策与插值分支共用同一条线）。
  */
-const MEMORY_GUARD_PIXELS = 180_000_000;
-
-/** 单张图最多连跑几轮 AI 超分（2×2×2×2 = 16 倍）；再多只是拿算力换噪点 */
-const MAX_AI_ROUNDS = 5;
+const MEMORY_GUARD_PIXELS = AI_GUARD_PIXELS;
 
 /** 目标尺寸可行性检查：超内存保护线就带着具体数字报错 */
 function assertTargetFeasible(w, h) {
@@ -164,6 +164,11 @@ async function enhanceImageInner(id, modelId, opts = {}) {
 
   if (autoPlan && typeof opts.onPlan === 'function') opts.onPlan(autoPlan);
 
+  // 放大链路自带清晰化：显式选模型时调用方不会给 finish，以前这里取到的是 0，
+  // 于是「放大只放大、不变清晰」—— 用户看到的就是两个割裂的功能。
+  // 独立「细节修复」只服务「尺寸已经够大但画面糊」的图，不代替放大后的补细节。
+  const finish = opts.finish || defaultFinish(id);
+
   // 真·AI 超分走独立分支：内置 Real-ESRGAN / 社区 ESRGAN 模型 / Real-CUGAN / Transformer（Swin2SR）
   const isAiUpscale =
     isAiModel(modelId) ||
@@ -171,9 +176,9 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     String(modelId || '').startsWith('cugan:') ||
     String(modelId || '').startsWith('onnx:');
   if (String(modelId || '').startsWith('onnx:')) {
-    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, opts.finish || {});
+    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, finish);
   }
-  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, opts.finish || {});
+  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal);
 
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -403,25 +408,86 @@ export async function buildEnhancePlan(row) {
 }
 
 /**
- * 压缩噪点 / 低质图的判据：每像素字节数越低，说明 JPEG 压缩越狠、噪点越重 */
-function isNoisyImage(row, curW, curH) {
-  const px = Math.max(1, (curW || row.width) * (curH || row.height));
-  const bpp = (row.size_bytes || 0) / px;
-  return bpp < 0.3; // 典型高质量 JPEG 约 0.5~1.5 B/像素
+ * 显式选模型时的「补细节」基准：按已缓存的内容类型取 planFinish 的基准强度。
+ * 只读缓存、不解码整图 —— 这里只是给「调用方没指定补细节」的入口兜底；
+ * 噪点重的图在 AI 分支里另有 preDenoise 处理。
+ */
+function defaultFinish(id) {
+  let kind = 'other';
+  try {
+    const cached = cachedContent(id);
+    if (cached?.kind) kind = cached.kind;
+  } catch {
+    /* 缓存读取失败按通用照片处理 */
+  }
+  const f = planFinish({ kind, metrics: {} });
+  return { sharpen: f.sharpen, clahe: f.clahe, denoise: '' };
 }
 
 /**
- * 单次超分：返回 { outPath, isTemp }。denoise / conservative 只有 Real-CUGAN 引擎才用。
- * @param {{engine?:string, name?:string, scale?:number, denoise?:number, conservative?:boolean}} spec
+ * 单次超分：返回临时产物路径。denoise / conservative 只有 Real-CUGAN 引擎才用。
+ *
+ * **固定 4× 的模型一律只跑原生 4×**：ncnn 在 `-s≠4` 时会先按倍率预缩放、再分块处理，
+ * 块与块的采样原点不同，拼回去就是错位色块（实测 `-s2` 的块边界列差是内部列的 5 倍，
+ * 肉眼直接看到方块）。以前只关掉了 `-t`，但工具内部仍会自动分块，所以 4K+ 增强出的图是坏的。
+ * 现在由 sharp 在整图上做缩放，块间不会错位。
+ *
+ * @param {{engine?:string, name?:string, scale?:number, denoise?:number, conservative?:boolean, scalable?:boolean}} spec
  */
-async function runOneStage({ engine, name, scale, denoise, conservative }, inputPath, curW, curH, onProgress, tag = '') {
+async function runOneStage({ engine, name, scale, denoise, conservative, scalable }, inputPath, curW, curH, onProgress, tag = '', signal) {
+  signal?.throwIfAborted();
   // tag 区分「第几轮」：多轮超分时若同名，后一轮会覆盖正在读的上一轮产物
   const tmpOut = `${inputPath}.stage-${engine}${tag}.png`;
+  const outW = Math.max(1, Math.round((curW || 1) * scale));
+  const outH = Math.max(1, Math.round((curH || 1) * scale));
+
+  if (needsNative4x({ engine, scalable, scale })) {
+    const inPixels = (curW || 1) * (curH || 1);
+    const tile = aiPassTiling({ engine, scale: 4, pixels: inPixels });
+    const big = `${inputPath}.stage-${engine}${tag}-x4.png`;
+    if (inPixels * 16 <= MEMORY_GUARD_PIXELS) {
+      // 常规路径：整图跑原生 4×，再缩回本轮规划尺寸
+      try {
+        await runUpscale({ inputPath, outputPath: big, modelName: name, scale: 4, tile, onProgress, engine, signal });
+        await sharp(big, { failOn: 'none' })
+          .resize(outW, outH, { kernel: 'lanczos3' })
+          .png()
+          .toFile(tmpOut);
+      } finally {
+        await removeFileRetry(big).catch(() => {});
+      }
+      return tmpOut;
+    }
+    // 4× 产物本身就会超内存保护线：先把输入缩到 scale/4 再跑原生 4×，
+    // 与工具内部行为一致，但整图统一采样，不会块间错位
+    const pre = `${inputPath}.stage-${engine}${tag}-pre.png`;
+    try {
+      await sharp(inputPath, { failOn: 'none' })
+        .resize(Math.max(1, Math.round(outW / 4)), Math.max(1, Math.round(outH / 4)), { kernel: 'lanczos3' })
+        .png()
+        .toFile(pre);
+      await runUpscale({
+        inputPath: pre,
+        outputPath: tmpOut,
+        modelName: name,
+        scale: 4,
+        tile: aiPassTiling({ engine, scale: 4, pixels: (outW * outH) / 16 }),
+        onProgress,
+        engine,
+        signal,
+      });
+    } finally {
+      await removeFileRetry(pre).catch(() => {});
+    }
+    return tmpOut;
+  }
+
   const tile = aiPassTiling({ engine, scale, pixels: (curW || 0) * (curH || 0) });
   try {
-    await runUpscale({ inputPath, outputPath: tmpOut, modelName: name, scale, tile, onProgress, engine, denoise, conservative });
+    await runUpscale({ inputPath, outputPath: tmpOut, modelName: name, scale, tile, onProgress, engine, denoise, conservative, signal });
     return tmpOut;
   } catch (err) {
+    if (signal?.aborted) throw err;
     // 不分块在弱显卡上可能撑不住：退回「原生 4× + 分块」再把结果缩回本轮规划尺寸。
     // 4× 分块是实测唯一可靠的组合；宁可多算一轮，也不能把错位方块写回原图。
     if (tile || scale === 4 || engine !== 'realesrgan') throw err;
@@ -429,9 +495,9 @@ async function runOneStage({ engine, name, scale, denoise, conservative }, input
     const big = `${inputPath}.stage-${engine}${tag}-x4.png`;
     const fit = `${inputPath}.stage-${engine}${tag}-fit.png`;
     try {
-      await runUpscale({ inputPath, outputPath: big, modelName: name, scale: 4, tile: 256, onProgress, engine });
+      await runUpscale({ inputPath, outputPath: big, modelName: name, scale: 4, tile: 256, onProgress, engine, signal });
       await sharp(big, { failOn: 'none' })
-        .resize(Math.max(1, Math.round(curW * scale)), Math.max(1, Math.round(curH * scale)), {
+        .resize(outW, outH, {
           kernel: 'lanczos3',
         })
         .png()
@@ -451,21 +517,32 @@ async function runOneStage({ engine, name, scale, denoise, conservative }, input
  *   ② 主模型（默认 NMKD-Siax 200k）补到「刚好达到标准」
  * - 其余图单级：主模型放大 → sharp 精确贴合到标准 → 覆盖原文件
  */
-async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}) {
+async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}, signal) {
   const spec = parseAiModel(modelId);
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
   const curW = meta.width || row.width;
   const curH = meta.height || row.height;
 
-  const needed = Math.max(target.width / (curW || 1), target.height / (curH || 1));
-  if (needed <= 1.001) return unchangedResult(row);
-  assertTargetFeasible(Math.round(curW * needed), Math.round(curH * needed));
-
-  // 两级：先降噪再放大（Real-CUGAN 可用 + 判定为噪点重的图）
+  // 决策全部来自纯函数 planAiPipeline（见 ai-plan.js）：这里只按计划做 IO。
+  // 以前「降噪 / 分块 / 多轮 / 缩回」的判断各自引用不同中间变量散在这个函数里，
+  // 改一处要重推整条链路，也没法单测。
   const cuganModels = cuganInstalled() ? listCuganModels() : [];
-  const preDenoise = cuganModels.length > 0 && (Boolean(finish.denoise) || isNoisyImage(row, curW, curH));
-  const denoiseLevel = finish.denoise === 'strong' ? 3 : finish.denoise === 'mild' ? 1 : 2;
+  const plan = planAiPipeline({
+    curW,
+    curH,
+    targetW: target.width,
+    targetH: target.height,
+    hasAlpha: !!meta.hasAlpha,
+    bpp: bytesPerPixel(row.size_bytes, curW, curH),
+    denoiseHint: finish.denoise || '',
+    cuganAvailable: cuganModels.length > 0,
+    spec,
+    guardPixels: MEMORY_GUARD_PIXELS,
+  });
+  if (plan.noop) return unchangedResult(row);
+  // 超内存保护线时带着具体数字报错（plan.outW/outH 就是写回后的最终尺寸）
+  assertTargetFeasible(plan.outW, plan.outH);
 
   const tmps = [];
   try {
@@ -473,15 +550,19 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
     let stageW = curW;
     let stageH = curH;
 
-    if (preDenoise) {
+    // plan.preDenoise 已经排除「2× 中间产物超保护线」的大图：
+    // 降噪后的中间产物既超内存又要多算一遍再缩回目标，交给主模型分块更划算
+    if (plan.preDenoise) {
       // models-se 是唯一带 denoise1/2/3 全套 2× 权重的目录（pro 只有 denoise3x、nose 没有降噪）
       const twoX = cuganModels.find((m) => m === 'models-se') || cuganModels[0];
       const denoised = await runOneStage(
-        { engine: 'realcugan', name: twoX, scale: 2, denoise: denoiseLevel, conservative: true },
+        { engine: 'realcugan', name: twoX, scale: 2, denoise: plan.denoiseLevel, conservative: true },
         inputPath,
         stageW,
         stageH,
-        onProgress
+        onProgress,
+        '',
+        signal
       );
       tmps.push(denoised);
       const dm = await sharp(denoised, { failOn: 'none' }).metadata();
@@ -491,32 +572,54 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
     }
 
     /**
-     * 高画质目标（4K/8K）强制拆成多轮小倍率：一次跑 4× 再让 sharp 硬拉到 8K，
-     * 等于把一半像素交给插值，细节发糊、边缘涂抹。规划器把总倍率平均分配，
-     * 每轮 AI 只补 1~2 倍，中间产物仍受内存保护线约束。
+     * 多轮小倍率渐进放大：一次跑 4× 再让 sharp 硬拉到 8K，等于把一半像素交给插值。
+     * 但**不能强行凑两轮**：AI 只接受整数倍率，为了凑轮数会把 2.16× 跑成 4× 再缩回 0.54，
+     * 多算一遍还先把细节缩没了（实测 2004×1000 → 4K：两轮 2× 再缩小 lapVar 142.7，
+     * 一轮 3× 后小幅贴合 lapVar 240.0）。所以轮数交给规划器按「单轮不超过 4×」自然拆。
      */
-    const highQuality = isHighQualityTarget(target.width, target.height);
-    const rest = Math.max(target.width / (stageW || 1), target.height / (stageH || 1));
-    const stages = planUpscaleStages({
-      curW: stageW,
-      curH: stageH,
-      targetW: target.width,
-      targetH: target.height,
-      maxPerPass: spec.scalable ? 4 : Math.min(spec.maxScale, 4),
-      maxRounds: MAX_AI_ROUNDS,
-      minRounds: highQuality && rest > 1.2 ? 2 : 1,
-      integerScale: true,
-      guardPixels: MEMORY_GUARD_PIXELS,
-    });
-    for (let i = 0; i < stages.length; i += 1) {
-      const s = stages[i];
+    let tiledShrink = 1;
+    /** @type {Buffer|null} */
+    let tiledData = null;
+    if (plan.tiled) {
+      const t = await tiledUpscale({
+        inputPath,
+        tmpBasePath: `${row.abs_path}.stage-tile`,
+        spec,
+        width: stageW,
+        height: stageH,
+        targetW: target.width,
+        targetH: target.height,
+        onProgress,
+        signal,
+      });
+      if (t) {
+        tiledData = t.data;
+        stageW = t.width;
+        stageH = t.height;
+        // 每块按模型原生倍率算完再缩到目标倍率：缩小会抹平细节，锐化按比例补回来
+        tiledShrink = t.modelScale / Math.max(0.01, t.scale);
+        console.log(`[enhance] id=${id} 分块超分：${t.tiles} 块 → ${t.width}×${t.height}`);
+      } else if (!plan.stages.length) {
+        // 分块失败才退回插值：这条日志是「为什么这张图看起来没变清晰」的唯一线索
+        console.warn(`[enhance] id=${id} 分块超分不可用，整图退回插值放大（画质提升有限）`);
+      }
+    }
+
+    /** 模型最后一次的原生产物宽度（固定 4× 模型内部会先出 4× 再缩到本轮倍率） */
+    let modelOutW = 0;
+
+    for (let i = 0; !tiledData && i < plan.stages.length; i += 1) {
+      signal?.throwIfAborted();
+      const s = plan.stages[i];
+      modelOutW = Math.round(stageW * (needsNative4x({ engine: spec.engine, scalable: spec.scalable, scale: s.scale }) ? 4 : s.scale));
       const upscaled = await runOneStage(
-        { engine: spec.engine, name: spec.name, scale: s.scale },
+        { engine: spec.engine, name: spec.name, scale: s.scale, scalable: spec.scalable },
         inputPath,
         stageW,
         stageH,
         onProgress,
-        `-r${i}`
+        `-r${i}`,
+        signal
       );
       tmps.push(upscaled);
       const upMeta = await sharp(upscaled, { failOn: 'none' }).metadata();
@@ -525,11 +628,21 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
       stageH = upMeta.height || stageH * s.scale;
     }
 
-    // 精确贴合到标准
-    const f = Math.max(target.width / stageW, target.height / stageH);
-    let pipeline = sharp(inputPath, { failOn: 'none' });
-    if (Math.abs(f - 1) > 0.01) {
-      pipeline = pipeline.resize(Math.max(1, Math.round(stageW * f)), Math.max(1, Math.round(stageH * f)), {
+    // 精确贴合到标准（尺寸与缩小补偿都由纯函数给出，见 ai-plan.js 的 planFinalFit）
+    const fit = planFinalFit({
+      stageW,
+      stageH,
+      targetW: target.width,
+      targetH: target.height,
+      modelOutW,
+      tiled: Boolean(tiledData),
+      tiledShrink,
+    });
+    let pipeline = tiledData
+      ? sharp(tiledData, { raw: { width: stageW, height: stageH, channels: 3 } })
+      : sharp(inputPath, { failOn: 'none' });
+    if (!tiledData && Math.abs(fit.f - 1) > 0.01) {
+      pipeline = pipeline.resize(fit.finalW, fit.finalH, {
         kernel: 'lanczos3',
       });
     }
@@ -537,10 +650,9 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {})
     pipeline = withDetailFinish(pipeline, {
       sharpen: Number(finish.sharpen) || 0,
       clahe: Number(finish.clahe) || 0,
-      denoise: preDenoise ? '' : finish.denoise || '',
-      // AI 的倍率通常高于目标（2× 输出再缩回标准尺寸），缩小会抹平细节：
-      // 按缩小比例把锐化补回来，否则「放大了 2 倍又缩回去」等于白跑
-      shrink: f < 1 ? 1 / f : 1,
+      denoise: plan.finishDenoise,
+      // 缩小会抹平细节，锐化按「模型原生产物 → 最终图」的真实缩小比例补回来。
+      shrink: fit.shrink,
     });
 
     const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });

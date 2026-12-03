@@ -11,6 +11,8 @@ import { createJob, finishJob, jobProgress } from './jobs.js';
 const state = {
   running: false,
   cancelled: false,
+  /** @type {AbortController|null} 取消信号：贯穿到 AI 子进程，一张 8K 图跑几分钟也能立刻停 */
+  abort: null,
   total: 0,
   done: 0,
   skipped: 0,
@@ -58,6 +60,7 @@ export function startJob(ids, model, standard) {
   Object.assign(state, {
     running: true,
     cancelled: false,
+    abort: new AbortController(),
     total: ids.length,
     done: 0,
     skipped: 0,
@@ -79,6 +82,7 @@ export function startJob(ids, model, standard) {
 }
 
 async function run(ids, model, standard) {
+  const signal = state.abort?.signal;
   // 任务里的 id 属于启动时的那个库：中途切库后这些 id 在新库里指向别的图，
   // 继续跑会把增强结果写错库，直接中止
   const generation = getLibraryGeneration();
@@ -111,6 +115,7 @@ async function run(ids, model, standard) {
     try {
       const result = await enhanceImage(id, model, {
         standard,
+        signal,
         onProgress: (p, info) => {
           if (state.currentId !== id) return;
           state.currentProgress = p;
@@ -136,6 +141,11 @@ async function run(ids, model, standard) {
         state.results.push({ id, ok: true });
       }
     } catch (err) {
+      // 用户取消导致的报错不算「这张图增强失败」：子进程被 kill 会带非 0 退出码回来
+      if (err?.name === 'AbortError' || state.cancelled) {
+        state.lastError = '已取消';
+        break;
+      }
       state.failed++;
       state.lastError = String((err && err.message) || err);
       state.results.push({ id, ok: false, error: state.lastError });
@@ -151,6 +161,7 @@ async function run(ids, model, standard) {
     });
   }
   state.running = false;
+  state.abort = null;
   state.currentId = null;
   state.currentTitle = '';
   state.currentProgress = 0;
@@ -164,6 +175,10 @@ async function run(ids, model, standard) {
 }
 
 export function cancelJob() {
-  if (state.running) state.cancelled = true;
+  if (state.running) {
+    state.cancelled = true;
+    // 只置标志位要等这张图跑完（大图好几分钟），abort 才能立刻 kill 子进程
+    state.abort?.abort();
+  }
   return jobStatus();
 }

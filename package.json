@@ -34,6 +34,8 @@
     "lint:fix": "eslint . --fix",
     "pin-models": "node scripts/pin-models.mjs",
     "smoke": "node --import ./test/support/ts-ext.mjs scripts/smoke.mjs",
+    "visual": "node scripts/visual-regression.mjs",
+    "visual:update": "node scripts/visual-regression.mjs --update",
     "bench": "node --import ./test/support/ts-ext.mjs scripts/bench.mjs",
     "bench:quick": "node --import ./test/support/ts-ext.mjs scripts/bench.mjs --quick --samples 5",
     "bench:million": "node --import ./test/support/ts-ext.mjs scripts/bench.mjs --rows 1000000 --samples 5",
