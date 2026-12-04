@@ -180,12 +180,41 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     loadCandidates(value);
   };
 
+  /**
+   * 目标尺寸装不进原格式时先问用户（如 WebP 选 8K）：转 JPEG 后继续。
+   * 转格式是软件该解决的事，但会改扩展名、替换原文件，必须先得到确认。
+   */
+  const askFormatConvert = async (ids: number[]) => {
+    try {
+      const pre = await api.enhancePreflight(ids, model, targetRef.current);
+      if (pre.blocked?.length) {
+        onToast(pre.blocked[0].reason, 'error');
+        return { run: false, allowConvert: false };
+      }
+      if (!pre.convert?.length) return { run: true, allowConvert: false };
+      const first = pre.convert[0];
+      const msg =
+        pre.convert.length === 1
+          ? `这张图是 ${first.from.toUpperCase()}，增强后会得到 ${first.outWidth}×${first.outHeight}，` +
+            `超过 ${first.from.toUpperCase()} 单边上限，直接保存会失败。\n\n` +
+            `是否转成 JPEG 后继续？扩展名会变为 .jpg，原文件将被替换。`
+          : `有 ${pre.convert.length} 张图的目标尺寸超过原格式上限，需要转成 JPEG 才能保存。\n\n` +
+            `是否继续？这些图的扩展名会变为 .jpg，原文件将被替换。`;
+      return { run: await confirmDialog(msg), allowConvert: true };
+    } catch {
+      // 预检失败不拦：后端会再判一次
+      return { run: true, allowConvert: false };
+    }
+  };
+
   const doEnhance = async (id: number) => {
     // 模型档（Vulkan 外部程序 / Swin2SR）先过硬件门槛：内插值档不碰模型，不用检查
     if (!(await ensureHardware(hardwareFeatureForModel(model)))) return;
+    const pre = await askFormatConvert([id]);
+    if (!pre.run) return;
     setProcessing((p) => new Set(p).add(id));
     try {
-      const { item, noop } = await api.enhanceImage(id, model, targetRef.current);
+      const { item, noop } = await api.enhanceImage(id, model, targetRef.current, pre.allowConvert);
       if (noop) {
         // 库记录与磁盘不同步时会出现「列表里有、实际已达标」：底层什么都没做，
         // 不能报「已增强至 W×H」，重新拉一次列表让服务端按真实尺寸重新判定
@@ -229,11 +258,14 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
     ) {
       return;
     }
+    const pre = await askFormatConvert(candidates.items.map((i) => i.id));
+    if (!pre.run) return;
     try {
       const st = await api.enhanceJobStart(
         candidates.items.map((i) => i.id),
         model,
-        targetRef.current
+        targetRef.current,
+        pre.allowConvert
       );
       setJob(st);
     } catch (err) {

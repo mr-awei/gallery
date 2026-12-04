@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>图库 TuKu · 完整文档 v1.2.43</title>
+<title>图库 TuKu · 完整文档 v1.2.44</title>
 <meta name="description" content="图库 TuKu 单页文档：功能地图、画质增强、架构与数据流、更新机制、发版流程与常见问题。">
 <style>
   :root{
@@ -194,14 +194,14 @@
 
 <header class="hero">
   <div class="hero-in">
-    <div class="kicker">📚 单页文档 · v1.2.43</div>
+    <div class="kicker">📚 单页文档 · v1.2.44</div>
     <h1>🖼️ 图库 <span class="grad">TuKu</span> 完整文档</h1>
     <p class="lead">本地优先的素材管理 / 图片库工具 —— 原图永远留在你自己的硬盘上。功能、架构、更新与发版都在这一页，往下滚即可。</p>
     <div class="chips">
-      <span class="chip c1">🏷 v1.2.43</span>
+      <span class="chip c1">🏷 v1.2.44</span>
       <span class="chip c2">🪟 Windows 10/11 x64</span>
       <span class="chip c3">⚡ Electron 44.4.5 · Node ≥22.5</span>
-      <span class="chip c4">🧪 734 单测通过</span>
+      <span class="chip c4">🧪 736 单测通过</span>
       <span class="chip c5">🔌 离线可用</span>
     </div>
   </div>
@@ -222,7 +222,7 @@
       <a href="#quality"><span>09</span>验证与质量</a>
       <a href="#faq"><span>10</span>常见问题</a>
     </nav>
-    <div class="ver">适用于 <b>v1.2.43</b><br>文档与代码同版本发布</div>
+    <div class="ver">适用于 <b>v1.2.44</b><br>文档与代码同版本发布</div>
   </aside>
 
   <main>
@@ -344,6 +344,7 @@
     <section id="enhance">
       <h2>🪄 画质增强 <span class="badge">2K 默认 · 8K+ 上限</span></h2>
       <p class="sub">目标画质一共 14 档。「+」档在原档基础上留一点余量，避免刚好差一两个像素被判未达标；自定义档按比例收敛到 8K+ 以内。</p>
+      <div class="note">档位按横屏 16:9 定义，<b>竖图会先换成同向尺寸再算</b>：竖图的 2K 是 1440×2560、3K+ 是 1800×3200。不换向的话 1000×1778 的竖图选「2K」会被按宽 2560 放大成 2560×4552（11.6MP），看着既不像 2K，体积也翻好几倍；同理 4K/8K 每档都会被放大一倍多。判定「是否已达标」也用同一套换向后的尺寸，所以竖图不会再出现「明明没到 2K 却选不到 2K」。</div>
 
       <div class="ladder">
         <span class="lv" style="background:#2563eb">2K</span><span class="lv plus" style="background:#3b82f6">2K+</span>
@@ -428,7 +429,7 @@
     <!-- ============ 05 格式转换 ============ -->
     <section id="convert">
       <h2>🎛 格式转换 <span class="badge">26 种 · 无损优先</span></h2>
-      <p class="sub">灯箱工具栏与多选批量都能进。转换由随包分发的 ImageMagick 7.1.2-36（Q16-HDRI，x64）完成，不联网、不上传 —— sharp 只能读写 jpeg / png / webp / avif / tiff，BMP / TGA / JP2 / PSD / EXR 这些必须靠它。</p>
+      <p class="sub">灯箱工具栏、批量条、网格卡片与列表行右键、素材工具箱都能进。转换由随包分发的 ImageMagick 7.1.2-36（Q16-HDRI，x64）完成，不联网、不上传 —— sharp 只能读写 jpeg / png / webp / avif / tiff，BMP / TGA / JP2 / PSD / EXR 这些必须靠它。</p>
 
       <div class="grid four">
         <div class="card"><h3>副本（默认）</h3><p>输出 <code>原名 (PNG).png</code> 并入库，继承评分 / 收藏 / 颜色旗标 / 文件夹归属；同一张图重复转同一格式会原地更新，不会堆出 <code>-1</code> / <code>-2</code>。</p></div>
@@ -723,11 +724,11 @@
     <!-- ============ 08 发版 ============ -->
     <section id="release">
       <h2>📦 发版与安装包 <span class="badge">维护者</span></h2>
-      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.43</code> / tag <code>v1.2.43</code>。</p>
+      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.44</code> / tag <code>v1.2.44</code>。</p>
 
       <div class="grid">
         <div class="card"><span class="tag t-purple">STEP 1</span><h3>确认工作区</h3><p><code>git status --short</code> 干净后跑 <code>npm run verify</code>（lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计）。</p></div>
-        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.43 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
+        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.44 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
         <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p>推 tag 后 CI 自动 <code>npm run dist</code> 出包；本地自测用 <code>npm run dist:dir</code>，产物在 <code>release-build/</code>。</p></div>
         <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>CI 把安装包 + <code>latest.yml</code>（及 blockmap）传到对应 tag 的 Release 并设为 latest；失败时日志会推到 <code>ci-logs</code> 分支。</p></div>
       </div>
@@ -739,20 +740,20 @@ git status --short
 npm run verify
 
 # 3. 打 tag
-git tag -a v1.2.43 -m "TuKu v1.2.43：格式转换（26 种位图，无损校验）"
+git tag -a v1.2.44 -m "TuKu v1.2.44：竖图增强档位修复；格式转换入口补齐"
 
 # 4. 推送（CI 随后自动构建并发布 Release）
 git push origin main
-git push origin v1.2.43
-git push gitee v1.2.43   # 可选：镜像</code></pre>
+git push origin v1.2.44
+git push gitee v1.2.44   # 可选：镜像</code></pre>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>产物</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td><code>TuKu-Setup-1.2.43.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.44.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
             <tr><td><code>latest.yml</code></td><td>electron-updater 版本清单，整包更新依赖它</td></tr>
-            <tr><td><code>TuKu-Setup-1.2.43.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.44.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
             <tr><td><code>resources/imagemagick/</code></td><td>随包的 ImageMagick 便携版（约 32MB，Q16-HDRI），格式转换的解码/编码器；不进 asar，走 <code>extraResources</code></td></tr>
           </tbody>
         </table>
@@ -770,7 +771,7 @@ git push gitee v1.2.43   # 可选：镜像</code></pre>
       <ul class="check">
         <li><code>npm run verify</code> 全绿（lint / typecheck / unit / smoke / bench / 文档统计）</li>
         <li><code>package.json</code> 与 <code>package-lock.json</code> 版本一致</li>
-        <li>README 与本页版本徽章一致（当前 v1.2.43）</li>
+        <li>README 与本页版本徽章一致（当前 v1.2.44）</li>
         <li><code>npm run dist</code> 产出 <code>TuKu-Setup-&lt;版本&gt;.exe</code></li>
         <li>打包后 <code>resources/imagemagick/magick.exe</code> 存在，<code>-version</code> 为 Q16-HDRI</li>
         <li>安装包可全新安装、可覆盖升级、可打开主窗口</li>
@@ -790,7 +791,7 @@ git push gitee v1.2.43   # 可选：镜像</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">309 · 734 · 152 · 15</b>
+          <b data-stat="summary">309 · 736 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
@@ -800,7 +801,7 @@ git push gitee v1.2.43   # 可选：镜像</code></pre>
         </div>
         <div class="stat">
           <span class="k">单元测试</span>
-          <b data-stat="unit">734 / 734</b>
+          <b data-stat="unit">736 / 736</b>
           <span class="d">测试文件 <i data-stat="testFiles">102</i> 个</span>
         </div>
         <div class="stat">
@@ -892,7 +893,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
 </div>
 
 <footer>
-  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.43　｜　<a href="#start">回到顶部</a>
+  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.44　｜　<a href="#start">回到顶部</a>
 </footer>
 
 <script>

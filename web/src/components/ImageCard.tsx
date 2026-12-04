@@ -25,6 +25,7 @@ import {
   IconMusic,
   IconPalette,
   IconPencil,
+  IconRefresh,
   IconRotateCcw,
   IconRotateCw,
   IconSearch,
@@ -1077,6 +1078,15 @@ const ImageCard = React.memo(function ImageCard({
             }}
           >
             <IconHighlight /> {i18n.t('ka652cfaf')}
+          </button>
+          <button
+            onClick={() => {
+              setMenu(null);
+              // 右键菜单只对单张；多张走批量条或「已选中卡片」的右键菜单
+              window.dispatchEvent(new CustomEvent('tuku:convert', { detail: { ids: [item.id] } }));
+            }}
+          >
+            <IconRefresh /> {i18n.t('k238b590a')}
           </button>
           <div className="card-ctx-sep" />
           <button onClick={() => { setMenu(null); void copyImage(); }}>

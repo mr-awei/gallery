@@ -2,6 +2,7 @@
 // 画质增强：内置模型清单、标准档位判定、本地/AI 超分调用、线上增强服务与连通性测试（从 library.js 拆出）
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { db, getLibraryGeneration, getSettings } from '../db.js';
@@ -10,18 +11,25 @@ import * as nd from './nondestructive.js';
 import { httpFetch } from '../http.js';
 import { invalidateQuality } from '../quality.js';
 import { removeThumbFiles } from '../thumbs.js';
-import { pushEditBackup } from './undo.js';
+import { pushEditBackup, clearEditHistory } from './undo.js';
 import { aiModelOf, communityModelOf, cuganInstalled, isAiModel, isCommunityModel, listCuganModels, listCommunityModels, runUpscale, aiStatus } from '../ai-upscale.js';
 import { runSr, srModelOf, srStatus } from '../sr-deep.js';
 import { computePHash } from '../phash.js';
 import { aiPassTiling, isHighQualityTarget, needsNative4x, planUpscaleStages } from './upscale-plan.js';
 import { AI_GUARD_PIXELS, planAiPipeline, planFinalFit } from './ai-plan.js';
-import { ENHANCE_STANDARDS, getStandardResolution } from './enhance-standards.js';
+import {
+  ENHANCE_STANDARDS,
+  getStandardResolution,
+  getStandardTarget,
+  standardScale,
+  meetsStandard,
+  orientTarget,
+} from './enhance-standards.js';
 import { classifyImage, cachedContent } from './content-detect.js';
 import * as deblur from './deblur.js';
 import { measureDegradation, bytesPerPixel } from './degrade.js';
 import { planEnhance, planFinish } from './enhance-plan.js';
-import { withDetailFinish, encode, formatFitError } from './detail-finish.js';
+import { withDetailFinish, encode, formatFitError, resolveOutputFormat } from './detail-finish.js';
 import { tiledUpscale } from './ai-tiled.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
@@ -61,13 +69,58 @@ function assertTargetFeasible(w, h) {
   }
 }
 
+/** 库记录对应的实际编码格式（mime 优先，缺了看扩展名） */
+function formatOfRow(row) {
+  const mime = String(row?.mime || '').toLowerCase();
+  if (mime.startsWith('image/')) return mime.slice(6);
+  return path.extname(String(row?.abs_path || '')).slice(1).toLowerCase() || 'jpeg';
+}
+
 /**
- * 目标尺寸超出原图编码格式的单边上限时提前报错。
- * 具体上限与文案见 detail-finish.js 的 formatFitError（WebP 单边 16383px）。
+ * 增强前预检（不动图片、不解码）：告诉前端哪些图需要转格式才能装下目标尺寸。
+ * - convert：目标超出原格式单边上限、但转 JPEG 后放得下的图；
+ * - blocked：连 JPEG 都放不下（超过单张内存保护线）的图，直接带原因拦下。
+ * 前端拿到 convert 非空时先弹确认框，用户同意后再以 allowConvert=true 重发任务。
  */
-function assertFormatFits(format, w, h) {
-  const msg = formatFitError(format, w, h);
-  if (msg) throw new Error(msg);
+export function preflightEnhance(ids, modelId, standardKey) {
+  const settings = getSettings();
+  // 细节修复不改变分辨率，永远不需要转格式；线上服务的输出格式由对方决定，不在本地预检范围
+  if (isDeblurModel(modelId) || String(modelId || '').startsWith('remote:')) {
+    return { convert: [], blocked: [] };
+  }
+  const base = getStandardResolution(
+    standardKey || settings.enhance?.standard || '2k',
+    settings.enhance || {}
+  );
+  const convert = [];
+  const blocked = [];
+  for (const raw of ids || []) {
+    const id = Number(raw) || 0;
+    const row = getImage(id);
+    const w = Number(row?.width) || 0;
+    const h = Number(row?.height) || 0;
+    if (!row || !w || !h) continue;
+    // 档位按图片方向旋转后再算差值：竖图套横屏档位会被多放大一倍以上
+    const target = orientTarget(base, w, h);
+    const needed = Math.max(target.width / w, target.height / h);
+    if (needed <= 1.001) continue;
+    const outW = Math.round(w * needed);
+    const outH = Math.round(h * needed);
+    const px = outW * outH;
+    if (px > MEMORY_GUARD_PIXELS) {
+      blocked.push({
+        id,
+        reason: `目标 ${outW}×${outH}（约 ${(px / 1e6).toFixed(1)} 百万像素）超出单张处理上限，请调低目标分辨率`,
+      });
+      continue;
+    }
+    const from = formatOfRow(row);
+    if (!formatFitError(from, outW, outH)) continue;
+    const jpegErr = formatFitError('jpeg', outW, outH);
+    if (jpegErr) blocked.push({ id, reason: jpegErr });
+    else convert.push({ id, from, to: 'jpeg', outWidth: outW, outHeight: outH });
+  }
+  return { convert, blocked };
 }
 
 /**
@@ -81,20 +134,28 @@ function unchangedResult(row) {
 }
 
 // 标准档位与解析放在纯数据模块（见 enhance-standards.js），这里保持原有导出出口不变
-export { ENHANCE_STANDARDS, getStandardResolution };
+export { ENHANCE_STANDARDS, getStandardResolution, getStandardTarget, standardScale, meetsStandard, orientTarget };
 
-/** 低于标准的图片总数 */
+/** 低于标准的图片总数（长边/短边各自比较，竖图不再误判为已达标） */
 export function countBelowStandard(standardKey) {
   const target = getStandardResolution(standardKey, getSettings().enhance || {});
-  return db.prepare('SELECT COUNT(*) AS c FROM images WHERE width < ? OR height < ?').get(target.width, target.height).c;
+  const long = Math.max(target.width, target.height);
+  const short = Math.min(target.width, target.height);
+  return db
+    .prepare('SELECT COUNT(*) AS c FROM images WHERE MAX(width, height) < ? OR MIN(width, height) < ?')
+    .get(long, short).c;
 }
 
 /** 低于标准的图片（自动收录），升序排列（最小的优先处理） */
 export function listBelowStandard(standardKey, limit = 1200) {
   const target = getStandardResolution(standardKey, getSettings().enhance || {});
+  const long = Math.max(target.width, target.height);
+  const short = Math.min(target.width, target.height);
   const rows = db
-    .prepare('SELECT * FROM images WHERE width < ? OR height < ? ORDER BY width * height ASC LIMIT ?')
-    .all(target.width, target.height, limit);
+    .prepare(
+      'SELECT * FROM images WHERE MAX(width, height) < ? OR MIN(width, height) < ? ORDER BY width * height ASC LIMIT ?'
+    )
+    .all(long, short, limit);
   return rows.map(toDTO);
 }
 
@@ -152,10 +213,12 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   if (isDeblurModel(modelId)) return enhanceImageDeblur(id, row, String(modelId), opts);
 
   const settings = getSettings();
-  const target = getStandardResolution(
+  const baseTarget = getStandardResolution(
     opts.standard || settings.enhance?.standard || '2k',
     settings.enhance || {}
   );
+  // 档位按这张图的横竖方向旋转：竖图的 2K 是 1440×2560，而不是 2560×1440
+  const target = orientTarget(baseTarget, row.width, row.height);
 
   // 自动档：先识别内容类型与退化程度，再挑模型 + 定后处理参数。
   // 不在这里直接返回，而是把「解析后的模型 + 补细节参数」写回局部变量，
@@ -185,9 +248,9 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     String(modelId || '').startsWith('cugan:') ||
     String(modelId || '').startsWith('onnx:');
   if (String(modelId || '').startsWith('onnx:')) {
-    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, finish);
+    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, finish, !!opts.allowConvert);
   }
-  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal);
+  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal, !!opts.allowConvert);
 
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -204,7 +267,8 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   const newW = Math.round(curW * needed);
   const newH = Math.round(curH * needed);
   assertTargetFeasible(newW, newH);
-  assertFormatFits(format, newW, newH);
+  // 原格式装不下目标尺寸时：未确认转换就报错（code=format_convert_needed），确认后改存 JPEG
+  const outFormat = resolveOutputFormat(format, newW, newH, opts.allowConvert);
   const kernel = /** @type {keyof import('sharp').KernelEnum} */ (String(model.kernel || 'lanczos3'));
   /**
    * 高画质（4K/8K）分多轮小倍率渐进放大：单轮 lanczos 一次拉 4 倍会把边缘糊成一片，
@@ -243,7 +307,7 @@ async function enhanceImageInner(id, modelId, opts = {}) {
         clahe: Number(opts.finish?.clahe) || 0,
         denoise: opts.finish?.denoise || '',
       });
-      pipeline = encode(pipeline, format);
+      pipeline = encode(pipeline, outFormat);
     } else {
       // 中间产物用无损 PNG，避免一轮 JPEG 压缩把下一轮的素材先弄脏
       pipeline = pipeline.png();
@@ -256,14 +320,14 @@ async function enhanceImageInner(id, modelId, opts = {}) {
       opts.onProgress(Math.min(0.95, ((i + 1) / stages.length) * 0.9), { indeterminate: false });
     }
   }
-  return await writeEnhancedBuffer(id, row, data, info);
+  return await writeEnhancedBuffer(id, row, data, info, outFormat);
 }
 
 /**
  * Transformer 系超分（Swin2SR）：重建更自然、伪影更少，但比 ESRGAN/CUGAN 慢一个量级。
  * 流程：Swin2SR 放大 → sharp 精确贴合到「刚好达到标准」→ 覆盖原文件。
  */
-async function enhanceImageTransformer(id, row, target, modelId, onProgress, finish = {}) {
+async function enhanceImageTransformer(id, row, target, modelId, onProgress, finish = {}, allowConvert = false) {
   const model = srModelOf(modelId);
   if (!model) throw new Error('未指定 Transformer 超分模型');
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
@@ -277,7 +341,13 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress, fin
     Math.round(curW * needed),
     Math.round(curH * needed)
   );
-  assertFormatFits(format, Math.round(curW * needed), Math.round(curH * needed));
+  // 装不下原格式：未确认转换就报错，确认后改存 JPEG
+  const outFormat = resolveOutputFormat(
+    format,
+    Math.round(curW * needed),
+    Math.round(curH * needed),
+    allowConvert
+  );
 
   const tmpOut = `${row.abs_path}.sr-out.png`;
   try {
@@ -296,8 +366,8 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress, fin
       // 超分倍率高于目标时会缩回去，缩小本身会把细节抹平，锐化要按比例补回来
       shrink: f < 1 ? 1 / f : 1,
     });
-    const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });
-    return await writeEnhancedBuffer(id, row, data, info);
+    const { data, info } = await encode(pipeline, outFormat).toBuffer({ resolveWithObject: true });
+    return await writeEnhancedBuffer(id, row, data, info, outFormat);
   } finally {
     // 清理失败只记日志：掩盖掉真正的超分错误会让问题完全没法排查
     try {
@@ -568,7 +638,7 @@ async function runOneStage({ engine, name, scale, denoise, conservative, scalabl
  *   ② 主模型（默认 NMKD-Siax 200k）补到「刚好达到标准」
  * - 其余图单级：主模型放大 → sharp 精确贴合到标准 → 覆盖原文件
  */
-async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}, signal) {
+async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}, signal, allowConvert = false) {
   const spec = parseAiModel(modelId);
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -594,8 +664,9 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
   if (plan.noop) return unchangedResult(row);
   // 超内存保护线时带着具体数字报错（plan.outW/outH 就是写回后的最终尺寸）
   assertTargetFeasible(plan.outW, plan.outH);
-  // 目标长边超过原图格式上限（如 WebP 16383px）时，别等 AI 跑完再在编码阶段才失败
-  assertFormatFits(format, plan.outW, plan.outH);
+  // 原格式装不下目标尺寸（如 WebP 单边 16383px）：未确认转换就报错，确认后改存 JPEG，
+  // 别等 AI 跑完几分钟再在编码阶段才失败
+  const outFormat = resolveOutputFormat(format, plan.outW, plan.outH, allowConvert);
 
   const tmps = [];
   try {
@@ -708,8 +779,8 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
       shrink: fit.shrink,
     });
 
-    const { data, info } = await encode(pipeline, format).toBuffer({ resolveWithObject: true });
-    return await writeEnhancedBuffer(id, row, data, info);
+    const { data, info } = await encode(pipeline, outFormat).toBuffer({ resolveWithObject: true });
+    return await writeEnhancedBuffer(id, row, data, info, outFormat);
   } finally {
     for (const t of tmps) {
       try {
@@ -721,39 +792,59 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
   }
 }
 
-/**
- * 覆盖写回后的缓存版本号：与 edit.js 的 persistEdit 同一理由——
- * 原图/缩略图是 7 天强缓存，DTO 的 ?v= 取自 fs_mtime，不刷新就永远看不到新图
- */
-function bumpFsMtime(row) {
-  let v = Number(row.fs_mtime || 0) + 1;
-  try {
-    v = Math.max(Math.round(fs.statSync(row.abs_path).mtimeMs / 1000), v);
-  } catch {
-    /* 用递增兜底 */
-  }
-  return v;
+/** 转格式写回时的新文件名：同目录、只换扩展名；重名就加序号，绝不覆盖别的文件 */function uniqueConvertedPath(p, ext) {
+  const parsed = path.parse(p);
+  const base = path.join(parsed.dir, parsed.name);
+  let candidate = `${base}.${ext}`;
+  let i = 1;
+  while (fs.existsSync(candidate)) candidate = `${base}-${i++}.${ext}`;
+  return candidate;
 }
 
-/** 把 Buffer 写回原文件，复用增强后的元数据更新逻辑 */
-async function writeEnhancedBuffer(id, row, data, info) {
+/**
+ * 把 Buffer 写回原文件，复用增强后的元数据更新逻辑。
+ * toFormat 与原格式不同时（WebP → JPEG）：写到新扩展名，同步 abs_path / mime，最后删旧文件。
+ */
+async function writeEnhancedBuffer(id, row, data, info, toFormat = '') {
   // 切库校验：解码 + 增强可能耗时数秒，db 已指向新库时按 id UPDATE 会改到同号的另一张图
   const gen = getLibraryGeneration();
-  // 覆盖前留原件，支持撤销（增强同样不可逆）
-  await pushEditBackup(row, 'enhance');
+  const oldPath = row.abs_path;
+  const fromFormat = formatOfRow(row);
+  const convert = !!toFormat && String(toFormat).toLowerCase() !== fromFormat;
+  if (convert) {
+    // 旧备份是旧格式的字节，撤销会把 WebP 写回 .jpg（内容与扩展名不符会坏图），转换前清历史
+    clearEditHistory(id);
+  } else {
+    // 覆盖前留原件，支持撤销（增强同样不可逆）
+    await pushEditBackup(row, 'enhance');
+  }
   if (gen !== getLibraryGeneration()) throw new Error('资源库已切换，本次增强已中止（原图未被修改）');
-  await writeFileAtomic(row.abs_path, data);
+  const outPath = convert ? uniqueConvertedPath(oldPath, toFormat) : oldPath;
+  await writeFileAtomic(outPath, data);
   const newHash = await computePHash(data).catch(() => '');
   if (gen !== getLibraryGeneration()) {
     throw new Error('资源库已切换：原图已写回，但元数据未更新（重新扫描该库即可修复）');
   }
+  let mtime = Number(row.fs_mtime || 0) + 1;
+  try {
+    mtime = Math.max(Math.round(fs.statSync(outPath).mtimeMs / 1000), mtime);
+  } catch {
+    /* 用递增兜底 */
+  }
+  const hash = md5Buffer(data);
   // md5 随内容更新（importer 外部改名/移动的重定位要校验它）
-  db.prepare(
-    'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ?, md5 = ? WHERE id = ?'
-  ).run(info.width, info.height, data.length, newHash, bumpFsMtime(row), md5Buffer(data), id);
+  if (convert) {
+    db.prepare(
+      'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ?, md5 = ?, abs_path = ?, mime = ? WHERE id = ?'
+    ).run(info.width, info.height, data.length, newHash, mtime, hash, outPath, `image/${toFormat}`, id);
+  } else {
+    db.prepare(
+      'UPDATE images SET width = ?, height = ?, size_bytes = ?, phash = ?, fs_mtime = ?, md5 = ? WHERE id = ?'
+    ).run(info.width, info.height, data.length, newHash, mtime, hash, id);
+  }
   if (newHash) indexPhash(id, newHash);
-  if (clip.clipReady()) clip.reembed(id, row.abs_path); // 内容已改变，重建深度特征
-  instance.reembed(id, row.abs_path); // 实例级特征同步重建
+  if (clip.clipReady()) clip.reembed(id, outPath); // 内容已改变，重建深度特征
+  instance.reembed(id, outPath); // 实例级特征同步重建
   invalidateQuality(id); // 清晰度缓存同步失效，下次分组时重算
   await removeThumbFiles(id, row.thumb);
   // 非破坏派生图按旧原图渲染，物理写回后作废
@@ -761,6 +852,14 @@ async function writeEnhancedBuffer(id, row, data, info) {
     nd.removeDerived(id);
   } catch {
     /* 清不掉不影响本次写回 */
+  }
+  if (convert) {
+    // 记录已指向新文件，旧格式文件删掉；删不掉只是多一个孤儿文件，不影响使用
+    try {
+      await fs.promises.rm(oldPath, { force: true });
+    } catch (err) {
+      console.warn('[enhance] 旧格式文件删除失败：', err?.message || err);
+    }
   }
   return toDTO(getImage(id));
 }

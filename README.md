@@ -2,11 +2,11 @@
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.43-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.44-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
-![单测](https://img.shields.io/badge/unit%20tests-734%20pass-16a34a?style=for-the-badge)
+![单测](https://img.shields.io/badge/unit%20tests-736%20pass-16a34a?style=for-the-badge)
 ![许可](https://img.shields.io/badge/license-All%20Rights%20Reserved-c81e1e?style=for-the-badge)
 
 **本地优先的素材管理 / 图片库工具** —— 原图永远留在你自己的硬盘上。
@@ -114,7 +114,7 @@ flowchart LR
 
 ```bash
 npm run verify         # lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计
-npm run unit           # 734 条单元测试
+npm run unit           # 736 条单元测试
 npm run lint           # ESLint + 自定义静态闸
 npm run typecheck      # web / node / lib / server 四套类型配置
 npm run visual         # 视觉回归截图比对（首次运行自动生成基线）

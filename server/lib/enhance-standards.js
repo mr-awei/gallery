@@ -39,3 +39,42 @@ export function getStandardResolution(standardKey, enhanceCfg = {}) {
   }
   return { width: ENHANCE_STANDARDS[key].width, height: ENHANCE_STANDARDS[key].height };
 }
+
+/**
+ * 把档位尺寸旋转到与图片同向。
+ *
+ * 档位统一按横屏 16:9 写（2K = 2560×1440）。直接套在竖图上会出事：
+ * 「2K」会按宽 2560 放大成 2560×4552（11.6MP），既不是 2K 的体积，也和标签对不上；
+ * 4K / 8K 只是把同一个错误放大。所以先转成同向的框（竖图 2K = 1440×2560），
+ * 再按「填满目标框」等比放大，长边对长边、短边对短边。
+ *
+ * @param {{width:number,height:number}} target
+ * @param {number} width 图片宽
+ * @param {number} height 图片高
+ */
+export function orientTarget(target, width, height) {
+  const tw = Math.max(0, Math.round(Number(target?.width) || 0));
+  const th = Math.max(0, Math.round(Number(target?.height) || 0));
+  if (!tw || !th) return { width: tw, height: th };
+  const imagePortrait = Number(height) > Number(width);
+  const targetPortrait = th > tw;
+  return imagePortrait === targetPortrait ? { width: tw, height: th } : { width: th, height: tw };
+}
+
+/** 这张图对应的档位尺寸（已按图片方向旋转） */
+export function getStandardTarget(standardKey, enhanceCfg, width, height) {
+  return orientTarget(getStandardResolution(standardKey, enhanceCfg), width, height);
+}
+
+/** 距离档位还差多少倍；<= 1.001 视为已达标（与增强链路的早退阈值一致） */
+export function standardScale(target, width, height) {
+  return Math.max(
+    Number(target?.width || 0) / Math.max(1, Number(width) || 0),
+    Number(target?.height || 0) / Math.max(1, Number(height) || 0)
+  );
+}
+
+/** 这张图是否已达到档位（档位已按方向匹配） */
+export function meetsStandard(standardKey, enhanceCfg, width, height) {
+  return standardScale(getStandardTarget(standardKey, enhanceCfg, width, height), width, height) <= 1.001;
+}

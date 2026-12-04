@@ -5115,5 +5115,8 @@
   "k9a75b13b": "Results",
   "k0f6c9013": "Reason: {{p0}}",
   "kff1b9866": "Retry failed only",
-  "k2726b6e2": "ImageMagick is Q16 (non-HDRI): EXR/HDR highlights will be clipped. Run npm run fetch:magick to install the HDRI build."
+  "k2726b6e2": "ImageMagick is Q16 (non-HDRI): EXR/HDR highlights will be clipped. Run npm run fetch:magick to install the HDRI build.",
+  "k87c1d0fd": "Open format converter",
+  "k3d2b33b6": "Current format",
+  "k2c3eb063": "Convert between 26 bitmap formats. By default a copy is added to the library; overwriting backs up the original file first."
 }

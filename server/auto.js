@@ -215,9 +215,9 @@ export async function applyNow(scopeOverride = null, playlistIdOverride = null) 
   // 闭环：抽到的图低于画质标准时，先自动增强再设为壁纸（可选开关）
   if (cfg.autoEnhance === true) {
     const std = settings.enhance?.standard || '2k';
-    const target = lib.getStandardResolution(std, settings.enhance || {});
     const row0 = db.prepare('SELECT id, width, height, title FROM images WHERE id = ?').get(imageId);
-    if (row0 && (row0.width < target.width || row0.height < target.height)) {
+    // 用长边/短边判定，竖图不会再被判成「已达标」（旧写法拿横屏档位比宽高）
+    if (row0 && !lib.meetsStandard(std, settings.enhance || {}, row0.width, row0.height)) {
       try {
         const model = settings.enhance?.model || 'sharp-standard';
         const result = await lib.enhanceImage(imageId, model, { standard: std });

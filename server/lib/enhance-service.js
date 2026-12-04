@@ -12,7 +12,7 @@ import * as aiUpscale from '../ai-upscale.js';
 import * as srDeep from '../sr-deep.js';
 import * as deblur from './deblur.js';
 import { catalogItem } from './model-catalog.js';
-import { buildEnhancePlan, installedUpscaleModels, isDeblurModel } from './enhance.js';
+import { buildEnhancePlan, installedUpscaleModels, isDeblurModel, preflightEnhance } from './enhance.js';
 import { logOp } from '../oplog.js';
 
 /** 增强页「模型下拉」需要的完整清单 */
@@ -109,7 +109,7 @@ function badRequest(message) {
  * - 已达标时底层什么都不做，要如实回 noop，不能弹「已增强至 W×H」；
  * - 细节修复不改变分辨率，提示语不能写成放大。
  */
-export async function enhanceOne({ id, model, standard }) {
+export async function enhanceOne({ id, model, standard, allowConvert }) {
   const settings = getSettings().enhance || {};
   // 分支只看调用方显式传的模型（与拆分前一致）；settings.model 只做日志里的实际模型兜底
   const picked = String(model || '');
@@ -123,6 +123,8 @@ export async function enhanceOne({ id, model, standard }) {
   } else {
     item = await lib.enhanceImage(id, appliedModel, {
       standard,
+      // 用户确认过「格式装不下就转 JPEG」才允许改扩展名
+      allowConvert: !!allowConvert,
       onPlan: (plan) => {
         appliedModel = plan.model;
       },
@@ -148,14 +150,14 @@ export async function enhanceOne({ id, model, standard }) {
 }
 
 /** 批量增强（同步串行）：逐张记录成功/跳过/失败，不因单张失败中断整批 */
-export async function enhanceMany({ ids, model, standard }) {
+export async function enhanceMany({ ids, model, standard, allowConvert }) {
   const settings = getSettings().enhance || {};
   const results = [];
   let success = 0;
   let skipped = 0; // 已达标、未改动：以前会和真正增强的一起算进 success
   for (const id of ids) {
     try {
-      const item = await enhancedItemOf({ id, model, standard, settings });
+      const item = await enhancedItemOf({ id, model, standard, settings, allowConvert });
       const noop = Boolean(item && item.noop);
       if (noop) delete item.noop;
       results.push({ id, ok: true, noop, item });
@@ -169,14 +171,22 @@ export async function enhanceMany({ ids, model, standard }) {
 }
 
 /** 批量里的单张：与 enhanceOne 共用远端分支，但不做提示语/日志（批量结果按张返回） */
-async function enhancedItemOf({ id, model, standard, settings }) {
+async function enhancedItemOf({ id, model, standard, settings, allowConvert }) {
   const picked = String(model || '');
   if (picked.startsWith('remote:')) {
     const svc = findRemoteService(picked, { enhance: settings });
     if (!svc) throw new Error('线上服务不存在');
     return lib.enhanceImageRemote(id, svc);
   }
-  return lib.enhanceImage(id, picked || settings.model || 'ai-auto', { standard });
+  return lib.enhanceImage(id, picked || settings.model || 'ai-auto', { standard, allowConvert: !!allowConvert });
+}
+
+/**
+ * 增强前预检：哪些图的目标尺寸装不进原格式，需要用户确认转 JPEG。
+ * 纯查库 + 算尺寸，不解码不跑模型，前端可以放心在点击时同步问一次。
+ */
+export function enhancePreflight(ids, model, standard) {
+  return preflightEnhance(ids, model, standard);
 }
 
 /**

@@ -30,8 +30,27 @@ export function formatFitError(format, w, h) {
   return (
     `目标 ${w}×${h} 超出 ${f.toUpperCase()} 单边 ${max}px 上限：` +
     `原图是 ${f.toUpperCase()}，竖图按目标宽度放大会把长边推到 ${Math.max(w, h)}px，文件无法保存。` +
-    `请改选更低的画质目标，或先把原图转成 JPEG 再增强`
+    `可以改选更低的画质目标，或确认转成 JPEG 后继续增强（会替换原文件、扩展名变为 .jpg）`
   );
+}
+
+/**
+ * 决定写回时的输出格式：
+ * - 原格式装得下 → 保持原格式；
+ * - 装不下且用户未确认 → 抛带 code=format_convert_needed 的错误（前端据此弹确认框）；
+ * - 装不下但已确认 → 改存 JPEG（单边 65535px，8K 竖图也放得下）。
+ */
+export function resolveOutputFormat(format, w, h, allowConvert) {
+  if (!formatFitError(format, w, h)) return format;
+  if (!allowConvert) {
+    /** @type {Error & {code?: string}} */
+    const err = new Error(formatFitError(format, w, h));
+    err.code = 'format_convert_needed';
+    throw err;
+  }
+  const jpegErr = formatFitError('jpeg', w, h);
+  if (jpegErr) throw new Error(jpegErr);
+  return 'jpeg';
 }
 
 /** 强度 → USM 参数（纯函数，便于单测与调参） */

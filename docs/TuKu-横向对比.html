@@ -359,7 +359,7 @@
       <h1>TuKu 与 <span>Eagle</span> 及开源同类的横向对比</h1>
       <p class="lead">基于对本仓库约 13.7 万行代码的静态审阅，选取 6 个代表性同类项目，先按 18 项能力逐条对照，再收拢成 4 组、12 个维度打分（0–10），并给出三套权重下的排行。结论先行：TuKu 是少见的「本地素材工作台 + 画质工具」组合，但仍是 Windows 单机、单人使用、早期生态。</p>
       <div class="meta">
-        <span>审阅版本 v1.2.43</span>
+        <span>审阅版本 v1.2.44</span>
         <span>代码约 137,000 行</span>
         <span>对比项目 7 个</span>
         <span>能力对照 18 项</span>
@@ -415,7 +415,7 @@
         <div class="card"><h3>2. 画质链路是稀缺能力</h3><p>在对比对象中，只有 TuKu 把「超分 2K→8K+ / 锐化去模糊 / 抠图 / 消除 / 拼图」做成一条可批量、可中止的本地链路；其余项目至多提供基础裁剪调色。</p></div>
         <div class="card"><h3>3. 采集 + 检索 + 去重闭环</h3><p>10 个图片源批量采集、浏览器插件单张收藏、pHash / DINOv2 / CLIP / SigLIP 多通道检索与去重，是 TuKu 相对开源相册最明显的差异点。</p></div>
         <div class="card"><h3>4. 代价是平台与协作</h3><p>发布物只有 Windows x64；没有原生移动端、没有多用户与权限体系，分享依赖局域网与临时令牌。需要多人或跨设备时，Immich 一类方案更合适。</p></div>
-        <div class="card"><h3>5. 工程质量高于「个人脚本」</h3><p>734 条单测、152 条冒烟、四套类型检查、视觉回归、百万行基准、签名热更与看门狗——这套工程化在同类个人项目中少见，但仍低于 Immich / PhotoPrism 的社区与发布体系。</p></div>
+        <div class="card"><h3>5. 工程质量高于「个人脚本」</h3><p>736 条单测、152 条冒烟、四套类型检查、视觉回归、百万行基准、签名热更与看门狗——这套工程化在同类个人项目中少见，但仍低于 Immich / PhotoPrism 的社区与发布体系。</p></div>
         <div class="card"><h3>6. 许可与生态是最大不确定性</h3><p>仓库公开但许可为 All Rights Reserved，不能自由 fork 或商用；社区规模、插件生态与长期维护者数量都远小于成熟开源项目。</p></div>
       </div>
 
@@ -458,7 +458,7 @@
         <div class="stat"><b>137k</b><span>源码总行数（含测试与脚本）</span></div>
         <div class="stat"><b>400</b><span>Express 路由处理器</span></div>
         <div class="stat"><b>41</b><span>SQLite 建表语句</span></div>
-        <div class="stat"><b>734</b><span>单元测试（152 冒烟 / 15 基准）</span></div>
+        <div class="stat"><b>736</b><span>单元测试（152 冒烟 / 15 基准）</span></div>
         <div class="stat"><b>27</b><span>模型注册表条目</span></div>
         <div class="stat"><b>10</b><span>图片采集源</span></div>
         <div class="stat"><b>23 / 20</b><span>水印样式 / 相框样式</span></div>
@@ -638,7 +638,7 @@
           <thead>
             <tr>
               <th>能力维度</th>
-              <th>TuKu<span class="pname">v1.2.43</span></th>
+              <th>TuKu<span class="pname">v1.2.44</span></th>
               <th>Eagle<span class="pname">4.0</span></th>
               <th>Immich<span class="pname">自托管</span></th>
               <th>PhotoPrism<span class="pname">自托管</span></th>
@@ -1086,7 +1086,7 @@
 
       <div class="tw">
         <table>
-          <thead><tr><th>维度</th><th>TuKu v1.2.43</th><th>Eagle 4.0</th></tr></thead>
+          <thead><tr><th>维度</th><th>TuKu v1.2.44</th><th>Eagle 4.0</th></tr></thead>
           <tbody>
             <tr><td>平台</td><td>Windows 10/11 x64（已配置 macOS / Linux 构建目标，但未发布）</td><td>Windows 10+ / macOS 10.15+</td></tr>
             <tr><td>价格</td><td>免费（All Rights Reserved）</td><td>买断制（第三方渠道约 ¥229，终身更新，以官网为准）</td></tr>
@@ -1144,7 +1144,7 @@
             <li>采集 → 去重 → 检索 → 加工的完整闭环，同类少见</li>
             <li>本地 AI 全家桶：CLIP / SigLIP / DINOv2 / 人脸 / 超分 / 去模糊 / 抠图</li>
             <li>画质链路可批量、可中止、有备份与撤销</li>
-            <li>工程化扎实：734 单测、视觉回归、百万行基准、签名热更</li>
+            <li>工程化扎实：736 单测、视觉回归、百万行基准、签名热更</li>
             <li>安全边界清晰：路径 / URL / 插件 / API scope / 审计</li>
             <li>中文语境与国内源适配，Eagle 库可反向导出</li>
           </ul>
@@ -1367,7 +1367,7 @@
 
       <h3>方法与声明</h3>
       <div class="grid two">
-        <div class="card"><h3>本报告怎么来的</h3><p>对 v1.2.43 仓库做静态审阅与脚本统计（行数、文件、路由、表、模型、样式表、测试），结合各竞品官方功能页与文档（2026-12 检索）。未安装竞品做实测，未做跨产品性能跑分。</p></div>
+        <div class="card"><h3>本报告怎么来的</h3><p>对 v1.2.44 仓库做静态审阅与脚本统计（行数、文件、路由、表、模型、样式表、测试），结合各竞品官方功能页与文档（2026-12 检索）。未安装竞品做实测，未做跨产品性能跑分。</p></div>
         <div class="card"><h3>哪些是主观判断</h3><p>象限位置、覆盖度符号、优势 / 短板归类均为编辑判断；能力「有 / 部分 / 无」以官方资料为准，但同一能力在不同产品中的实现深度差异很大，不能横向等同于质量。</p></div>
       </div>
     </section>

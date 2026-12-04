@@ -1086,8 +1086,11 @@ export default function Lightbox({
   const to = Math.min(items.length, from + THUMB_WINDOW);
   const strip = items.slice(from, to);
 
-  // 已到 8K+ 才真正没有更高目标；其余情况都让用户自己选增强到哪一档
-  const enhanceMaxed = !!isImage && (item.width || 0) >= 8192 && (item.height || 0) >= 4608;
+  // 已到 8K+ 才真正没有更高目标；其余情况都让用户自己选增强到哪一档。
+  // 用长边/短边判定：竖图 5000×9000 早已超过 8K，旧写法只看 width 会误判成「还能增强」。
+  const longSide = Math.max(item.width || 0, item.height || 0);
+  const shortSide = Math.min(item.width || 0, item.height || 0);
+  const enhanceMaxed = !!isImage && longSide >= 8192 && shortSide >= 4608;
   /** 细节修复模型：不改变分辨率，因此不要求选目标画质（已到 8K 的糊图也能用） */
   const enhanceIsRepair = enhanceModelPick === 'deblur-detail' || enhanceModelPick === 'deblur:nafnet';
   const enhancePickDesc =
@@ -1103,8 +1106,31 @@ export default function Lightbox({
     // 画质与模型一起取：模型列表拉不到时下拉框只剩插值档，用户会以为「没有 AI 模型」
     Promise.all([api.enhanceStandards(), api.enhanceModels()])
       .then(([s, m]) => {
+        // 档位尺寸按横屏 16:9 定义，竖图必须先转成同向再比较与展示：
+        // 1000×1778 的竖图对应 2K = 1440×2560（长边对长边、短边对短边），
+        // 否则「2K」会按宽 2560 max() 放大成 2560×4552（11.6MP），4K/8K 同理。
+        // 判定与后端 orientTarget + needed <= 1.001 一致：任一维未达标才列出。
+        const portrait = (item.height || 0) > (item.width || 0);
+        const oriented = (st: EnhanceStandard): EnhanceStandard =>
+          portrait
+            ? {
+                ...st,
+                width: Number(st.height),
+                height: Number(st.width),
+                // 标签里的括号尺寸也要换向，否则选项写着 2K（2560×1440）却输出 1440×2560
+                label: String(st.label).replace(
+                  /（[^）]*）|\([^)]*\)/,
+                  `（${st.height}×${st.width}）`
+                ),
+              }
+            : st;
         const usable = s.standards
-          .filter((st) => st.key !== 'custom' && (item.width || 0) < Number(st.width) && (item.height || 0) < Number(st.height))
+          .map(oriented)
+          .filter(
+            (st) =>
+              st.key !== 'custom' &&
+              ((item.width || 0) < Number(st.width) || (item.height || 0) < Number(st.height))
+          )
           .sort((a, b) => Number(a.width) - Number(b.width));
         setEnhanceStandards(usable);
         setEnhanceTarget(usable[0]?.key || '8k+');
@@ -1538,6 +1564,11 @@ export default function Lightbox({
           onReplaced={(next) => {
             onReplaceItem?.(next);
             onChangeToast?.(i18n.t('ke7fabae5'));
+          }}
+          // 工具箱里的「格式转换」页签：先关掉工具箱，再把同一个转换弹窗打开
+          onConvert={() => {
+            setToolkit(null);
+            setConvertOpen(true);
           }}
         />
       )}

@@ -54,7 +54,7 @@ export function jobStatus() {
   };
 }
 
-export function startJob(ids, model, standard) {
+export function startJob(ids, model, standard, allowConvert = false) {
   if (state.running) throw new Error('已有增强任务正在进行');
   if (!ids.length) throw new Error('没有需要增强的图片');
   Object.assign(state, {
@@ -77,11 +77,11 @@ export function startJob(ids, model, standard) {
     lastError: '',
     results: [],
   });
-  run(ids, model, standard);
+  run(ids, model, standard, !!allowConvert);
   return jobStatus();
 }
 
-async function run(ids, model, standard) {
+async function run(ids, model, standard, allowConvert = false) {
   const signal = state.abort?.signal;
   // 任务里的 id 属于启动时的那个库：中途切库后这些 id 在新库里指向别的图，
   // 继续跑会把增强结果写错库，直接中止
@@ -115,6 +115,8 @@ async function run(ids, model, standard) {
     try {
       const result = await enhanceImage(id, model, {
         standard,
+        // 用户已在确认框里同意「格式装不下就转 JPEG」
+        allowConvert,
         signal,
         onProgress: (p, info) => {
           if (state.currentId !== id) return;

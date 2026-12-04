@@ -33,8 +33,21 @@ export const enhanceAPI = {
   enhanceJob: () => request<EnhanceJobStatus>('/api/enhance/job'),
   /** 单张详情：后台增强任务结束后重新取这一张（尺寸/缩略图已变） */
   image: (id: number) => request<{ ok: boolean; item: ImageItem }>('/api/images/' + id),
-  enhanceJobStart: (ids: number[], model: string, standard?: string) =>
+  enhanceJobStart: (ids: number[], model: string, standard?: string, allowConvert?: boolean) =>
     request<{ ok: boolean } & EnhanceJobStatus>('/api/enhance/job/start', {
+      method: 'POST',
+      body: JSON.stringify({ ids, model, standard, allowConvert: !!allowConvert }),
+    }),
+  /**
+   * 增强前预检：目标尺寸装不进原格式（如 WebP 选 8K）的图会列在 convert 里，
+   * 前端先弹确认框，用户同意后再以 allowConvert=true 启动任务。
+   */
+  enhancePreflight: (ids: number[], model: string, standard?: string) =>
+    request<{
+      ok: boolean;
+      convert: { id: number; from: string; to: string; outWidth: number; outHeight: number }[];
+      blocked: { id: number; reason: string }[];
+    }>('/api/enhance/preflight', {
       method: 'POST',
       body: JSON.stringify({ ids, model, standard }),
     }),
@@ -70,12 +83,12 @@ export const enhanceAPI = {
     }>('/api/ai/sr/load', { method: 'POST', body: JSON.stringify({ id }) }),
   aiUpscaleSelfTest: () =>
     request<{ ok: boolean; gpu: string | null; error: string }>('/api/ai/upscale/selftest', { method: 'POST' }),
-  enhanceImage: (id: number, model: string, standard?: string) =>
+  enhanceImage: (id: number, model: string, standard?: string, allowConvert?: boolean) =>
     // noop=true 表示已达标、文件没被改动，前端不能再报「已增强至 W×H」
     // 超时放宽到 10 分钟：细节修复（NAFNet）在 4K 上要跑几十秒，默认 20s 会先被前端 abort
     request<{ ok: boolean; noop?: boolean; message?: string; item: ImageItem }>('/api/enhance/' + id, {
       method: 'POST',
-      body: JSON.stringify({ model, standard }),
+      body: JSON.stringify({ model, standard, allowConvert: !!allowConvert }),
       timeoutMs: 600000,
     }),
   enhanceBatch: (ids: number[], model: string, standard?: string, timeoutMs = 600000) =>

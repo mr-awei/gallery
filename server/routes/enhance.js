@@ -128,6 +128,17 @@ let upscaleChecking = false;
     })
   );
 
+  // 增强前预检：哪些图的目标尺寸装不进原格式（如 WebP 8K 竖图），需要用户确认转 JPEG。
+  // 纯查库 + 算尺寸，不解码不跑模型；前端据此先弹确认框，再带 allowConvert 重发任务。
+  app.post(
+    '/api/enhance/preflight',
+    asyncRoute(async (req, res) => {
+      const ids = (req.body?.ids || []).map(Number).filter(Boolean);
+      const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
+      res.json({ ok: true, ...enhanceService.enhancePreflight(ids, model, req.body?.standard) });
+    })
+  );
+
   // 增强后台任务（AI 单张耗时较长，批量异步 + 轮询）
   app.get('/api/enhance/job', (_req, res) => res.json(enhanceJob.jobStatus()));
 
@@ -137,7 +148,7 @@ let upscaleChecking = false;
       const ids = (req.body?.ids || []).map(Number).filter(Boolean);
       const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
       const standard = req.body?.standard;
-      res.json({ ok: true, ...enhanceJob.startJob(ids, model, standard) });
+      res.json({ ok: true, ...enhanceJob.startJob(ids, model, standard, !!req.body?.allowConvert) });
     })
   );
 
@@ -152,10 +163,13 @@ let upscaleChecking = false;
             id: Number(req.params.id),
             model: req.body?.model,
             standard: req.body?.standard,
+            allowConvert: !!req.body?.allowConvert,
           })
         );
       } catch (err) {
-        res.status(err.status || 500).json({ error: err.message || '增强失败' });
+        // 409 = 目标装不下原格式，需要用户确认转 JPEG 后重试
+        const status = err.status || (err.code === 'format_convert_needed' ? 409 : 500);
+        res.status(status).json({ error: err.message || '增强失败', code: err.code });
       }
     })
   );
@@ -165,7 +179,14 @@ let upscaleChecking = false;
     asyncRoute(async (req, res) => {
       const ids = (req.body.ids || []).map(Number).filter(Boolean);
       const model = String(req.body?.model || getSettings().enhance?.model || 'ai-auto');
-      res.json(await enhanceService.enhanceMany({ ids, model, standard: req.body?.standard }));
+      res.json(
+        await enhanceService.enhanceMany({
+          ids,
+          model,
+          standard: req.body?.standard,
+          allowConvert: !!req.body?.allowConvert,
+        })
+      );
     })
   );
 

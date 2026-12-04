@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, quiet } from '../api';
 import { ensureHardware, hardwareFeatureForModel } from '../lib/hardware';
+import { confirmDialog } from '../components/Dialogs';
 import { useJobProgress } from '../hooks/useJobProgress';
 import type { EnhanceJobStatus, ImageItem } from '../types';
 import type { Toast } from './types';
@@ -119,8 +120,33 @@ export function useEnhance({ patchItem, refreshStats, showToast, reload }: Optio
       // 默认模型可能被设成 AI 档：开跑前过一遍硬件门槛，不够就先把原因摊开
       if (!(await ensureHardware(hardwareFeatureForModel(chosenModel)))) return;
       setEnhanceError('');
+      // 目标尺寸装不进原格式（如 WebP 选 8K）时，先问用户是否转 JPEG ——
+      // 以前这里直接静默失败/报错就结束了，转格式本该是软件自己解决的问题
+      let allowConvert = false;
       try {
-        const snap = await api.enhanceJobStart(ids, chosenModel, standard);
+        const pre = await api.enhancePreflight(ids, chosenModel, standard);
+        if (pre.blocked?.length) {
+          showToast(pre.blocked[0].reason, 'error');
+          return;
+        }
+        if (pre.convert?.length) {
+          const first = pre.convert[0];
+          const msg =
+            pre.convert.length === 1
+              ? `这张图是 ${first.from.toUpperCase()}，增强后会得到 ${first.outWidth}×${first.outHeight}，` +
+                `超过 ${first.from.toUpperCase()} 单边上限，直接保存会失败。\n\n` +
+                `是否转成 ${first.to.toUpperCase()} 后继续增强？扩展名会变为 .${first.to}，原文件将被替换。`
+              : `有 ${pre.convert.length} 张图的目标尺寸超过原格式上限，需要转成 JPEG 才能保存。\n\n` +
+                `是否继续？这些图的扩展名会变为 .jpg，原文件将被替换。`;
+          if (!(await confirmDialog(msg))) return;
+          allowConvert = true;
+        }
+      } catch (err) {
+        // 预检失败不阻断：放行后由后端再判一次（后端会带 code 拒绝并给出原因）
+        console.warn('[enhance] 预检失败，继续尝试', err);
+      }
+      try {
+        const snap = await api.enhanceJobStart(ids, chosenModel, standard, allowConvert);
         trackRef.current = { ids, primary, model: chosenModel, standard };
         setEnhanceJob(snap);
         setEnhancingId(primary);

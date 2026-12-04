@@ -297,7 +297,9 @@ export function buildLbActions(ctx: LbActionCtx): LbAction[] {
       short: i18n.t('k238b590a'),
       icon: <IconTool />,
       title: i18n.t('k18bacbf3'),
-      group: 'io',
+      // 归在「工具」组：它和 OCR / 来源 / 版本一样是「对这张图做点什么」，
+      // 用户找格式转换时先翻的就是工具箱，而不是导出与文件。
+      group: 'tool',
       show: isImage,
       run: () => ctx.openConvert(),
     },

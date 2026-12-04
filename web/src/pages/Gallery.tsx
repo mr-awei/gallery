@@ -154,7 +154,7 @@ const RESET_FILTERS: Partial<Filters> = {
 };
 
 /** 批量条默认露出的动作（其余收在「更多」里，用户可在面板里自由调整） */
-const BULK_PINNED_DEFAULT = ['download', 'export', 'stitch', 'favorite', 'delete'];
+const BULK_PINNED_DEFAULT = ['download', 'export', 'convert', 'stitch', 'favorite', 'delete'];
 
 /** 批量条上的一个可选动作；pinned 里命中 key 的露在条上，其余进「更多」菜单 */
 type BulkAct = {
@@ -309,6 +309,16 @@ function Gallery(props: Props) {
    */
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number } | null>(null);
   const cardMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // 卡片右键菜单里的「格式转换」：卡片只派事件，弹窗统一挂在本页（与批量条共用一份）
+  useEffect(() => {
+    const onConvert = (e: Event) => {
+      const ids = (e as CustomEvent<{ ids?: number[] }>).detail?.ids;
+      if (Array.isArray(ids) && ids.length) setConvertIds(ids.map(Number).filter(Boolean));
+    };
+    window.addEventListener('tuku:convert', onConvert);
+    return () => window.removeEventListener('tuku:convert', onConvert);
+  }, []);
 
   // 页面右键菜单：点击/滚动/缩放/Esc 关闭；渲染后按实际尺寸把菜单收进视口
   useEffect(() => {
@@ -795,6 +805,7 @@ function Gallery(props: Props) {
   const selectionMenuActions = [
     'download',
     'export',
+    'convert',
     'canvas',
     'inbox-clear',
     'favorite',
@@ -1059,6 +1070,14 @@ function Gallery(props: Props) {
               data-image-id={it.id}
               {...previewHoverProps(it)}
               onClick={() => props.onOpen(it)}
+              // 列表行右键：先把它放进选择，再弹批量菜单（与网格卡片的选中态行为一致），
+              // 否则列表视图右键只有页面级菜单，看不出有格式转换 / 导出这些动作
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!selected.has(it.id)) props.onToggleSelect(it.id);
+                setCardMenu({ x: e.clientX, y: e.clientY });
+              }}
               // 列表行和网格卡片一样要能用键盘打开：Tab 到行、回车/空格进入预览
               role="button"
               tabIndex={0}

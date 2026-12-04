@@ -12,7 +12,7 @@ import i18n from '../i18n';
  * 素材工具箱：把「检查器 / OCR / 来源 / 版本 / 多区域裁切」收在一个浮层里。
  * 放大图后按需打开，不占常驻界面；每一项都显示真实结果或明确的不可用原因。
  */
-export type ToolkitTab = 'info' | 'ocr' | 'source' | 'versions' | 'regions' | 'inpaint';
+export type ToolkitTab = 'info' | 'convert' | 'ocr' | 'source' | 'versions' | 'regions' | 'inpaint';
 
 interface Props {
   item: ImageItem;
@@ -21,10 +21,13 @@ interface Props {
   onToast?: (msg: string, kind?: 'info' | 'error') => void;
   /** 换大图 / 恢复版本后回传新数据，父级同步原图与列表 */
   onReplaced?: (item: ImageItem) => void;
+  /** 格式转换：由父级关掉工具箱并打开转换弹窗（弹窗自己管预检与进度） */
+  onConvert?: () => void;
 }
 
 const TABS: { key: ToolkitTab; label: string; hint: string }[] = [
   { key: 'info', label: i18n.t('k9478f662'), hint: i18n.t('kbb331a9a') },
+  { key: 'convert', label: i18n.t('k238b590a'), hint: i18n.t('k18bacbf3') },
   { key: 'ocr', label: i18n.t('k08dc029e'), hint: i18n.t('k0da211d8') },
   { key: 'source', label: i18n.t('k26ca20b1'), hint: i18n.t('k54276f58') },
   { key: 'versions', label: i18n.t('k6fdd8590'), hint: i18n.t('k1254ee27') },
@@ -32,7 +35,7 @@ const TABS: { key: ToolkitTab; label: string; hint: string }[] = [
   { key: 'inpaint', label: i18n.t('kd971fed4'), hint: i18n.t('kac62cace') },
 ];
 
-export default function ImageToolkit({ item, tab = 'info', onClose, onToast, onReplaced }: Props) {
+export default function ImageToolkit({ item, tab = 'info', onClose, onToast, onReplaced, onConvert }: Props) {
   const [active, setActive] = useState<ToolkitTab>(tab);
 
   useEffect(() => {
@@ -71,6 +74,7 @@ export default function ImageToolkit({ item, tab = 'info', onClose, onToast, onR
         </div>
         <div className="modal-body tk-body">
           {active === 'info' && <InfoTab item={item} onToast={onToast} />}
+          {active === 'convert' && <ConvertTab item={item} onConvert={onConvert} />}
           {active === 'ocr' && <OcrTab item={item} onToast={onToast} />}
           {active === 'source' && <SourceTab item={item} onToast={onToast} onReplaced={onReplaced} />}
           {active === 'versions' && <VersionsTab item={item} onToast={onToast} onReplaced={onReplaced} />}
@@ -164,6 +168,29 @@ function InfoTab({ item, onToast }: { item: ImageItem; onToast?: (msg: string, k
 }
 
 /* ---------------------------------- OCR ---------------------------------- */
+
+/* -------------------------------- 格式转换 -------------------------------- */
+
+/**
+ * 工具箱里的入口：真正干活的是 FormatConvertDialog（预检 / 进度 / 备份都在那边），
+ * 这里只显示当前格式与尺寸，避免两套转换逻辑各写一遍。
+ */
+function ConvertTab({ item, onConvert }: { item: ImageItem; onConvert?: () => void }) {
+  const ext = (String(item.path || item.title || '').split('.').pop() || '').toUpperCase();
+  return (
+    <div>
+      <div className="hint" style={{ marginBottom: 10 }}>
+        {i18n.t('k3d2b33b6')}：<b>{ext || '—'}</b> · {item.width}×{item.height}
+      </div>
+      <p className="hint" style={{ marginBottom: 12 }}>
+        {i18n.t('k2c3eb063')}
+      </p>
+      <button className="btn primary" onClick={onConvert} disabled={!onConvert}>
+        <IconRefresh /> {i18n.t('k87c1d0fd')}
+      </button>
+    </div>
+  );
+}
 
 function OcrTab({ item, onToast }: { item: ImageItem; onToast?: (m: string, kind?: 'info' | 'error') => void }) {
   const [status, setStatus] = useState<{ available: boolean; note: string } | null>(null);
