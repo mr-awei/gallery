@@ -1,8 +1,8 @@
-﻿﻿﻿﻿﻿﻿<div align="center">
+﻿﻿﻿﻿﻿<div align="center">
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.45-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.47-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
@@ -40,7 +40,7 @@
 | 🕳 多源采集 | 必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 豆瓣 / 贴吧，边搜边下、死链记忆、主备地址自动切换 | 🟧 |
 | 🔍 以图搜图与语义检索 | pHash + DINOv2 实例（small 默认 / base 标准可选）+ CLIP 语义三通道；查询图按「整图 + 翻转 + 中心裁切」多视图融合；颜色搜图支持**从图片取色**；自然语言搜图 | 🟦 |
 | 🪄 画质增强 | 目标画质 **2K → 8K+**；先识别内容（人物/风景/产品/文档…）再自动选模型；Swin2SR **分块推理**不再缩图；模型分「推荐 / 高级」两层，默认只列推荐档；另有**细节修复（锐化 / 去模糊）**入口：自动挑 AI 模型 + 翻转 TTA、本地盲选 PSF 高迭代反卷积，不改分辨率只救糊图（质量优先，不缩时间）；批量任务显示当前张进度与自动档决策、可随时停止 | 🟦 |
-| 🎛 格式转换 | 26 种常见位图格式互转（PNG / TIFF / WebP / AVIF / JXL / JP2 / PSD / EXR / BMP / TGA / PNM / QOI…），默认生成副本入库，也可覆盖并自动留备份；按位深 / alpha / 动画 / ICC 逐项做无损校验，做不到真无损的格式会提前标注边界 | 🟩 |
+| 🎛 格式转换 | 26 种常见位图格式互转（PNG / TIFF / WebP / AVIF / JXL / JP2 / PSD / EXR / BMP / TGA / PNM / QOI…），默认生成副本入库（保存位置可与原图同目录，也可自选目录），也可覆盖并自动留备份；按位深 / alpha / 动画 / ICC 逐项做无损校验，做不到真无损的格式会提前标注边界 | 🟩 |
 | 🖌 水印与相框 | 23 种水印样式 / 20 种相框，EXIF 字段、本机字体、时间地点三级选择 | 🟩 |
 | 👤 人物 | SCRFD + ArcFace 本地检测/聚类，人物封面、改名、合并 | 🟦 |
 | 📅 时间线 | 按拍摄时间聚合、月份导航、缺失时间重建 | 🟩 |
