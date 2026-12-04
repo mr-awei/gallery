@@ -83,6 +83,29 @@ t('同源同格式再转一次：复用已有副本，不产生 -1 / -2', async 
   assert.equal(count, 1, '不应新增同源副本记录');
 });
 
+t('副本可指定保存位置：写到自选目录，同一位置再转复用', async () => {
+  assert.ok(sourceId, '前置用例未完成');
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuku-conv-out-'));
+  try {
+    const r = await convertImage(sourceId, { to: 'tiff', mode: 'copy', outDir });
+    assert.equal(r.ok, true);
+    assert.equal(path.dirname(path.resolve(r.path)), path.resolve(outDir), '副本应落在自选目录');
+    assert.ok(fs.statSync(r.path).size > 0);
+
+    const again = await convertImage(sourceId, { to: 'tiff', mode: 'copy', outDir });
+    assert.equal(again.reused, true, '同一位置再转应复用，不堆 -1');
+    assert.equal(again.path, r.path);
+  } finally {
+    await fsp.rm(outDir, { recursive: true, force: true, maxRetries: 1, retryDelay: 50 }).catch(() => {});
+  }
+});
+
+t('自选保存位置不存在：明确报错，不静默换地方', async () => {
+  assert.ok(sourceId, '前置用例未完成');
+  const nope = path.join(os.tmpdir(), `tuku-conv-missing-${Date.now()}`);
+  await assert.rejects(() => convertImage(sourceId, { to: 'tiff', mode: 'copy', outDir: nope }), /保存位置不可用/);
+});
+
 t('覆盖转换：换扩展名 / 删旧文件 / 留备份 / 同步 mime', async () => {
   const before = lib.getImage(sourceId);
   const oldPath = before.abs_path;

@@ -61,6 +61,8 @@ export function register(app, ctx) {
       if (!ids.length) return res.status(400).json({ error: '没有选中图片' });
       if (!getFormat(to)) return res.status(400).json({ error: `不支持的格式：${to || '（空）'}` });
       const mode = req.body?.mode === 'overwrite' ? 'overwrite' : 'copy';
+      // 副本可以让用户自己挑保存位置（空 = 原图同目录）；覆盖模式忽略这个字段
+      const outDir = mode === 'copy' && typeof req.body?.outDir === 'string' ? req.body.outDir.trim() : '';
       const st = await detect();
       if (!st.available) return res.status(503).json({ error: st.error });
 
@@ -90,6 +92,7 @@ export function register(app, ctx) {
       const started = convertJob.startJob(runIds, {
         to,
         mode,
+        outDir,
         noCompression: !!req.body?.noCompression,
         background: typeof req.body?.background === 'string' ? req.body.background : '',
       });

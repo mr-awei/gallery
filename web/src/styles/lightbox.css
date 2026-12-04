@@ -1462,6 +1462,28 @@
 .conv-hint.warn {
   color: #d8a441;
 }
+/* 副本保存位置：路径可能很长，占满剩余宽度并从头部省略，按钮不被挤走 */
+.conv-outdir {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.conv-outdir-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.conv-outdir-path.chosen {
+  color: var(--text);
+}
 .conv-actions {
   display: flex;
   justify-content: flex-end;

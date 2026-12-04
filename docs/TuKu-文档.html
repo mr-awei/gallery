@@ -432,7 +432,7 @@
       <p class="sub">灯箱工具栏、批量条、网格卡片与列表行右键、顶栏工具箱都能进。转换由随包分发的 ImageMagick 7.1.2-36（Q16-HDRI，x64）完成，不联网、不上传 —— sharp 只能读写 jpeg / png / webp / avif / tiff，BMP / TGA / JP2 / PSD / EXR 这些必须靠它。</p>
 
       <div class="grid four">
-        <div class="card"><h3>副本（默认）</h3><p>输出 <code>原名 (PNG).png</code> 并入库，继承评分 / 收藏 / 颜色旗标 / 文件夹归属；同一张图重复转同一格式会原地更新，不会堆出 <code>-1</code> / <code>-2</code>。</p></div>
+        <div class="card"><h3>副本（默认）</h3><p>输出 <code>原名 (PNG).png</code> 并入库，继承评分 / 收藏 / 颜色旗标 / 文件夹归属；默认落在原图所在目录，也可以「保存位置 → 选择文件夹」放到自选的目录。同一张图在同一位置重复转同一格式会原地更新，不会堆出 <code>-1</code> / <code>-2</code>。</p></div>
         <div class="card"><h3>覆盖</h3><p>换扩展名写回同一条记录，旧文件删前备份到 <code>%APPDATA%\TuKu\convert-backups</code>；备份只保留最近 200 份 / 2GB / 30 天。</p></div>
         <div class="card"><h3>无损校验</h3><p>预检列出位深（8/16）、alpha、动画帧、ICC 的得失；转完重算 pHash / md5，清掉旧缩略图与派生图，灯箱不会显示旧图。</p></div>
         <div class="card"><h3>不静默失败</h3><p>风险项要勾选确认才开跑；失败逐条给原因，可「只重试失败项」；取消会真正杀掉 magick 进程，不把半截图留在库里。</p></div>
@@ -791,7 +791,7 @@ git push gitee v1.2.45   # 可选：镜像</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">309 · 736 · 152 · 15</b>
+          <b data-stat="summary">309 · 738 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
@@ -801,7 +801,7 @@ git push gitee v1.2.45   # 可选：镜像</code></pre>
         </div>
         <div class="stat">
           <span class="k">单元测试</span>
-          <b data-stat="unit">736 / 736</b>
+          <b data-stat="unit">738 / 738</b>
           <span class="d">测试文件 <i data-stat="testFiles">102</i> 个</span>
         </div>
         <div class="stat">

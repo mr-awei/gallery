@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, formatSize, revealFile } from '../api';
+import { api, formatSize, pickFolder, revealFile } from '../api';
 import type { ConvertFormat, ConvertJobStatus, ConvertPreflight } from '../api/convert';
 import { IconClose } from './Icons';
 import i18n from '../i18n';
@@ -45,6 +45,8 @@ export default function FormatConvertDialog({ ids, onClose, onToast, onDone, onR
   const [loadError, setLoadError] = useState('');
   const [to, setTo] = useState('png');
   const [mode, setMode] = useState<'copy' | 'overwrite'>('copy');
+  /** 副本保存位置：空 = 与原图同目录（老行为），非空 = 用户自选的目录 */
+  const [outDir, setOutDir] = useState('');
   const [noCompression, setNoCompression] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [phase, setPhase] = useState<Phase>('pick');
@@ -119,6 +121,8 @@ export default function FormatConvertDialog({ ids, onClose, onToast, onDone, onR
         ids,
         to,
         mode,
+        // 只有副本模式才带位置；覆盖是写回原文件
+        outDir: mode === 'copy' ? outDir || undefined : undefined,
         noCompression,
         acknowledged: true,
       });
@@ -135,6 +139,11 @@ export default function FormatConvertDialog({ ids, onClose, onToast, onDone, onR
 
   const cancelJob = () => {
     void api.convertCancel().catch(() => {});
+  };
+
+  const pickOutDir = async () => {
+    const p = await pickFolder().catch(() => null);
+    if (p) setOutDir(p);
   };
 
   /** 只重试上一轮失败项：批量里坏两三张时不用整批重跑 */
@@ -280,6 +289,25 @@ export default function FormatConvertDialog({ ids, onClose, onToast, onDone, onR
                 </div>
               </div>
 
+              {mode === 'copy' && (
+                <div className="exp-field">
+                  <label>{i18n.t('k38197cbc')}</label>
+                  <div className="conv-outdir">
+                    <span className={`conv-outdir-path${outDir ? ' chosen' : ''}`} title={outDir || i18n.t('k818b2397')}>
+                      {outDir || i18n.t('k818b2397')}
+                    </span>
+                    <button className="conv-btn" onClick={() => void pickOutDir()}>
+                      {i18n.t('ka0249eda')}
+                    </button>
+                    {outDir && (
+                      <button className="conv-btn" onClick={() => setOutDir('')}>
+                        {i18n.t('k7468f3e5')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="conv-actions">
                 <button className="conv-btn" onClick={onClose}>
                   {i18n.t('kb15d9127')}
@@ -321,6 +349,14 @@ export default function FormatConvertDialog({ ids, onClose, onToast, onDone, onR
                 <div className="conv-panel warn">
                   <div className="conv-panel-title">{i18n.t('k415ddfbe', { p0: convertible })}</div>
                   <p>{i18n.t('kbae4b6d2')}</p>
+                </div>
+              )}
+
+              {mode === 'copy' && (
+                <div className="conv-panel">
+                  <div className="conv-panel-title">
+                    {i18n.t('kec7d0808', { p0: outDir || i18n.t('kc6fa5565') })}
+                  </div>
                 </div>
               )}
 

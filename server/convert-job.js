@@ -22,6 +22,8 @@ const state = {
   lastError: '',
   noCompression: false,
   background: '',
+  /** 副本保存位置（用户自选；空 = 原图同目录）。重试失败项时沿用同一个位置 */
+  outDir: '',
   /** 失败项 id：done 面板可以「只重试失败项」，不用重跑整批 */
   /** @type {number[]} */
   failedIds: [],
@@ -41,6 +43,7 @@ export function jobStatus() {
     failed: state.failed,
     to: state.to,
     mode: state.mode,
+    outDir: state.outDir,
     currentId: state.currentId,
     currentTitle: state.currentTitle,
     startedAt: state.startedAt,
@@ -55,7 +58,7 @@ export function jobStatus() {
 
 /**
  * @param {number[]} ids
- * @param {{to:string, mode?:'copy'|'overwrite', noCompression?:boolean, background?:string}} opts
+ * @param {{to:string, mode?:'copy'|'overwrite', outDir?:string, noCompression?:boolean, background?:string}} opts
  */
 export function startJob(ids, opts) {
   if (state.running) throw new Error('已有格式转换任务正在进行');
@@ -69,6 +72,7 @@ export function startJob(ids, opts) {
     failed: 0,
     to: opts.to,
     mode: opts.mode === 'overwrite' ? 'overwrite' : 'copy',
+    outDir: opts.mode === 'overwrite' ? '' : opts.outDir || '',
     noCompression: !!opts.noCompression,
     background: opts.background || '',
     currentId: null,
@@ -92,6 +96,7 @@ export function retryFailed() {
   return startJob(ids, {
     to: state.to,
     mode: state.mode === 'overwrite' ? 'overwrite' : 'copy',
+    outDir: state.outDir,
     noCompression: state.noCompression,
     background: state.background,
   });
@@ -125,6 +130,7 @@ async function run(ids, opts) {
       const r = await convertImage(id, {
         to: opts.to,
         mode: opts.mode,
+        outDir: opts.mode === 'overwrite' ? '' : opts.outDir || '',
         noCompression: !!opts.noCompression,
         background: opts.background,
         // 取消时真正杀掉 ImageMagick 进程，而不是等这张大图跑完

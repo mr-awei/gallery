@@ -80,6 +80,8 @@ export interface ConvertJobStatus {
   failed: number;
   to: string;
   mode: string;
+  /** 副本保存位置（空字符串 = 与原图同目录） */
+  outDir: string;
   currentId: number | null;
   currentTitle: string;
   startedAt: string | null;
@@ -124,6 +126,8 @@ export const convertAPI = {
     ids: number[];
     to: string;
     mode: 'copy' | 'overwrite';
+    /** 副本保存位置：不传 = 与原图同目录；覆盖模式忽略 */
+    outDir?: string;
     noCompression?: boolean;
     background?: string;
     acknowledged?: boolean;

@@ -70,13 +70,28 @@ function backupDir() {
 }
 
 /** 同目录唯一文件名：只换扩展名，重名加序号，绝不覆盖别的文件 */
-function uniqueOutPath(src, ext) {
+function uniqueOutPath(src, ext, dir = path.dirname(src)) {
   const parsed = path.parse(src);
-  const base = path.join(parsed.dir, parsed.name);
+  const base = path.join(dir, parsed.name);
   let candidate = `${base}.${ext}`;
   let i = 1;
   while (fs.existsSync(candidate)) candidate = `${base}-${i++}.${ext}`;
   return candidate;
+}
+
+/**
+ * 用户自选的副本保存位置：必须已经存在、是文件夹、可写。
+ * 不替他建目录 —— 选错盘符/选到文件时应该说清是哪一步不对，而不是悄悄在别处建一棵树。
+ */
+async function resolveOutDir(raw) {
+  if (!raw) return null;
+  const dir = path.resolve(String(raw));
+  const st = await fsp.stat(dir).catch(() => null);
+  if (!st || !st.isDirectory()) throw new Error(`保存位置不可用（不是文件夹）：${dir}`);
+  await fsp.access(dir, fs.constants.W_OK).catch(() => {
+    throw new Error(`保存位置没有写入权限：${dir}`);
+  });
+  return dir;
 }
 
 function tempPathFor(dir, ext) {
@@ -202,9 +217,9 @@ async function refreshRowFile(row, outPath, outInfo, target) {
  * 找同一张图的「同源同格式副本」：上次转换生成的 `原名 (PNG).png`。
  * 找到就原地更新，不再生成 `原名-1.png`、`原名-2.png` —— 那会让库里堆满近似重复。
  */
-function findExistingCopy(row, target) {
+function findExistingCopy(row, target, dir) {
   const parsed = path.parse(row.abs_path);
-  const candidate = path.join(parsed.dir, `${parsed.name}.${target.ext}`);
+  const candidate = path.join(dir || parsed.dir, `${parsed.name}.${target.ext}`);
   const existing = db.prepare('SELECT * FROM images WHERE abs_path = ?').get(candidate);
   if (!existing || Number(existing.id) === Number(row.id)) return null;
   const baseTitle = String(row.title || path.basename(row.abs_path)).replace(/\.[^.]+$/, '');
@@ -275,7 +290,7 @@ export async function preflightConvert(ids, to) {
 /**
  * 单张转换。
  * @param {number} id
- * @param {{to:string, mode?:'copy'|'overwrite', noCompression?:boolean, background?:string, info?:any, signal?:AbortSignal}} opts
+ * @param {{to:string, mode?:'copy'|'overwrite', outDir?:string, noCompression?:boolean, background?:string, info?:any, signal?:AbortSignal}} opts
  */
 export async function convertOne(id, opts) {
   const target = getFormat(opts?.to);
@@ -292,11 +307,15 @@ export async function convertOne(id, opts) {
 
   const before = fs.statSync(row.abs_path).size;
   const dir = path.dirname(row.abs_path);
+  // 副本可以让用户另选保存位置；覆盖没有这个选项（写回原文件）
+  const outDir = opts.mode === 'overwrite' ? null : await resolveOutDir(opts.outDir);
+  // 临时文件必须落在最终目录里：跨盘 rename 会 EXDEV，磁盘检查也要查真正要写的那块盘
+  const workDir = outDir || dir;
   // 覆盖模式要额外留一份原文件的空间
   const need = estimateOutputBytes(info, target, before) + (opts.mode === 'overwrite' ? before : 0);
-  await assertDiskSpace(dir, need);
+  await assertDiskSpace(workDir, need);
 
-  const tmp = tempPathFor(dir, target.ext);
+  const tmp = tempPathFor(workDir, target.ext);
   const coder = CODER[target.key] || target.key.toUpperCase();
   const args = buildEncodeArgs(target, {
     info,
@@ -312,7 +331,7 @@ export async function convertOne(id, opts) {
     if (opts.mode === 'overwrite') {
       return await persistOverwrite(row, tmp, outInfo, target, before);
     }
-    return await persistCopy(row, tmp, outInfo, target, before);
+    return await persistCopy(row, tmp, outInfo, target, before, outDir);
   } finally {
     await fsp.rm(tmp, { force: true }).catch(() => {});
   }
@@ -370,14 +389,15 @@ async function persistOverwrite(row, tmp, outInfo, target, bytesBefore) {
   };
 }
 
-/** 副本：写到同目录新文件名并登记入库，继承原素材的标签/评分/收藏/文件夹 */
-async function persistCopy(row, tmp, outInfo, target, bytesBefore) {
+/** 副本：写到指定目录（默认原图同目录）的新文件名并登记入库，继承原素材的标签/评分/收藏/文件夹 */
+async function persistCopy(row, tmp, outInfo, target, bytesBefore, outDir = null) {
   const gen = getLibraryGeneration();
   const baseTitle = String(row.title || path.basename(row.abs_path)).replace(/\.[^.]+$/, '');
   const title = `${baseTitle} (${target.label})`;
 
   // 同一张图重复转同一格式：更新上次那份副本，而不是再堆一个 `原名-1.png`
-  const existing = findExistingCopy(row, target);
+  // （换了保存位置就不再复用旧位置的那份，按新位置重新生成）
+  const existing = findExistingCopy(row, target, outDir);
   if (existing) {
     await fsp.rename(tmp, existing.abs_path);
     const bytesAfter = await refreshRowFile(existing, existing.abs_path, outInfo, target);
@@ -395,7 +415,7 @@ async function persistCopy(row, tmp, outInfo, target, bytesBefore) {
     };
   }
 
-  const outPath = uniqueOutPath(row.abs_path, target.ext);
+  const outPath = uniqueOutPath(row.abs_path, target.ext, outDir || undefined);
   await fsp.rename(tmp, outPath);
   const bytesAfter = fs.statSync(outPath).size;
 
