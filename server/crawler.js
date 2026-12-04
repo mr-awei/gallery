@@ -464,7 +464,7 @@ async function searchBaidu(keyword, page, opts = {}) {
   return result;
 }
 
-async function searchSogou(keyword, page) {
+async function searchSogou(keyword, page, opts = {}) {
   const url = `https://pic.sogou.com/pics?query=${encodeURIComponent(keyword)}&mode=1&start=${
     page * 48
   }&len=48`;
@@ -509,14 +509,38 @@ async function searchSogou(keyword, page) {
     }
     return best;
   };
+  /** 结果里同时带 width/height：按位置就近配对，下载前先筛掉已知小图 */
+  const sizes = [];
+  for (const m of html.matchAll(/"width":(\d+),"height":(\d+)/g)) {
+    sizes.push({ at: m.index || 0, w: Number(m[1]), h: Number(m[2]) });
+  }
+  const nearestSize = (pos) => {
+    let best = null;
+    let bestD = 900;
+    for (const s of sizes) {
+      const d = Math.abs(s.at - pos);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  };
   const out = [];
   const seen = new Set();
+  let smallRejected = 0;
   for (const m of html.matchAll(/"(?:picUrl|oriPicUrl)":"([^"]+)"/g)) {
     const u = m[1];
     if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
     seen.add(u);
     const alt = nearestThumb(m.index || 0);
     const pageUrl = nearestPage(m.index || 0);
+    const size = nearestSize(m.index || 0);
+    // 搜狗列表常是 332×450 这类小图；已知不达标且不是可挖详情页的缩略图时，不占下载队列
+    if (size && tooSmall(size.w, size.h, opts.minResolution) && !(pageUrl && looksLikeThumb(u))) {
+      smallRejected += 1;
+      continue;
+    }
     out.push({
       url: u,
       alts: alt && alt !== u ? [alt] : undefined,
@@ -526,15 +550,24 @@ async function searchSogou(keyword, page) {
       source: 'sogou',
     });
   }
+  let thumbOnlyRejected = 0;
   if (!out.length) {
     for (const m of html.matchAll(/"thumbUrl":"([^"]+)"/g)) {
       const u = m[1];
       if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
       seen.add(u);
+      const size = nearestSize(m.index || 0);
+      if (size && tooSmall(size.w, size.h, opts.minResolution)) {
+        thumbOnlyRejected += 1;
+        continue;
+      }
       out.push({ url: u, referer: 'https://pic.sogou.com/', source: 'sogou' });
     }
   }
-  return sanitizeResults(out, { sources: Object.keys(SOURCES) });
+  const result = sanitizeResults(out, { sources: Object.keys(SOURCES) });
+  if (smallRejected) result.smallRejected = smallRejected;
+  if (thumbOnlyRejected) result.thumbRejected = thumbOnlyRejected;
+  return result;
 }
 
 async function searchWallhaven(keyword, page, opts = {}) {
@@ -899,7 +932,7 @@ function makeJob(config, dbJobId = 0) {
     pages: config.pages,
     current: null, // { keyword, source, page }
     search: { total: config.keywords.length * config.sources.length * config.pages, done: 0, failed: 0 },
-    download: { queued: 0, done: 0, active: 0, saved: 0, failed: 0 },
+    download: { queued: 0, done: 0, active: 0, saved: 0, failed: 0, ingesting: 0 },
     stats: {
       candidates: 0,
       newCandidates: 0,
@@ -923,6 +956,8 @@ function makeJob(config, dbJobId = 0) {
       upscaled: 0,
       /** 备用地址救回数 */
       fallbackUsed: 0,
+      /** 列表里已知分辨率不达标、未下载就跳过的候选数（搜狗等缩略图源） */
+      smallRejected: 0,
       dropped: { lowres: 0, small: 0, format: 0, duplicate: 0, oversize: 0, aiFilter: 0 },
     },
     failures: [],
@@ -976,7 +1011,7 @@ export function getJobStatus() {
       pages: 0,
       current: null,
       search: { total: 0, done: 0, failed: 0 },
-      download: { queued: 0, done: 0, active: 0, saved: 0, failed: 0 },
+      download: { queued: 0, done: 0, active: 0, saved: 0, failed: 0, ingesting: 0 },
       stats: null,
       failures: [],
       failureCount: 0,
@@ -1176,6 +1211,16 @@ async function runJob(jobRef, settings) {
               jobRef,
               'info',
               `[${source.label}] "${keyword}" 第 ${page + 1} 页有 ${thumbRejected} 条只有 300×300 占位图（该源已不给原图直链），已跳过`
+            );
+          }
+          // 列表里已知尺寸就不达标：下载下来也会被分辨率门槛丢弃，直接不排队（搜狗等缩略图源）
+          const smallRejected = Number(items.smallRejected) || 0;
+          if (smallRejected) {
+            jobRef.stats.smallRejected = (jobRef.stats.smallRejected || 0) + smallRejected;
+            log(
+              jobRef,
+              'info',
+              `[${source.label}] "${keyword}" 第 ${page + 1} 页有 ${smallRejected} 条已知小于 ${settings.minResolution}px，已跳过（未下载）`
             );
           }
           const postFailures = Array.isArray(items.postFailures) ? items.postFailures : [];
@@ -1575,7 +1620,11 @@ async function downloadOne(jobRef, item, settings, ingestQueue) {
     jobRef.download.done++;
     jobRef.stats.downloaded++;
     ingestQueue.push({ item, buffer, usedUrl });
+    // 已下载但还没入库：前端用它解释「已下载 305，已保存却只有 45」的差值
+    jobRef.download.ingesting++;
   } catch (err) {
+    // 用户点了停止：在途请求是被我们 abort 掉的，不是源站失败，不该记进失败清单
+    if (jobRef.stopRequested) return;
     noteDownloadFailure(jobRef, item, err);
   }
 }
@@ -1592,6 +1641,7 @@ const DROP_LABELS = {
 
 /** 批量入库的逐条结果回调：把统计与日志更新到任务上（口径与旧逐条 ingest 完全一致） */
 function applyIngestResult(jobRef, item, result) {
+  if (jobRef.download.ingesting > 0) jobRef.download.ingesting--;
   if (result.ok) {
     jobRef.download.saved++;
     jobRef.stats.saved++;
@@ -1632,10 +1682,24 @@ function applyIngestResult(jobRef, item, result) {
 const INGEST_BATCH = CRAWL_LIMITS.INGEST_BATCH;
 
 async function ingestLoop(jobRef, settings, generation, ingestQueue, isClosed) {
+  let stopNoticed = false;
   for (;;) {
-    if (jobRef.stopRequested || generation !== getLibraryGeneration()) {
-      ingestQueue.length = 0; // 中止：未入库的下载结果直接丢弃
+    // 切库必须丢弃：这些 buffer 属于上一个库，写进去会串库
+    if (generation !== getLibraryGeneration()) {
+      ingestQueue.length = 0;
+      jobRef.download.ingesting = 0;
       return;
+    }
+    /**
+     * 用户停止后不再等新下载，但已经下载到内存里的 buffer 要继续入库。
+     * 以前这里直接清空队列：一次中断能丢掉几十张已下完的图，「已下载 796、已保存 88」
+     * 之间的差值有一部分就是这么凭空消失的，下次续采还得重下一遍。
+     */
+    if (jobRef.stopRequested && !stopNoticed) {
+      stopNoticed = true;
+      if (ingestQueue.length) {
+        log(jobRef, 'info', `已停止下载，正在把已下载的 ${ingestQueue.length} 张入库（不再发新请求）`);
+      }
     }
     if (!ingestQueue.length) {
       if (isClosed()) return;
@@ -1671,6 +1735,7 @@ async function ingestLoop(jobRef, settings, generation, ingestQueue, isClosed) {
     } catch (err) {
       // 批量整体异常：逐条按失败统计（与下载失败同一出口）
       for (const e of batch) {
+        if (jobRef.download.ingesting > 0) jobRef.download.ingesting--;
         jobRef.download.failed++;
         jobRef.stats.failed++;
         addFailure(jobRef, {
@@ -1699,7 +1764,7 @@ function finish(jobRef, message, opts = {}) {
   log(
     jobRef,
     'success',
-    `${message}｜候选 ${s.candidates} · 待下载 ${jobRef.download.queued} · 已下载 ${s.downloaded} · 保存 ${s.saved} · 失败 ${s.failed} · 重复 ${s.dropped.duplicate} · 低质 ${
+    `${message}｜候选 ${s.candidates} · 下载队列 ${jobRef.download.queued} · 已下载 ${s.downloaded} · 保存 ${s.saved} · 失败 ${s.failed} · 重复 ${s.dropped.duplicate} · 低质 ${
       s.dropped.lowres + s.dropped.small + s.dropped.format
     } · 知识库过滤 ${s.dropped.aiFilter}${s.deadSkipped ? ` · 跳过死链 ${s.deadSkipped}` : ''}${
       s.deadPrimarySwitched ? ` · 主地址失效改走备用 ${s.deadPrimarySwitched}` : ''
@@ -1707,7 +1772,7 @@ function finish(jobRef, message, opts = {}) {
       s.upscaled ? ` · 去尺寸取大图 ${s.upscaled}` : ''
     }${s.fallbackUsed ? ` · 备用地址救回 ${s.fallbackUsed}` : ''}${
       s.thumbRejected ? ` · 跳过仅占位图 ${s.thumbRejected}` : ''
-    }`
+    }${s.smallRejected ? ` · 预筛已知小图 ${s.smallRejected}` : ''}`
   );
   const retryable = s.failuresRetryable ?? countRetryable(jobRef);
   if (retryable > 0) {

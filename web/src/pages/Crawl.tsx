@@ -283,6 +283,19 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
   const running = !!status?.running;
   const search = status?.search || { total: 0, done: 0, failed: 0 };
   const download = status?.download || { queued: 0, done: 0, active: 0, saved: 0, failed: 0 };
+  /** 已发现但还没处理完的下载（不等于 0 才说明队列在跑，避免把 done/queued 误读成待下载） */
+  const pendingDownloads = Math.max(0, download.queued - download.done);
+  /** 已下载但还在入库（查重 / 画质判定）的张数：解释「已下载 305、已保存 45」的差值 */
+  const ingesting = download.ingesting ?? 0;
+  /** 入库阶段被门槛丢弃的总数：分辨率 / 文件过小 / 格式 / 重复 / 过大 / 知识库低分 */
+  const skippedTotal = stats
+    ? stats.dropped.lowres +
+      stats.dropped.small +
+      stats.dropped.format +
+      stats.dropped.duplicate +
+      stats.dropped.oversize +
+      stats.dropped.aiFilter
+    : 0;
   const searchPct = search.total ? Math.min(100, (search.done / search.total) * 100) : 0;
   const downloadPct = download.queued ? Math.min(100, (download.done / download.queued) * 100) : 0;
   const phaseText = running
@@ -529,6 +542,9 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
                 <div className="progress-track sm" style={{ marginTop: 4 }}>
                   <div className="progress-fill" style={{ width: `${downloadPct}%` }} />
                 </div>
+                <div className="counter-sub" style={{ marginTop: 2 }}>
+                  待下载 {pendingDownloads}
+                </div>
               </div>
             </div>
             <div className="crawl-phase">
@@ -541,15 +557,15 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
                     <span className="crawl-phase-fail">· {i18n.t('kf6a3b2c1')} {download.failed}</span>
                   )}
                 </div>
-                <div className="progress-track sm" style={{ marginTop: 4 }}>
-                  <div
-                    className="progress-fill"
-                    style={{
-                      width: `${download.queued ? (download.saved / download.queued) * 100 : 0}%`,
-                      background: 'var(--ok, #2ea043)',
-                    }}
-                  />
-                </div>
+                {ingesting > 0 ? (
+                  <div className="counter-sub" style={{ marginTop: 2 }}>
+                    入库中 {ingesting}
+                  </div>
+                ) : (
+                  <div className="counter-sub" style={{ marginTop: 2 }}>
+                    已下载 {download.done} · 跳过 {skippedTotal}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -577,8 +593,16 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
               <div className="v" style={{ color: 'var(--ok)' }}>{download.saved}</div>
             </div>
             <div className="counter">
-              <div className="k">{i18n.t('k33e3c0d2')}</div>
-              <div className="v" style={{ color: 'var(--warn)' }}>{stats?.dropped?.duplicate ?? 0}</div>
+              <div className="k">{i18n.t('k92636e8c')}</div>
+              <div className="v" style={{ color: 'var(--warn)' }}>{skippedTotal}</div>
+              <div className="counter-sub">
+                分辨率 {stats?.dropped?.lowres ?? 0} · 过小 {stats?.dropped?.small ?? 0} · 重复{' '}
+                {stats?.dropped?.duplicate ?? 0}
+                {!!stats?.dropped?.aiFilter && ` · 低质 ${stats.dropped.aiFilter}`}
+                {!!stats?.dropped?.format && ` · 格式 ${stats.dropped.format}`}
+                {!!stats?.dropped?.oversize && ` · 过大 ${stats.dropped.oversize}`}
+                {!!stats?.smallRejected && ` · 预筛 ${stats.smallRejected}`}
+              </div>
             </div>
             <div className="counter">
               <div className="k">{i18n.t('kacd5cb84')}</div>

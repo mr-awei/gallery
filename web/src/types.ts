@@ -480,6 +480,8 @@ export interface CrawlStats {
   detailUpgraded?: number;
   /** 只有 300×300 占位图且没有来源页可挖、直接跳过的条数 */
   thumbRejected?: number;
+  /** 列表里已知分辨率不达标、未下载就跳过的候选数 */
+  smallRejected?: number;
   dropped: { lowres: number; small: number; format: number; duplicate: number; oversize: number; aiFilter: number };
 }
 
@@ -525,7 +527,7 @@ export interface CrawlStatus {
   pages: number;
   current: { keyword: string; source: string; page: number } | null;
   search: { total: number; done: number; failed: number };
-  download: { queued: number; done: number; active: number; saved: number; failed: number };
+  download: { queued: number; done: number; active: number; saved: number; failed: number; ingesting?: number };
   stats: CrawlStats | null;
   failures: CrawlFailure[];
   failureCount: number;
