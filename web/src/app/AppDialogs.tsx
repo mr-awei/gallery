@@ -7,6 +7,7 @@ import CommandPalette, { type PaletteCommand } from '../components/CommandPalett
 import CreateLibraryDialog from '../components/CreateLibraryDialog';
 import DeleteReasonDialog from '../components/DeleteReasonDialog';
 import DialogHost from '../components/Dialogs';
+import EnhanceProgress from '../components/EnhanceProgress';
 import ErrorBoundary from '../components/ErrorBoundary';
 import ExportGalleryDialog from '../components/ExportGalleryDialog';
 import FolderAppearanceDialog from '../components/FolderAppearanceDialog';
@@ -22,7 +23,7 @@ import StackViewer from '../components/StackViewer';
 import TagMetaDialog from '../components/TagMetaDialog';
 import type { LightboxState } from '../hooks/useLightbox';
 import type { useAppUiState } from '../hooks/useAppUiState';
-import type { Filters, FolderNode, ImageItem, Library, Stats, TagNode, View } from '../types';
+import type { Filters, FolderNode, ImageItem, EnhanceJobStatus, Library, Stats, TagNode, View } from '../types';
 import type { DialogState } from './useDialogState';
 import type { LoadGallery } from './types';
 import i18n from '../i18n';
@@ -62,6 +63,12 @@ type Props = {
   lockFolderId: number | null;
   lockFolder: FolderNode | null;
   enhancingId: number | null;
+  /** 后台增强任务快照（进度条数据源） */
+  enhanceJob: EnhanceJobStatus | null;
+  /** 增强失败原因：留在进度卡上，直到用户关闭 */
+  enhanceError: string;
+  cancelEnhance: () => void;
+  dismissEnhanceError: () => void;
   pageRef: MutableRefObject<number>;
   load: LoadGallery;
   refreshStats: () => void;
@@ -102,6 +109,7 @@ export default function AppDialogs(props: Props) {
     activeFolder, onboarding, tourOpen, pendingDelete, confirmDelete, rsTarget, setRsTarget,
     paletteCommands, lockFolderId, lockFolder, enhancingId, pageRef, load, refreshStats, openItem,
     revealGalleryItem, toggleFavorite, saveTags, requestDelete, setWallpaper, enhanceOne, patchItem,
+    enhanceJob, enhanceError, cancelEnhance, dismissEnhanceError,
     download, setAnnotationCounts, setFolders, setTags, setTagGroups, setSelected, setView, setFolderId,
     setLb, setPeopleFocus, setPendingDelete, setLockFolderId, onFiltersChange, finishTour,
     finishOnboarding, onLibraryCreated, showToast,
@@ -234,6 +242,14 @@ export default function AppDialogs(props: Props) {
           </Suspense>
         </ErrorBoundary>
       )}
+
+      {/* 增强 / 去模糊进度：从灯箱、卡片或批量入口发起的后台任务都在这一个卡片里看进度 */}
+      <EnhanceProgress
+        job={enhanceJob}
+        error={enhanceError}
+        onCancel={cancelEnhance}
+        onDismiss={dismissEnhanceError}
+      />
 
       {pendingDelete && (
         <DeleteReasonDialog

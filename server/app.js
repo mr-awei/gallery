@@ -971,6 +971,16 @@ export function buildApp({ desktop = false } = {}) {
   );
 
   /** 物理旋转图片（写回原文件），其他软件打开即为旋转后效果 */
+  /**
+   * 单张详情：后台增强任务（/api/enhance/job/start）完成后，前端用它重新取这一张的
+   * 尺寸 / 缩略图 / 预览版本号；以前增强结果只从同步接口返回，走任务就更新不了灯箱。
+   */
+  app.get('/api/images/:id', (req, res) => {
+    const row = lib.getVisibleImage(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: '图片不存在' });
+    res.json({ ok: true, item: lib.toDTO(row) });
+  });
+
   /* 已读标记（大图预览时调用，用于「未看过」筛选） */
   app.post(
     '/api/images/:id/viewed',

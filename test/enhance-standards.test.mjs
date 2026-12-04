@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENHANCE_STANDARDS, getStandardResolution } from '../server/lib/enhance-standards.js';
+import { formatFitError } from '../server/lib/detail-finish.js';
 
 test('480P / 720P 已移除', () => {
   assert.equal(ENHANCE_STANDARDS['480p'], undefined);
@@ -37,4 +38,12 @@ test('自定义按宽高比收敛到 8K+', () => {
     width: 3840,
     height: 2160,
   });
+});
+
+test('WebP 单边 16383px 上限：提前报可读错误，放得下不拦', () => {
+  // 1456×3151 的竖图选 8K：按宽度放大后长边会到 16621，超出 libwebp 上限
+  assert.match(formatFitError('webp', 7680, 16621), /超出 WEBP 单边 16383px/);
+  assert.match(formatFitError('webp', 7680, 16621), /转成 JPEG/);
+  assert.equal(formatFitError('webp', 7680, 16383), '');
+  assert.equal(formatFitError('jpeg', 7680, 16621), '');
 });

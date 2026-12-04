@@ -31,6 +31,8 @@ export const enhanceAPI = {
       { method: 'POST', body: JSON.stringify({ service }) }
     ),
   enhanceJob: () => request<EnhanceJobStatus>('/api/enhance/job'),
+  /** 单张详情：后台增强任务结束后重新取这一张（尺寸/缩略图已变） */
+  image: (id: number) => request<{ ok: boolean; item: ImageItem }>('/api/images/' + id),
   enhanceJobStart: (ids: number[], model: string, standard?: string) =>
     request<{ ok: boolean } & EnhanceJobStatus>('/api/enhance/job/start', {
       method: 'POST',

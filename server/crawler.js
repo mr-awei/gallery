@@ -1282,7 +1282,7 @@ async function runJob(jobRef, settings) {
             'info',
             `[${source.label}] "${keyword}" 第 ${page + 1} 页：候选 ${items.length} 张，新增 ${fresh} 张${
               dead ? `，跳过已知死链 ${dead} 条` : ''
-            }${deadPrimary ? `，主地址失效改走备用 ${deadPrimary} 条` : ''}，校验剔除 ${rejected.length} 条（待下载 ${queue.length}）`
+            }${deadPrimary ? `，主地址失效改走备用 ${deadPrimary} 条` : ''}，校验剔除 ${rejected.length} 条（下载队列 ${queue.length}）`
           );
         } catch (err) {
           jobRef.search.done++;
@@ -1761,12 +1761,22 @@ function finish(jobRef, message, opts = {}) {
   jobRef.phase = 'done';
   jobRef.endedAt = new Date().toISOString();
   const s = jobRef.stats;
+  /**
+   * 采集结束先给一份能逐项对账的总结：搜索 / 候选 / 下载 / 入库各多少，
+   * 跳过按原因拆开。以前只写「低质 N」，用户看不出重复、分辨率、评分各占多少。
+   */
+  const droppedTotal = Object.values(s.dropped).reduce((a, b) => a + b, 0);
+  const downloadFailed = Object.values(s.failedByReason || {}).reduce((a, b) => a + b, 0);
+  const ingestFailed = Math.max(0, jobRef.download.failed - downloadFailed);
+  const seenSkipped = Math.max(0, s.candidates - s.newCandidates - (s.deadSkipped || 0));
   log(
     jobRef,
     'success',
-    `${message}｜候选 ${s.candidates} · 下载队列 ${jobRef.download.queued} · 已下载 ${s.downloaded} · 保存 ${s.saved} · 失败 ${s.failed} · 重复 ${s.dropped.duplicate} · 低质 ${
-      s.dropped.lowres + s.dropped.small + s.dropped.format
-    } · 知识库过滤 ${s.dropped.aiFilter}${s.deadSkipped ? ` · 跳过死链 ${s.deadSkipped}` : ''}${
+    `${message}｜搜索 ${jobRef.search.done}/${jobRef.search.total} 页（失败 ${jobRef.search.failed}）· 候选 ${s.candidates}（新增 ${s.newCandidates}${
+      seenSkipped ? ` · 已采过 ${seenSkipped}` : ''
+    }）· 下载成功 ${s.downloaded} · 下载失败 ${downloadFailed} · 保存 ${s.saved} · 跳过 ${droppedTotal}（重复 ${s.dropped.duplicate} · 分辨率 ${s.dropped.lowres} · 文件过小 ${s.dropped.small} · 评分过低 ${s.dropped.aiFilter} · 格式 ${s.dropped.format} · 过大 ${s.dropped.oversize}）${
+      ingestFailed ? ` · 入库失败 ${ingestFailed}` : ''
+    }${s.deadSkipped ? ` · 跳过死链 ${s.deadSkipped}` : ''}${
       s.deadPrimarySwitched ? ` · 主地址失效改走备用 ${s.deadPrimarySwitched}` : ''
     }${s.detailUpgraded ? ` · 详情页取到更大原图 ${s.detailUpgraded}` : ''}${
       s.upscaled ? ` · 去尺寸取大图 ${s.upscaled}` : ''

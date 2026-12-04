@@ -21,7 +21,7 @@ import { classifyImage, cachedContent } from './content-detect.js';
 import * as deblur from './deblur.js';
 import { measureDegradation, bytesPerPixel } from './degrade.js';
 import { planEnhance, planFinish } from './enhance-plan.js';
-import { withDetailFinish, encode } from './detail-finish.js';
+import { withDetailFinish, encode, formatFitError } from './detail-finish.js';
 import { tiledUpscale } from './ai-tiled.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
@@ -59,6 +59,15 @@ function assertTargetFeasible(w, h) {
         `（约 ${(MEMORY_GUARD_PIXELS / 1e6).toFixed(0)} 百万像素，这是内存保护，不是画质限制），请调低目标分辨率`
     );
   }
+}
+
+/**
+ * 目标尺寸超出原图编码格式的单边上限时提前报错。
+ * 具体上限与文案见 detail-finish.js 的 formatFitError（WebP 单边 16383px）。
+ */
+function assertFormatFits(format, w, h) {
+  const msg = formatFitError(format, w, h);
+  if (msg) throw new Error(msg);
 }
 
 /**
@@ -195,6 +204,7 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   const newW = Math.round(curW * needed);
   const newH = Math.round(curH * needed);
   assertTargetFeasible(newW, newH);
+  assertFormatFits(format, newW, newH);
   const kernel = /** @type {keyof import('sharp').KernelEnum} */ (String(model.kernel || 'lanczos3'));
   /**
    * 高画质（4K/8K）分多轮小倍率渐进放大：单轮 lanczos 一次拉 4 倍会把边缘糊成一片，
@@ -267,6 +277,7 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress, fin
     Math.round(curW * needed),
     Math.round(curH * needed)
   );
+  assertFormatFits(format, Math.round(curW * needed), Math.round(curH * needed));
 
   const tmpOut = `${row.abs_path}.sr-out.png`;
   try {
@@ -583,6 +594,8 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
   if (plan.noop) return unchangedResult(row);
   // 超内存保护线时带着具体数字报错（plan.outW/outH 就是写回后的最终尺寸）
   assertTargetFeasible(plan.outW, plan.outH);
+  // 目标长边超过原图格式上限（如 WebP 16383px）时，别等 AI 跑完再在编码阶段才失败
+  assertFormatFits(format, plan.outW, plan.outH);
 
   const tmps = [];
   try {

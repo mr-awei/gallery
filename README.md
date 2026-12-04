@@ -2,7 +2,7 @@
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.41-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.42-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)

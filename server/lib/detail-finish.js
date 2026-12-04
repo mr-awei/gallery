@@ -13,6 +13,27 @@
  */
 import sharp from 'sharp';
 
+/**
+ * 各编码格式的单边像素上限（只列真的会撞墙的）：
+ * - WebP / libwebp：单边最多 16383px，16384 起 sharp 直接报
+ *   「Processed image is too large for the WebP format」；
+ * - JPEG：65535px，实际碰不到，不设防。
+ * 增强前用 formatFitError 预检：否则要等 AI 超分全部跑完、最后编码时才失败。
+ */
+export const FORMAT_MAX_SIDE = { webp: 16383 };
+
+/** 目标尺寸超出编码格式上限时返回可读的错误文案；放得下返回空串 */
+export function formatFitError(format, w, h) {
+  const f = String(format || '').toLowerCase();
+  const max = FORMAT_MAX_SIDE[f];
+  if (!max || (w <= max && h <= max)) return '';
+  return (
+    `目标 ${w}×${h} 超出 ${f.toUpperCase()} 单边 ${max}px 上限：` +
+    `原图是 ${f.toUpperCase()}，竖图按目标宽度放大会把长边推到 ${Math.max(w, h)}px，文件无法保存。` +
+    `请改选更低的画质目标，或先把原图转成 JPEG 再增强`
+  );
+}
+
 /** 强度 → USM 参数（纯函数，便于单测与调参） */
 export function sharpenParams(strength = 1) {
   const s = Math.max(0, Math.min(2, Number(strength) || 0));

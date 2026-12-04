@@ -67,6 +67,16 @@ const LEVEL_LABEL: Record<LogLevel, string> = {
   error: '错误',
 };
 
+/** 采集总结里的一行：左标签右数字，0 也照实列出来 */
+function SumRow({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'ok' | 'warn' }) {
+  return (
+    <div className="crawl-summary-row">
+      <span>{label}</span>
+      <b className={tone}>{value}</b>
+    </div>
+  );
+}
+
 export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info' | 'error') => void }) {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -298,6 +308,19 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
     : 0;
   const searchPct = search.total ? Math.min(100, (search.done / search.total) * 100) : 0;
   const downloadPct = download.queued ? Math.min(100, (download.done / download.queued) * 100) : 0;
+  /** 候选里「库里已有 / 本轮前面出现过」而跳过的部分（候选 = 新增 + 死链 + 已采过） */
+  const seenSkipped = stats
+    ? Math.max(0, stats.candidates - stats.newCandidates - (stats.deadSkipped ?? 0))
+    : 0;
+  /** 下载成功：done 里还包含下载失败，真正拿到图的看 downloaded */
+  const downloadOk = stats?.downloaded ?? Math.max(0, download.done - download.failed);
+  /** 下载失败按原因汇总（入库失败不在这张表里，单独算） */
+  const failReasons = Object.entries(stats?.failedByReason ?? {})
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const downloadFail = failReasons.reduce((sum, [, n]) => sum + n, 0);
+  /** 入库批量异常的失败：download.failed 里除去下载失败的部分 */
+  const ingestFailed = Math.max(0, download.failed - downloadFail);
   const phaseText = running
     ? status?.current
       ? i18n.t('k39158c8e', { p0: status.current.keyword, p1: status.current.source, p2: status.current.page })
@@ -628,6 +651,64 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
               注意：本次有 {stats.clipCheckFailed} 张图的向量查重没跑成
               {stats.clipCheckError ? `（${stats.clipCheckError}）` : ''}，只做了 pHash 查重 ——
               这些图可能与库里已有素材重复。
+            </div>
+          )}
+
+          {/* 采集总结：结束后把每一项都摊开，避免「下载很多、保存很少」看不出账 */}
+          {!running && stats && (
+            <div className="crawl-summary">
+              <div className="crawl-summary-title">
+                本次采集总结
+                {status?.endedAt && (
+                  <span className="muted">
+                    结束于 {new Date(status.endedAt).toLocaleTimeString('zh-CN', { hour12: false })}
+                  </span>
+                )}
+              </div>
+              <div className="crawl-summary-grid">
+                {/* 「只重采失败项」没有搜索阶段（total=0）：不占一列 0/0 */}
+                {search.total > 0 && (
+                  <div className="crawl-summary-col">
+                    <h5>① 搜索</h5>
+                    <SumRow label="搜索完成" value={`${search.done} / ${search.total} 页`} />
+                    <SumRow label="搜索失败页" value={search.failed} tone={search.failed ? 'warn' : undefined} />
+                    <SumRow label="候选图片" value={stats.candidates} />
+                    <SumRow label="新增候选" value={stats.newCandidates} />
+                    <SumRow label="已采过跳过" value={seenSkipped} />
+                    <SumRow label="已知死链跳过" value={stats.deadSkipped ?? 0} />
+                    <SumRow label="占位图跳过" value={stats.thumbRejected ?? 0} />
+                    <SumRow label="小图预筛跳过" value={stats.smallRejected ?? 0} />
+                    <SumRow label="字段校验剔除" value={stats.rejected ?? 0} />
+                  </div>
+                )}
+                <div className="crawl-summary-col">
+                  <h5>② 下载</h5>
+                  <SumRow label="下载成功" value={downloadOk} tone="ok" />
+                  <SumRow label="下载失败" value={downloadFail} tone={downloadFail ? 'warn' : undefined} />
+                  <SumRow label="备用地址救回" value={stats.fallbackUsed ?? 0} />
+                  <SumRow label="详情页取回原图" value={stats.detailUpgraded ?? 0} />
+                  <SumRow label="去尺寸取大图" value={stats.upscaled ?? 0} />
+                  <SumRow label="主地址失效换备用" value={stats.deadPrimarySwitched ?? 0} />
+                </div>
+                <div className="crawl-summary-col">
+                  <h5>③ 入库</h5>
+                  <SumRow label="采集成功（保存）" value={download.saved} tone="ok" />
+                  <SumRow label="重复跳过" value={stats.dropped.duplicate} />
+                  <SumRow label="分辨率过低" value={stats.dropped.lowres} />
+                  <SumRow label="文件过小" value={stats.dropped.small} />
+                  <SumRow label="知识库评分过低" value={stats.dropped.aiFilter} />
+                  <SumRow label="格式不支持" value={stats.dropped.format} />
+                  <SumRow label="文件过大" value={stats.dropped.oversize} />
+                  <SumRow label="入库失败" value={ingestFailed} tone={ingestFailed ? 'warn' : undefined} />
+                  {ingesting > 0 && <SumRow label="仍在入库" value={ingesting} tone="warn" />}
+                </div>
+              </div>
+              {failReasons.length > 0 && (
+                <div className="crawl-summary-fails">
+                  失败原因：{failReasons.map(([k, n]) => `${FAIL_LABEL[k] || k} ${n}`).join(' · ')}
+                  {retryableCount > 0 ? ` · 其中可重试 ${retryableCount}` : ''}
+                </div>
+              )}
             </div>
           )}
 

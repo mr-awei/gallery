@@ -257,7 +257,15 @@ export default function App() {
   });
 
   // effect 25：读取默认增强模型（大图预览里的「画质增强」用它）
-  const { enhancingId, enhanceOne } = useEnhance({ patchItem, refreshStats, showToast });
+  const {
+    enhancingId,
+    enhanceOne,
+    enhanceMany,
+    enhanceJob,
+    enhanceError,
+    cancelEnhance,
+    dismissEnhanceError,
+  } = useEnhance({ patchItem, refreshStats, showToast, reload: () => void load(1, true) });
 
   /* ------------------------- 锐化 / 去模糊（独立入口） ------------------------- */
   // 灯箱、列表卡片、顶栏右上角三个入口都汇聚到这里：用户不必先想到「放大」才找到去模糊
@@ -289,20 +297,11 @@ export default function App() {
     async (model: string) => {
       const list = deblurItems || [];
       if (!list.length) return;
-      if (list.length === 1) {
-        await enhanceOne(list[0], undefined, model);
-        return;
-      }
-      try {
-        const r = await api.enhanceBatch(list.map((x) => x.id), model);
-        showToast(i18n.t('k6c2cfeab', { p0: r.success }));
-        await load(1, true);
-        refreshStats();
-      } catch (err) {
-        showToast((err as Error).message, 'error');
-      }
+      // 单张 / 多张都走后台增强任务：进度、阶段、取消、失败原因统一由进度卡呈现，
+      // 以前多张走同步 enhanceBatch，界面上完全没有进度
+      await enhanceMany(list, undefined, model);
     },
-    [deblurItems, enhanceOne, load, refreshStats, showToast]
+    [deblurItems, enhanceMany]
   );
 
   // 点击菜单外部收起工具下拉
@@ -589,6 +588,10 @@ export default function App() {
         requestDelete={requestDelete}
         setWallpaper={setWallpaper}
         enhanceOne={enhanceOne}
+        enhanceJob={enhanceJob}
+        enhanceError={enhanceError}
+        cancelEnhance={cancelEnhance}
+        dismissEnhanceError={dismissEnhanceError}
         patchItem={patchItem}
         download={download}
         setAnnotationCounts={setAnnotationCounts}

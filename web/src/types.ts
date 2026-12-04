@@ -482,6 +482,8 @@ export interface CrawlStats {
   thumbRejected?: number;
   /** 列表里已知分辨率不达标、未下载就跳过的候选数 */
   smallRejected?: number;
+  /** 搜索结果字段校验未通过、被剔除的条数 */
+  rejected?: number;
   dropped: { lowres: number; small: number; format: number; duplicate: number; oversize: number; aiFilter: number };
 }
 
