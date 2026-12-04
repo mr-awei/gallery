@@ -628,7 +628,9 @@ try {
   // 搜索要认路径与夹名：用户记得的是「那张在 43388 这个夹里」，而目录名 / 夹名
   // 既不在 title 也不在 tags 里（实报：多层目录深层的图，搜夹名 0 张）。
   if (imageId) {
-    const detail = await (await fetch(`${BASE}/api/images/${imageId}`, auth)).json();
+    const detailRaw = await (await fetch(`${BASE}/api/images/${imageId}`, auth)).json();
+    // 详情接口是 { ok, item }；老版本返回裸 DTO，两种都接
+    const detail = detailRaw?.item || detailRaw;
     const parentDir =
       String(detail?.path || '')
         .replace(/\\/g, '/')
@@ -688,7 +690,11 @@ try {
     }
   }
 
-  const getImage = async (id) => (await fetch(`${BASE}/api/images/${id}`, auth)).json();
+  const getImage = async (id) => {
+    const r = await (await fetch(`${BASE}/api/images/${id}`, auth)).json();
+    // 详情接口是 { ok, item }；老版本返回裸 DTO，两种都接
+    return r?.item || r;
+  };
   const readTags = (img) => (Array.isArray(img?.tags) ? img.tags.join(',') : String(img?.tags || ''));
   const latestOp = async (op) => {
     const list = await (await fetch(`${BASE}/api/ops?limit=20`, auth)).json();

@@ -1,5 +1,20 @@
 ﻿﻿﻿﻿﻿﻿# 📝 更新日志
 
+## v1.2.45 — 2026-12-04
+
+### 🐞 修复
+
+- **画质增强完成后灯箱不刷新、提示「该图已是 0×0，无需增强」**：`GET /api/images/:id` 在 `server/app.js` 里注册了两次 —— 前面一条老的「裸 DTO」路由把 v1.2.42 新增的 `{ ok, item }` 包装路由挡住（Express 取第一个匹配），前端 `const { item } = await api.image(id)` 解构到 `undefined`，于是不执行 `patchItem`，尺寸 / 缩略图 / 原图都停在增强前，提示只能显示 0×0。删除重复路由，保留包装版（顺带用 `getVisibleImage`，不会把回收站里的图当详情返回）。
+- **连带修复**：格式转换「覆盖」完成后灯箱与列表缩略图不更新 —— 同一接口同样取不到 `item`（`onReplaceItem(r.item)` 传的是 undefined）。
+
+### 🧪 质量
+
+- 单测 736/736、lint 309 文件 0 错误、四路 typecheck 与构建通过。
+
+### 📦 发布物
+
+- `TuKu-Setup-1.2.45.exe`、`latest.yml`、`.exe.blockmap`；GitHub Release `v1.2.45`
+
 ## v1.2.44 — 2026-12-04
 
 ### 🐞 修复

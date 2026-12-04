@@ -737,15 +737,6 @@ export function buildApp({ desktop = false } = {}) {
     })
   );
 
-  app.get(
-    '/api/images/:id',
-    asyncRoute(async (req, res) => {
-      const row = lib.getImage(Number(req.params.id));
-      if (!row) return res.status(404).json({ error: '图片不存在' });
-      res.json(lib.toDTO(row));
-    })
-  );
-
   // 找出与某张图相似的其他图（CLIP 余弦，阈值可调；缺特征时现算并入库）
   app.get(
     '/api/images/:id/similar',
@@ -974,10 +965,14 @@ export function buildApp({ desktop = false } = {}) {
     })
   );
 
-  /** 物理旋转图片（写回原文件），其他软件打开即为旋转后效果 */
   /**
    * 单张详情：后台增强任务（/api/enhance/job/start）完成后，前端用它重新取这一张的
    * 尺寸 / 缩略图 / 预览版本号；以前增强结果只从同步接口返回，走任务就更新不了灯箱。
+   *
+   * 注意：这里必须是 `/api/images/:id` 唯一的 GET 注册。历史上前面还留着一个返回裸 DTO
+   * 的同路径路由，Express 按注册顺序取第一个，导致这个包装版从来没生效：
+   * 前端 `{ item } = await api.image(id)` 解构出 undefined → 增强完成后灯箱不刷新、
+   * 提示还会显示「该图已是 0×0，无需增强」。
    */
   app.get('/api/images/:id', (req, res) => {
     const row = lib.getVisibleImage(Number(req.params.id));
@@ -994,13 +989,6 @@ export function buildApp({ desktop = false } = {}) {
       res.json({ ok: true, item: lib.markViewed(id) });
     })
   );
-
-
-
-
-
-
-
 
   /* 未知接口一律回 JSON：不写这条的话，/api/typo 会掉进前端托管的 404 或 HTML 兜底，
      前端 request() 解析 JSON 失败，只能给用户「请求失败 404 / 返回了无效数据」这种没法排查的提示 */
