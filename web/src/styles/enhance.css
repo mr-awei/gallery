@@ -1,0 +1,166 @@
+/* 画质增强 —— 自 styles.css 机械拆分（原第 1070–1191 行）；import 顺序见 styles.css 入口 */
+
+/* ------------------------------- 画质增强 ------------------------------- */
+.tag-pill.warn {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--warn);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+}
+.tag-pill.ok {
+  background: rgba(74, 222, 128, 0.14);
+  color: var(--ok);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+}
+
+/* 「已增强」标识：卡片徽章 + 大图预览里的说明 */
+.tag-pill.enhanced {
+  background: rgba(255, 77, 141, 0.32);
+  color: #fff;
+  border: 1px solid rgba(255, 77, 141, 0.55);
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.enhanced-tag {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+  color: #ff8ab0;
+  background: rgba(255, 77, 141, 0.14);
+  border: 1px solid rgba(255, 77, 141, 0.32);
+  white-space: nowrap;
+}
+
+.enh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+}
+.enh-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.enh-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  background: rgba(0, 0, 0, 0.25);
+}
+.enh-card .enh-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.enh-card .enh-arrow {
+  color: var(--muted);
+  font-size: 13px;
+}
+.enh-card .btn {
+  margin: 0 10px 10px;
+}
+.enh-progress {
+  height: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.enh-progress > div {
+  height: 100%;
+  background: var(--gradient);
+  transition: width 0.3s ease;
+}
+
+/* 当前这张图的进度：比整批进度细一档并换色，避免两个条被看成同一个 */
+.enh-progress.enh-progress-sub {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.enh-progress.enh-progress-sub > div {
+  background: linear-gradient(90deg, #4ade80, #38bdf8);
+}
+
+/* 任务卡里的决策 chips：第几张 / 内容类型 / 模型 / 补细节 / 两级流程 / 已耗时 */
+.enh-job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.enh-plan-chip {
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.enh-plan-chip.ok {
+  color: var(--ok);
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+.enh-plan-chip.warn {
+  color: var(--warn);
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.3);
+}
+.enh-job-time {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 常用免费服务预设卡片 */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.preset-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.preset-card:hover {
+  border-color: var(--border-strong);
+}
+.preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.preset-head .tag-pill {
+  background: var(--panel-strong);
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.preset-card .btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}

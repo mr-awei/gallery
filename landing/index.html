@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>图库 TuKu · 原图只留在你自己的硬盘</title>
+<meta name="description" content="图库 TuKu 是本地优先的素材管理工具：多源采集、pHash 与 CLIP 去重、AI 超分到 8K+、水印相框、人脸聚类、时间线与局域网投送，全部离线可用。" />
+<meta name="theme-color" content="#f6f2ec" />
+<meta property="og:title" content="图库 TuKu · 原图只留在你自己的硬盘" />
+<meta property="og:description" content="本地优先的素材管理工具，多源采集、去重、AI 超分与分享，全程不联网也能用。" />
+<meta property="og:type" content="website" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f6f2ec'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23c8471c' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%23c8471c'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="page-glow" aria-hidden="true"></div>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="图库 TuKu 首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.2" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-text">图库 <em>TuKu</em></span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#features">功能</a>
+      <a href="features.html">功能详解</a>
+      <a href="#flow">流程</a>
+      <a href="#notes">注意</a>
+      <a href="#specs">运行环境</a>
+      <a href="#faq">问答</a>
+    </nav>
+    <a class="btn btn-small dl-desktop" href="downloads/TuKu-Setup-1.2.42.exe" download>下载</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot"></span>Windows 10 / 11 · 完全本地运行</p>
+      <h1>你的原图，<br /><span class="accent">只留在你自己的硬盘</span>。</h1>
+      <p class="lede">
+        图库 TuKu 是本地优先的素材管理工具。多源采集、查重、AI 超分、水印相框、人脸聚类与时间线，
+        全部跑在这台电脑上——不登录、不上传，断网照常工作。
+      </p>
+      <div class="hero-actions">
+        <a class="btn dl-desktop" href="downloads/TuKu-Setup-1.2.42.exe" download>下载 Windows 版</a>
+        <a class="btn btn-ghost" href="#features">看看它能做什么</a>
+      </div>
+      <ul class="hero-meta">
+        <li>无需账号</li>
+        <li>离线可用</li>
+        <li>原文件不改动</li>
+      </ul>
+    </div>
+
+    <div class="hero-visual" aria-hidden="true">
+      <div class="app-window" id="appWindow">
+        <div class="app-chrome">
+          <span class="lights"><i></i><i></i><i></i></span>
+          <span class="app-title">图库 · 素材库</span>
+          <span class="app-search">搜索 颜色 / 内容 / 以图搜图</span>
+        </div>
+        <div class="app-body">
+          <aside class="app-side">
+            <span class="side-item is-active">全部图片</span>
+            <span class="side-item">最近导入</span>
+            <span class="side-item">人物</span>
+            <span class="side-item">时间线</span>
+            <span class="side-item">待打标</span>
+            <span class="side-label">来源</span>
+            <span class="side-item">本地文件夹</span>
+            <span class="side-item">Wallhaven</span>
+          </aside>
+          <div class="app-main">
+            <div class="app-tools">
+              <span class="chip is-on">全部</span>
+              <span class="chip">4K+</span>
+              <span class="chip">暖色</span>
+              <span class="chip">已去重</span>
+            </div>
+            <div class="tiles">
+              <span class="tile t1"></span>
+              <span class="tile t2"></span>
+              <span class="tile t3"></span>
+              <span class="tile t4"></span>
+              <span class="tile t5"></span>
+              <span class="tile t6"></span>
+              <span class="tile t7"></span>
+              <span class="tile t8"></span>
+              <span class="tile t9"></span>
+            </div>
+          </div>
+        </div>
+        <div class="float-card">
+          <span class="float-tag">画质增强</span>
+          <strong>3840 × 2160</strong>
+          <span class="float-arrow">→</span>
+          <strong class="accent">7680 × 4320</strong>
+          <span class="float-note">Swin2SR 分块推理 · 未缩图</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sources" aria-label="支持的采集来源">
+    <span class="sources-label">一处收齐</span>
+    <div class="marquee">
+      <div class="marquee-track">
+        <span>必应图片</span><span>百度图片</span><span>搜狗图片</span><span>360 图片</span>
+        <span>堆糖</span><span>Wallhaven</span><span>Wikimedia</span><span>豆瓣</span><span>贴吧</span><span>本地文件夹</span>
+        <span>必应图片</span><span>百度图片</span><span>搜狗图片</span><span>360 图片</span>
+        <span>堆糖</span><span>Wallhaven</span><span>Wikimedia</span><span>豆瓣</span><span>贴吧</span><span>本地文件夹</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><strong>8K+</strong><span>超分输出上限</span></div>
+    <div class="stat"><strong>10+</strong><span>采集来源</span></div>
+    <div class="stat"><strong>23 / 20</strong><span>水印与相框</span></div>
+    <div class="stat"><strong>0</strong><span>上传到云端</span></div>
+  </section>
+
+  <section class="section features" id="features">
+    <div class="section-head">
+      <p class="kicker">核心能力</p>
+      <h2>一个图库，<span class="accent">抵得上一整套工具链</span>。</h2>
+      <p class="section-sub">从采集到成品，都在同一个窗口里完成，不用在软件之间搬运文件。</p>
+      <a class="link-more" href="features.html">查看 13 个模块的功能详解 →</a>
+    </div>
+
+    <div class="bento">
+      <article class="card card-wide reveal">
+        <div class="card-text">
+          <span class="card-index">01</span>
+          <h3>先认清画面，再选模型</h3>
+          <p>先看清画面是人物、风景、产品还是文档，再自动挑算法：常规模糊用插值，要补细节用 AI 超分，2K 能推到 8K；细节修复只救糊图，不改分辨率。</p>
+        </div>
+        <div class="ladder" aria-hidden="true">
+          <div class="ladder-row"><span>2K</span><i style="--w: 34%"></i></div>
+          <div class="ladder-row"><span>4K</span><i style="--w: 56%"></i></div>
+          <div class="ladder-row"><span>6K</span><i style="--w: 76%"></i></div>
+          <div class="ladder-row"><span>8K+</span><i style="--w: 100%"></i></div>
+          <p class="ladder-note">批量任务显示当前张进度，随时可停</p>
+        </div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">02</span>
+        <h3>查重不留死角</h3>
+        <p>近似图、同款实物、按描述找图三条路一起走；还能直接从一张图里取色去找同色系素材。</p>
+        <div class="tags"><span>找近似</span><span>找同款</span><span>按描述</span><span>按颜色</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">03</span>
+        <h3>水印与相框</h3>
+        <p>23 种水印样式、20 种相框，支持拍摄信息、本机字体与时间地点选择，批量套用不出错。</p>
+        <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">04</span>
+        <h3>人物自动成册</h3>
+        <p>SCRFD 检测加 ArcFace 聚类，本地把人分好组；封面、改名、合并都在右键里。</p>
+        <div class="faces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">05</span>
+        <h3>时间线即目录</h3>
+        <p>按拍摄时间聚合，月份导航直达；EXIF 缺失的旧图也能重建时间，翻旧素材像翻相册。</p>
+        <div class="timeline" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </article>
+
+      <article class="card card-wide reveal">
+        <div class="card-text">
+          <span class="card-index">06</span>
+          <h3>无限画布与局域网投送</h3>
+          <p>把素材拖进无限画布排 moodboard，便签、形状、模板齐备，直接导出 PNG 或 PDF。手机扫码就能把照片送进图库，也能生成带密码、带时限的只读分享链接。</p>
+        </div>
+        <div class="board" aria-hidden="true">
+          <span class="note n1"></span><span class="note n2"></span><span class="note n3"></span>
+          <span class="wire"></span>
+          <span class="qr"></span>
+        </div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">07</span>
+        <h3>标签与智能文件夹</h3>
+        <p>本地模型给图片打标，按内容类型收口；规则化自动归类，批量打标一步到位。</p>
+        <div class="tags"><span>人物照</span><span>白底图</span><span>截图</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-index">08</span>
+        <h3>插件与自动化</h3>
+        <p>支持白名单脚本插件与本地开放接口，想把图库接进自己的工作流也可以，不影响原有功能。</p>
+        <div class="tags"><span>脚本插件</span><span>本地接口</span><span>自动化</span></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section flow" id="flow">
+    <div class="section-head">
+      <p class="kicker">怎么用</p>
+      <h2>三步，<span class="accent">把仓库搭起来</span>。</h2>
+    </div>
+    <ol class="steps">
+      <li class="step reveal">
+        <span class="step-no">01</span>
+        <h3>指向文件夹</h3>
+        <p>选任意本地目录，增量扫描，缩略图分桶缓存。按尺寸、颜色、来源、评分筛选，瀑布流虚拟滚动不卡。<br /><span class="step-where">入口：侧栏「图库」→ 选择图片文件夹</span></p>
+      </li>
+      <li class="step reveal">
+        <span class="step-no">02</span>
+        <h3>用三种方式找图</h3>
+        <p>以图搜图、取色搜、自然语言描述，结果落在同一批素材上；死链会被记住，主备地址自动切换。<br /><span class="step-where">入口：搜索页，或大图灯箱里的「以图搜图」</span></p>
+      </li>
+      <li class="step reveal">
+        <span class="step-no">03</span>
+        <h3>出成品</h3>
+        <p>一键超分或细节修复，套水印相框，导出、设为壁纸，或生成局域网分享链接给同事。<br /><span class="step-where">入口：侧栏「画质增强」、工具箱「水印」</span></p>
+      </li>
+    </ol>
+    <p class="flow-note reveal">先让索引跑完再筛选；采集先设 3~5 页；增强先拿一张试风格再批量；小更新不用管，换完会提示。</p>
+  </section>
+
+  <section class="section specs" id="specs">
+    <div class="specs-inner">
+      <div class="specs-head">
+        <p class="kicker">运行环境</p>
+        <h2>装完就能用，<span class="accent">不为你上传任何一张图</span>。</h2>
+        <p class="section-sub">AI 模型默认按需下载；没有本地模型时，基础整理、去重与筛选依旧可用。</p>
+      </div>
+      <div class="spec-grid">
+        <div class="spec-item">
+          <h4>平台</h4>
+          <p>Windows 10 / 11 · x64 安装包（NSIS）</p>
+        </div>
+        <div class="spec-item">
+          <h4>AI 模型</h4>
+          <p>按需下载，只在你用到对应功能时才占空间</p>
+        </div>
+        <div class="spec-item">
+          <h4>数据位置</h4>
+          <p>原图与索引都在本机，卸载不删原文件</p>
+        </div>
+        <div class="spec-item">
+          <h4>更新方式</h4>
+          <p>小修后台自动换入并校验，大改走整包安装</p>
+        </div>
+        <div class="spec-item">
+          <h4>安装方式</h4>
+          <p>按用户安装，不需要管理员权限，可自选安装目录</p>
+        </div>
+        <div class="spec-item">
+          <h4>文件关联</h4>
+          <p>jpg / png / webp / heic / tif、mp4 / webm、mp3 / flac 等常见格式</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section docs-teaser" id="notes">
+    <div class="docs-card reveal">
+      <div class="docs-text">
+        <p class="kicker">使用注意</p>
+        <h2>这些事，动手前先知道。</h2>
+        <p class="section-sub">都在设置和提示里写清楚了，但先看一遍能少走弯路。</p>
+      </div>
+      <ol class="docs-list">
+        <li><a href="#faq"><span>01</span>增强会写回原图，写回前自动备份</a></li>
+        <li><a href="#faq"><span>02</span>首次启动要建索引，等它跑完再操作</a></li>
+        <li><a href="#faq"><span>03</span>AI 功能需先下载模型，无独显会慢</a></li>
+        <li><a href="#faq"><span>04</span>采集先设 3~5 页，失败项可单独重采</a></li>
+        <li><a href="#faq"><span>05</span>分享链接重启失效，可设密码与时限</a></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section faq" id="faq">
+    <div class="section-head">
+      <p class="kicker">问答</p>
+      <h2>常见问题</h2>
+    </div>
+    <div class="faq-list">
+      <details class="reveal">
+        <summary>图片会被上传到云端吗？</summary>
+        <p>不会。采集、索引、去重、增强都在本机完成，功能本身不需要账号。只有你主动使用在线采集源或分享链接时，才会有网络请求。</p>
+      </details>
+      <details class="reveal">
+        <summary>没有独立显卡能跑超分吗？</summary>
+        <p>能跑，但没有 GPU 时大图会明显变慢。建议先对少量素材试跑，确认耗时后再批量处理；批量任务可以随时停止。</p>
+      </details>
+      <details class="reveal">
+        <summary>导入后我的原文件会被改动吗？</summary>
+        <p>不会。缩略图、增强结果与索引都写入应用自己的缓存目录，原图只读。卸载应用也不会删除你的素材。</p>
+      </details>
+      <details class="reveal">
+        <summary>支持 macOS 或 Linux 吗？</summary>
+        <p>当前只发布 Windows 10 / 11 x64 安装包。其余平台尚未提供官方构建。</p>
+      </details>
+      <details class="reveal">
+        <summary>为什么首次启动很慢？</summary>
+        <p>首次扫描要为每张图生成缩略图与指纹索引，几千张需要几分钟；之后只做增量检查，新增多少处理多少。</p>
+      </details>
+      <details class="reveal">
+        <summary>内置增强和 AI 超分有什么区别？</summary>
+        <p>内置增强只放大像素，不产生新细节；AI 超分会补出细节，但需要本地模型，有显卡时明显更快。</p>
+      </details>
+      <details class="reveal">
+        <summary>高画质为什么要跑好几轮？</summary>
+        <p>一次从 2K 拉到 8K 会让算法“猜”太多像素，边缘发糊。现在拆成多轮小倍率渐进放大，轮间用无损 PNG 传递，最后一轮才锐化。</p>
+      </details>
+      <details class="reveal">
+        <summary>增强会覆盖原图吗？能撤销吗？</summary>
+        <p>写回前自动留备份，可撤销一步；也可以在设置里开「非破坏性编辑」，只记录操作链、不动原文件。</p>
+      </details>
+      <details class="reveal">
+        <summary>本地模型有多大？</summary>
+        <p>CLIP 图像塔约 150MB、人脸检测 16.9MB、人脸特征 174MB，只在你用到对应功能时才下载。</p>
+      </details>
+      <details class="reveal">
+        <summary>怎么更新？</summary>
+        <p>小修在后台自动换入、重启生效，不需要你点安装；大改走整包更新，由你自行下载安装，安装不掉数据。</p>
+      </details>
+      <details class="reveal">
+        <summary>小更新失败会把应用弄坏吗？</summary>
+        <p>不会。坏包会被隔离，下次启动自动回退到内置版本；连续两次没有正常就绪的包会被判定为坏包。</p>
+      </details>
+      <details class="reveal">
+        <summary>手机连不上局域网投送？</summary>
+        <p>确认手机与电脑在同一 Wi-Fi、应用内已开启局域网访问、防火墙放行端口；设置页有自检可以逐项探测。</p>
+      </details>
+      <details class="reveal">
+        <summary>只读分享链接安全吗？</summary>
+        <p>令牌只存在内存里，重启即失效；可以设密码、有效期、分享范围，以及是否允许对方下载。</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="cta" id="download">
+    <div class="cta-inner reveal">
+      <p class="kicker">开始使用</p>
+      <h2>把素材库，搬回自己家。</h2>
+      <p>Windows 10 / 11 · x64 · 无需注册</p>
+      <div class="cta-actions">
+        <a class="btn dl-desktop" href="downloads/TuKu-Setup-1.2.42.exe" download>下载安装包</a>
+        <a class="btn btn-ghost" href="#notes">使用注意事项</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span class="brand small">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.2" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+      </span>
+      图库 TuKu
+    </span>
+    <p>本地优先的素材管理工具。原图永远留在你自己的硬盘上。</p>
+    <nav class="footer-links" aria-label="页脚导航">
+      <a href="#notes">注意事项</a>
+      <a href="https://github.com/mr-awei/gallery">GitHub</a>
+      <a href="https://gitee.com/mr-awei/gallery">Gitee</a>
+    </nav>
+    <p class="copyright">© 2026 图库 TuKu · 保留所有权利</p>
+  </div>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

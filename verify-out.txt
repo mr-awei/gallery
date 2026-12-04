@@ -1,0 +1,15 @@
+
+> tuku-gallery@1.2.43 verify
+> npm run lint && npm run typecheck && npm run unit && npm run smoke && npm run bench:quick && npm run verify:manual && node scripts/doc-stats.mjs
+
+
+> tuku-gallery@1.2.43 lint
+> eslint . && node scripts/lint.mjs
+
+[lint] 检查 309 个文件：0 个错误（语法 / 类型闸），0 个告警
+
+> tuku-gallery@1.2.43 typecheck
+> node scripts/gen-dto-types.mjs && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.server.json
+
+[dto] 契约一致：toDTO 47 字段 · ImageItem 54 字段 · 已更新 dto.generated.ts
+server/lib/convert.js(25,10): error TS2305: Module '"./undo.js"' has no exported member 'clearEditHistory'.

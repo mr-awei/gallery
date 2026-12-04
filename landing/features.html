@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>功能详解 · 图库 TuKu</title>
+<meta name="description" content="图库 TuKu 功能详解：图库与瀑布流、多源采集、以图搜图、画质增强 2K~8K+、锐化去模糊、水印相框、人物、时间线与地点、智能文件夹、无限画布、壁纸屏保、局域网投送、数据安全。" />
+<meta name="theme-color" content="#f6f2ec" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f6f2ec'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23c8471c' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%23c8471c'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<a class="skip-link" href="#feat-content">跳到正文</a>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="index.html" aria-label="图库 TuKu 首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.2" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-text">图库 <em>TuKu</em></span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="features.html">功能详解</a>
+      <a href="index.html#flow">流程</a>
+      <a href="index.html#notes">注意</a>
+      <a href="index.html#faq">问答</a>
+    </nav>
+    <a class="btn btn-small dl-desktop" href="downloads/TuKu-Setup-1.2.42.exe" download>下载</a>
+  </div>
+</header>
+
+<main class="doc-main" id="feat-content">
+  <header class="doc-hero">
+    <p class="kicker">功能详解</p>
+    <h1>13 个模块，一次讲清。</h1>
+    <p class="doc-meta">每个模块都写清三件事：能做什么、在哪里用、要注意什么。除了采集与在线服务，其余功能断网也能用。</p>
+  </header>
+
+  <div class="doc-layout">
+    <aside class="doc-toc" aria-label="功能目录">
+      <p class="toc-title">模块</p>
+      <ul>
+        <li class="toc-part"><a href="#library">01 图库与瀑布流</a></li>
+        <li class="toc-part"><a href="#crawl">02 多源采集</a></li>
+        <li class="toc-part"><a href="#search">03 以图搜图与检索</a></li>
+        <li class="toc-part"><a href="#enhance">04 画质增强</a></li>
+        <li class="toc-part"><a href="#sharpen">05 锐化与去模糊</a></li>
+        <li class="toc-part"><a href="#watermark">06 水印与相框</a></li>
+        <li class="toc-part"><a href="#face">07 人物与人脸</a></li>
+        <li class="toc-part"><a href="#timeline">08 时间线与地点</a></li>
+        <li class="toc-part"><a href="#tags">09 标签与智能文件夹</a></li>
+        <li class="toc-part"><a href="#canvas">10 无限画布</a></li>
+        <li class="toc-part"><a href="#wallpaper">11 壁纸与屏保</a></li>
+        <li class="toc-part"><a href="#lan">12 局域网投送与分享</a></li>
+        <li class="toc-part"><a href="#data">13 数据安全与回收站</a></li>
+      </ul>
+    </aside>
+
+    <article class="doc-content">
+      <section class="doc-part" id="library">
+        <h2 class="part-title"><span class="part-no">01</span>图库与瀑布流</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>离线</span></div>
+        <p class="feat-lead">把任意本地文件夹交给图库，它只读不改：扫描、缩略图、索引都在后台完成，几万张也能顺着滚。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>指定文件夹增量扫描，新增多少处理多少，不会每次全量重扫。</li>
+          <li>瀑布流虚拟滚动，缩略图带缓存与新鲜度校验，滚动不白屏。</li>
+          <li>按尺寸、颜色、来源、评分、格式筛选；筛选条件可以叠加。</li>
+          <li>大图灯箱自带 1920 预览档；<strong>按住图片约 0.2 秒</strong>临时看原图，松手回到预览；双击放大超过 1.4 倍也会自动切原图。</li>
+          <li>批量选择、打分、收藏、加入清单，多选后统一处理。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「图库」→ 选择图片文件夹，等索引与缩略图建完。</li>
+          <li>顶部筛选条按尺寸 / 颜色 / 来源 / 评分缩小范围。</li>
+          <li>点开图片进灯箱，按住看细节，用工具栏进入增强、编辑或分享。</li>
+        </ol>
+        <blockquote><p>首次导入几千张需要几分钟建索引，属正常；之后只做增量检查。缩略图与大图对不上时，用「设置 → 数据维护 → 重建缩略图」。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="crawl">
+        <h2 class="part-title"><span class="part-no">02</span>多源采集</h2>
+        <div class="tags feat-tags"><span>需要联网</span><span>边搜边下</span></div>
+        <p class="feat-lead">一次输入关键词，同时从多个图站找图，自动挑最大最清晰的那张入库，不用来回切浏览器。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>支持必应、百度、搜狗、360、堆糖、Wallhaven、Wikimedia、豆瓣、贴吧等来源。</li>
+          <li>按「关键词 × 来源 × 页数」抓取，边搜边下载，进度实时显示。</li>
+          <li>自动进详情页取最大图；主地址失效会尝试备用副本，并如实标注是否换过源。</li>
+          <li>死链记忆 30 天，不再反复请求同一个坏地址。</li>
+          <li>下载后自动查重，重复的直接跳过；失败项可<strong>只重采失败项</strong>，不必重搜关键词。</li>
+          <li>默认进「收件箱」，先收后整理，也可以关掉这个习惯。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「采集」→ 输入关键词，勾选来源与页数。</li>
+          <li>开始采集，等任务卡跑完；中间可停。</li>
+          <li>去「收件箱」挑图，打标签或移动到正式文件夹。</li>
+        </ol>
+        <blockquote><p>页数建议先设 3~5 页，太多容易被站点风控。采集是唯一必须联网的模块，其余功能离线可用。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="search">
+        <h2 class="part-title"><span class="part-no">03</span>以图搜图与检索</h2>
+        <div class="tags feat-tags"><span>需下载模型</span><span>本地计算</span></div>
+        <p class="feat-lead">记得画面但想不起文件名，或者手上只有一张截图？三条路都能把图找出来。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li><strong>找近似</strong>：同一张图被改过尺寸、加过水印、转过格式，仍能认出来。</li>
+          <li><strong>找同款</strong>：认的是画面里的实物，换个角度、换背景也能匹配。</li>
+          <li><strong>按描述找</strong>：直接用一句话描述画面内容，不用打标签。</li>
+          <li>翻转、中心裁切过的图也在检索范围内，多视图融合后一起排序。</li>
+          <li>从任意一张图里取色，找出同色系的素材。</li>
+          <li>搜索结果可以继续叠加标签、文件夹、评分筛选。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>搜索页上传或拖入一张图，选择「找近似 / 找同款」。</li>
+          <li>想按描述找，直接在搜索框输入一句话即可。</li>
+          <li>点图片上的取色按钮，选一个颜色继续筛。</li>
+        </ol>
+        <blockquote><p>三类检索依赖本地模型，第一次使用需要下载；没下载时基础筛选（尺寸、颜色、标签）照常可用。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="enhance">
+        <h2 class="part-title"><span class="part-no">04</span>画质增强</h2>
+        <div class="tags feat-tags"><span>需下载模型</span><span>2K → 8K+</span><span>会写回原图</span></div>
+        <p class="feat-lead">老照片、压过的网图、尺寸太小的素材，都能拉到大屏能看的清晰度，最高 8K+（8192 × 4608）。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>目标画质 14 档：2K 到 8K+，每档另有「+」版留一点余量，默认 2K。</li>
+          <li>先识别画面属于人物、风景、产品、美食、动物、建筑、动漫、文档还是其他，再自动挑合适的算法。</li>
+          <li>内置插值保底，离线可用；AI 超分补细节，需要本地模型，有显卡更快。</li>
+          <li>大倍率会拆成多轮小步放大，轮间无损传递，最后才锐化——比一次拉到底的边缘干净得多。</li>
+          <li>自动判断噪点、压缩块与模糊程度：噪点重先降噪，文档类自动收敛锐化，避免文字出白边。</li>
+          <li>批量任务随时可停，正在处理的那张会立刻中断；已完成的图保留结果。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>大图页点「画质增强」，先选目标画质。</li>
+          <li>选「自动（识别内容与画质）」；想指定风格再手动挑推荐档。</li>
+          <li>单张直接跑；多张勾选后批量，任务卡里看每张的成功 / 跳过 / 失败。</li>
+        </ol>
+        <blockquote><p>增强会<strong>写回原文件</strong>，写回前自动留备份，可撤销一步；担心误操作就在设置里打开「非破坏性编辑」，只记录操作链、不动原图。AI 档单张从数秒到数十秒，先拿一张试风格再批量。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="sharpen">
+        <h2 class="part-title"><span class="part-no">05</span>锐化与去模糊</h2>
+        <div class="tags feat-tags"><span>不改分辨率</span><span>三种入口</span></div>
+        <p class="feat-lead">图不算小，但看着发糊、手抖、失焦——这是另一件事：只把糊掉的边缘找回来，尺寸一动不动。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>「自动 · 最佳效果」：有 AI 权重时按内容与模糊类型挑模型，并做翻转精修；没有就走高质量反卷积。</li>
+          <li>「去模糊」：针对手抖、失焦、运动模糊，边缘会明显变实。</li>
+          <li>「锐化」：多尺度处理纹理，强边不会出难看的光晕。</li>
+          <li>担心速度可以选「经典 USM」，批量时最快。</li>
+          <li>只在亮度通道处理，颜色不变；透明 PNG / WebP 会保留透明底，按原格式保存。</li>
+          <li>文档类图片自动收力度，避免文字出现白边。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>三处入口任选：大图灯箱工具栏、卡片悬浮按钮或右键菜单、右上角顶栏图标。</li>
+          <li>默认「自动 · 最佳效果」，直接开始即可。</li>
+          <li>批量时点「停止」会立即打断当前那一张。</li>
+        </ol>
+        <blockquote><p>16MP 的本地反卷积约十几秒，AI 档几十秒到几分钟；处理期间不要关窗口。嫌慢就先试「锐化 · 经典 USM」。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="watermark">
+        <h2 class="part-title"><span class="part-no">06</span>水印与相框</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>支持批量</span></div>
+        <p class="feat-lead">发图、交付、做展示，一键套上自己的标记或相框，拍摄信息自动填，不用一张张 P。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>23 种水印样式、20 种相框，位置、大小、透明度、颜色都能调。</li>
+          <li>可直接写入拍摄信息：相机品牌、型号、镜头、参数、拍摄时间与地点。</li>
+          <li>地点支持三级选择（省 / 市 / 区），也能手动输入。</li>
+          <li>使用本机字体，中文与品牌字体都能用。</li>
+          <li>批量套用走后台任务，不阻塞浏览，可随时停止。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>选中图片，工具箱里打开「水印」。</li>
+          <li>挑样式或相框，需要文字就勾选要显示的拍摄信息。</li>
+          <li>先预览一张，确认位置后批量应用。</li>
+        </ol>
+        <blockquote><p>水印与相框会另存结果并保留原图备份；批量前务必先看一张，避免位置或字号不合适。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="face">
+        <h2 class="part-title"><span class="part-no">07</span>人物与人脸</h2>
+        <div class="tags feat-tags"><span>需下载模型</span><span>本地聚类</span></div>
+        <p class="feat-lead">家庭照片、活动跟拍、素材库里的人物，自动归到同一组，找「某人出现过的所有图」只要点一下。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>自动检测人脸并聚类成人物分组，封面自动选最清晰的一张。</li>
+          <li>支持改名、合并两个分组、把单张图改派到另一个人。</li>
+          <li>在人脸分组里直接看这个人的全部照片。</li>
+          <li>RAW、HEIC 这类格式用文件内嵌预览来识别，不要求先转格式。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「人物」，首次点「开始扫描」，等后台跑完。</li>
+          <li>给分组改名字，如「妈妈」「客户 A」。</li>
+          <li>分错时右键图片改派，或把两个分组合并。</li>
+        </ol>
+        <blockquote><p>侧脸、遮挡、戴帽子时可能分错，手动合并一次就会归到一起。模型体积约 190MB，只在第一次使用人脸功能时下载。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="timeline">
+        <h2 class="part-title"><span class="part-no">08</span>时间线与地点</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>本地</span></div>
+        <p class="feat-lead">按「拍摄时间」而不是「什么时候入库」来排，翻旧素材像翻相册，哪年哪月拍的一目了然。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>按拍摄时间聚合，支持月份导航直达。</li>
+          <li>单独列出没有拍摄时间的图，不混进时间线里凑数。</li>
+          <li>一键「重建拍摄时间」：用文件时间回填缺失的照片。</li>
+          <li>从定位信息聚类出地点，支持在地图上框选范围找图。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「时间线」，用月份导航浏览。</li>
+          <li>有缺时间的图，点「重建拍摄时间」补回。</li>
+          <li>需要按地点找，切到地点视图在地图上框选。</li>
+        </ol>
+        <blockquote><p>没有拍摄信息、文件时间也不可读的图，只能留在「无时间」列表里，可以手动补一个日期。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="tags">
+        <h2 class="part-title"><span class="part-no">09</span>标签与智能文件夹</h2>
+        <div class="tags feat-tags"><span>需下载模型</span><span>自动归类</span></div>
+        <p class="feat-lead">不用自己一张张打标签：本地模型先给图分类，再把常看的筛选条件存成文件夹，每次都自动更新。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>本地自动打标，按内容类型分：人物照、风景、美食、白底图、截图等。</li>
+          <li>类型之间互相排除，人物照不会被同时打上「白底图」这类矛盾标签。</li>
+          <li>批量打标、手动补标签，支持中文标签。</li>
+          <li>把一组筛选条件保存成智能文件夹，新入库的图只要符合条件就会自动出现。</li>
+          <li>标签库与筛选都可随时调整，不会改动原文件。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>选中图片，右键「自动打标」或手动添加标签。</li>
+          <li>顶部筛选好条件后，点「保存为智能文件夹」。</li>
+          <li>之后在侧栏直接打开这个文件夹即可。</li>
+        </ol>
+        <blockquote><p>自动打标依赖本地模型，准确率随图片质量变化；重要分类建议手动确认一遍。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="canvas">
+        <h2 class="part-title"><span class="part-no">10</span>无限画布</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>可导出</span></div>
+        <p class="feat-lead">把素材拖进一块没有边界的画布，拼灵感板、做方案对比、排图文，比来回切换文件夹直观得多。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>无限画布，空格或中键拖动平移，滚轮缩放，图多也不挤。</li>
+          <li>支持便签、形状、箭头、连线与常用模板。</li>
+          <li>素材直接拖入，原图不复制、不重复占空间。</li>
+          <li>导出 PNG 或 PDF，发给别人就能直接看。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>在画布页新建一块板，从图库拖入素材。</li>
+          <li>用便签和箭头补充说明，摆成你要的结构。</li>
+          <li>右上角导出 PNG 或 PDF。</li>
+        </ol>
+        <blockquote><p>画布只是排版层，不会修改素材本身；导出尺寸越大文件越大，发微信前可以选小一点的尺寸。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="wallpaper">
+        <h2 class="part-title"><span class="part-no">11</span>壁纸与屏保</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>多屏</span></div>
+        <p class="feat-lead">同一张竖图放到带鱼屏上不再被拉扁：按屏幕比例合成，人像和主体都留在画面里。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>多显示器分别设置，支持不同分辨率和比例。</li>
+          <li>竖图自动合成背景，不裁掉主体。</li>
+          <li>定时轮播，可以只轮播某个文件夹或评分以上的图。</li>
+          <li>动态壁纸使用本地页面，不联网也能动。</li>
+          <li>空闲时进入屏保，鼠标一动就退出。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「壁纸」，选一个文件夹或智能文件夹作为来源。</li>
+          <li>选轮播间隔与适配方式，点应用。</li>
+          <li>需要屏保就在同一页打开空闲屏保开关。</li>
+        </ol>
+        <blockquote><p>应用壁纸会把当前壁纸换成选中的图，原壁纸不会自动备份；想恢复请先在系统里记下原来的那张。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="lan">
+        <h2 class="part-title"><span class="part-no">12</span>局域网投送与分享</h2>
+        <div class="tags feat-tags"><span>需要局域网</span><span>只读链接</span></div>
+        <p class="feat-lead">手机拍的照片不用数据线，也不用第三方网盘：扫码就传进图库；同事要看图，发一个只读链接就行。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>手机扫码打开上传页，选中照片直接进图库（可按设置落入收件箱）。</li>
+          <li>令牌自动轮换，端口保持不变，下次不用重新配对。</li>
+          <li>只读分享链接：可设范围（单张 / 一个文件夹 / 本次选择）、密码、有效期，以及是否允许下载。</li>
+          <li>分享令牌只存在内存里，应用重启即失效，不会留下长期入口。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「投送」，打开局域网访问，用手机扫二维码。</li>
+          <li>分享时选中图片，点「生成分享链接」，按需设置密码与有效期。</li>
+          <li>把链接发给对方，过期后自动失效。</li>
+        </ol>
+        <blockquote><p>手机连不上就检查三件事：同一个 Wi-Fi、应用内已开启局域网访问、系统防火墙放行。设置页的「自检」会逐项探测。</p></blockquote>
+      </section>
+
+      <section class="doc-part" id="data">
+        <h2 class="part-title"><span class="part-no">13</span>数据安全与回收站</h2>
+        <div class="tags feat-tags"><span>开箱即用</span><span>可恢复</span></div>
+        <p class="feat-lead">整理素材最怕误删和误覆盖。图库把这两件事都做成可回退的，并且不往云端传一张图。</p>
+        <h3>能做什么</h3>
+        <ul>
+          <li>删除图片默认进应用回收站，随时恢复；只有在回收站里彻底删除才动磁盘文件。</li>
+          <li>增强、裁切、旋转、调色写回前自动备份，可撤销一步。</li>
+          <li>「非破坏性编辑」模式下只记录操作链，原图始终不动。</li>
+          <li>图库升级前做一致性快照；用旧版本打开新库会先备份并给出提示。</li>
+          <li>卸载应用不会删除你的素材与索引，彻底清理需要手动删除应用数据目录。</li>
+        </ul>
+        <h3>怎么用</h3>
+        <ol>
+          <li>侧栏「回收站」恢复误删的图，或彻底清理。</li>
+          <li>设置 → 编辑，打开「非破坏性编辑」。</li>
+          <li>换机或重装前，先在设置里导出图库备份。</li>
+        </ol>
+        <blockquote><p>原图只读承诺只覆盖扫描、采集与筛选；增强、裁切、旋转、调色属于写回类操作，虽然会自动备份，仍建议先开非破坏性编辑。</p></blockquote>
+      </section>
+
+      <section class="cta">
+        <div class="cta-inner reveal">
+          <p class="kicker">下一步</p>
+          <h2>功能看完了，装一个试试。</h2>
+          <p>Windows 10 / 11 · x64 · 无需注册 · 原图只留在本机</p>
+          <div class="cta-actions">
+            <a class="btn dl-desktop" href="downloads/TuKu-Setup-1.2.42.exe" download>下载安装包</a>
+            <a class="btn btn-ghost" href="index.html#notes">使用注意事项</a>
+          </div>
+        </div>
+      </section>
+    </article>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span class="brand small">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.2" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+      </span>
+      图库 TuKu
+    </span>
+    <p>本地优先的素材管理工具。原图永远留在你自己的硬盘上。</p>
+    <nav class="footer-links" aria-label="页脚导航">
+      <a href="index.html">首页</a>
+      <a href="index.html#faq">问答</a>
+      <a href="https://github.com/mr-awei/gallery">GitHub</a>
+      <a href="https://gitee.com/mr-awei/gallery">Gitee</a>
+    </nav>
+    <p class="copyright">© 2026 图库 TuKu · 保留所有权利</p>
+  </div>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>
