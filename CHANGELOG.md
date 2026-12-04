@@ -1,5 +1,35 @@
 ﻿﻿﻿﻿﻿﻿# 📝 更新日志
 
+## v1.2.43 — 2026-12-04
+
+### ✨ 新增
+
+- **格式转换（26 种位图格式互转）**：灯箱工具栏与多选批量都能进，目标格式含 PNG / TIFF / WebP / JXL / JP2 / BMP / TGA / PPM / PNM / PAM / QOI / PCX / SGI / SUN / VIFF / DPX / DDS / PSD（逐像素无损）、AVIF / OpenEXR（近似无损）、HDR / PGM / PBM / ICO / GIF / JPEG（受限或有损，转换前明确提示）。
+- **两种模式**：默认「副本」——输出 `原名 (PNG).png` 入库并继承评分 / 收藏 / 颜色旗标 / 文件夹归属；「覆盖」——换扩展名写回同一条记录，旧文件删前备份到 `%APPDATA%\TuKu\convert-backups`，保留最近 200 份 / 2GB / 30 天。
+- **随包 ImageMagick 7.1.2-36 Q16-HDRI x64**：`extraResources` 打到 `resources/imagemagick`（约 32MB），离线可用、不经过 shell；源码运行用 `npm run fetch:magick` 自动下载便携版。
+- **图库能浏览新格式**：BMP / TGA / JP2 / PSD / EXR 等 sharp 读不了的图，缩略图与 1920 预览由 magick 兜底解码；灯箱只对浏览器可解码的 mime 切原图，避免「按住看原图」黑屏。
+
+### ♻️ 改进
+
+- **预检不糊弄**：用 `identify` 判真实格式（而不是看扩展名），已是目标格式直接标「跳过」；位深（8/16）、alpha、动画、ICC 的得失逐项列在确认页，有风险项必须勾选才开跑。
+- **无损校验落到实处**：编码走真无损参数（`webp:lossless`、`jxl:lossless`、JP2 `-quality 0`），16 位源按 `-depth` 保留，无 alpha 目标显式 `-alpha remove` 并填背景色，CMYK / Lab 先转 sRGB。
+- **取消真的能停**：转换走 `execFile` + AbortController，点「取消」会杀掉正在跑的 magick 进程，已完成的图保留结果，不把取消计为失败。
+- **写盘前查磁盘余量**：无压缩格式（BMP / TIFF / PNM…）体积能是源图十倍，余量不足时提前报错并给出所需 / 可用空间，不再写到一半失败。
+- **不堆近似重复**：同源同格式再转一次会原地更新已有副本并复用记录，不生成 `-1` / `-2`；覆盖完成后重算 pHash / md5 并清掉旧缩略图与派生图。
+- **失败可收口**：逐条失败原因 + 「只重试失败项」；状态接口只回最近 20 条结果、50 条失败明细，长任务轮询不再把内存和网络撑大。
+- **Q16 → Q16-HDRI**：非 HDRI 版本会把 EXR / HDR 的 >1.0 高光截断，UI 在目标为 EXR/HDR 且检测到非 HDRI 时给出精度警告。
+
+### 🧪 质量
+
+- 单测 734 条（新增格式目录 / 编码参数纯函数用例，以及 6 条真实 ImageMagick 集成用例：副本入库与缩略图、同源副本复用、覆盖与备份、已是目标格式跳过、体积估算、打包产物探测与真实转换）。
+- 打包实测：`npm run dist:dir` EXIT 0，`resources/imagemagick/magick.exe` 32,639,152 字节 / `Q16-HDRI`，`app.asar` 36.4MB 内含全部转换模块。
+- lint 309 个文件 0 错误、四路 typecheck 与构建通过。
+
+### 📦 发布物
+
+- NSIS 安装包：`TuKu-Setup-1.2.43.exe`（因随包 ImageMagick，安装包体积增大约 32MB）
+- GitHub Release：`v1.2.43`
+
 ## v1.2.42 — 2026-12-04
 
 ### ✨ 新增

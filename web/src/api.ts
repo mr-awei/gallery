@@ -11,11 +11,13 @@
 export * from './api/types';
 export * from './api/core';
 export * from './api/models';
+export * from './api/convert';
 
 import { resourcesAPI } from './api/resources';
 import { curateAPI } from './api/curate';
 import { integrationsAPI } from './api/integrations';
 import { enhanceAPI } from './api/enhance';
+import { convertAPI } from './api/convert';
 import { insightAPI } from './api/insight';
 import { smartAPI } from './api/smart';
 
@@ -25,6 +27,7 @@ export const api = {
   ...curateAPI,
   ...integrationsAPI,
   ...enhanceAPI,
+  ...convertAPI,
   ...insightAPI,
   ...smartAPI,
 };

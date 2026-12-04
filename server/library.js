@@ -26,18 +26,25 @@ import { parseExif } from './lib/exif.js';
 import { resolveTakenAt } from './lib/taken-at.js';
 import * as nd from './lib/nondestructive.js';
 import { hiddenImagesClause } from './lib/privacy.js';
+import { identify as magickIdentify, toJpeg as magickToJpeg } from './lib/imagemagick.js';
+import { normalizeMagickFormat } from './lib/convert-formats.js';
 
 const jpegtran = typeof jpegtranPkg === 'string' ? jpegtranPkg : jpegtranPkg.default;
 
 /**
- * 允许入库的位图格式（sharp 自带解码能力范围内的全部）。
+ * 允许入库的位图格式。
  *
- * 以前只有 jpeg/png/webp：拖一张 GIF、AVIF、TIFF 进来会被判「格式不支持」，
- * 而 Eagle 同样一张图能收 —— 用户视角就是「你们支持得太少」。
- * bmp / ico / heic 没有内建解码器，列进来只会变成假承诺，不放。
- * 注意 sharp 对 AVIF 报的 format 是 heif（见 imageTypeOf），所以 heif 必须在此。
+ * sharp 自带解码能力的（jpeg/png/webp/gif/heif/tiff）走原来的快路径；
+ * 其余（bmp/tga/ico/psd/jp2/jxl/exr/dds/qoi/pcx/sgi/sun/viff/dpx/hdr/pnm 家族）
+ * 由随包分发的 ImageMagick 兜底识别与出图，所以它们不再是「假承诺」。
+ * 同一格式的多种写法（jpg/tif）都列上：sharp 与 ImageMagick 报的名字不总一致。
  */
-export const ALLOWED_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp', 'gif', 'heif', 'tiff', 'tif']);
+export const ALLOWED_FORMATS = new Set([
+  'jpeg', 'jpg', 'png', 'webp', 'gif', 'heif', 'tiff', 'tif',
+  'bmp', 'tga', 'ico', 'psd', 'jp2', 'jxl', 'exr', 'dds', 'qoi',
+  'pcx', 'sgi', 'sun', 'viff', 'dpx', 'hdr',
+  'pnm', 'ppm', 'pgm', 'pbm', 'pam',
+]);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -366,6 +373,29 @@ function extOf(format) {
  * sharp 报的是「容器格式」：AVIF 和 HEIC 都报 heif，只能按 compression 区分（av1 = AVIF）。
  * 扩展名/MIME 必须按真实格式写，否则存成 xxx.heif 在资源管理器里打不开、前端也显示不出后缀。
  */
+const EXT_MIME = {
+  bmp: ['bmp', 'image/bmp'],
+  tga: ['tga', 'image/x-tga'],
+  ico: ['ico', 'image/x-icon'],
+  psd: ['psd', 'image/vnd.adobe.photoshop'],
+  jp2: ['jp2', 'image/jp2'],
+  jxl: ['jxl', 'image/jxl'],
+  exr: ['exr', 'image/x-exr'],
+  dds: ['dds', 'image/vnd-ms.dds'],
+  qoi: ['qoi', 'image/qoi'],
+  pcx: ['pcx', 'image/x-pcx'],
+  sgi: ['sgi', 'image/x-sgi'],
+  sun: ['sun', 'image/x-sun-raster'],
+  viff: ['viff', 'image/x-viff'],
+  dpx: ['dpx', 'image/x-dpx'],
+  hdr: ['hdr', 'image/vnd.radiance'],
+  pnm: ['pnm', 'image/x-portable-anymap'],
+  ppm: ['ppm', 'image/x-portable-pixmap'],
+  pgm: ['pgm', 'image/x-portable-graymap'],
+  pbm: ['pbm', 'image/x-portable-bitmap'],
+  pam: ['pam', 'image/x-portable-arbitrarymap'],
+};
+
 function imageTypeOf(meta) {
   const raw = String(meta?.format || '').toLowerCase();
   if (raw === 'heif') {
@@ -375,6 +405,8 @@ function imageTypeOf(meta) {
   }
   if (raw === 'tiff' || raw === 'tif') return { format: 'tiff', ext: 'tif', mime: 'image/tiff' };
   if (raw === 'jpeg' || raw === 'jpg') return { format: 'jpeg', ext: 'jpg', mime: 'image/jpeg' };
+  const known = EXT_MIME[raw];
+  if (known) return { format: raw, ext: known[0], mime: known[1] };
   return { format: raw, ext: raw, mime: raw ? `image/${raw}` : '' };
 }
 
@@ -513,6 +545,25 @@ export async function ensureThumb(id, absPath, { force = false } = {}) {
       }
     } catch {
       /* 兜底也失败：走下面的报错 */
+    }
+    // ImageMagick 兜底：BMP/TGA/PSD/JP2/JXL/EXR/PNM 等 sharp 解不了的格式。
+    // 先写临时文件再改名，避免中途失败留下半张缩略图（那会被当成有效缓存一直用）。
+    try {
+      await ensureThumbDirFor(id);
+      const target = thumbPathFor(id);
+      const tmp = `${target}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}.jpg`;
+      await magickToJpeg(absPath, tmp, { edge: 640, quality: 80 });
+      await fsp.rename(tmp, target);
+      if (getLibraryGeneration() === gen) {
+        try {
+          db.prepare('UPDATE images SET thumb = ? WHERE id = ?').run(target, id);
+        } catch {
+          /* 行可能已删除 */
+        }
+      }
+      return target;
+    } catch (e) {
+      console.warn('[thumb] ImageMagick 兜底也失败', id, /** @type {Error} */ (e)?.message || e);
     }
     console.error('[thumb] 生成缩略图失败', id, err.message);
     return null;
@@ -900,15 +951,30 @@ export async function ingest(params, settings = getSettings()) {
     const pipeline = sharp(buffer || absPath, { failOn: 'none' });
     meta = await pipeline.metadata();
   } catch {
-    // HEIC / HEIF：sharp 的 libvips 没编 HEVC 解码器，但它确实是 iPhone 拍的照片，
-    // 不属于「格式不支持」。用 WASM 版 libheif 读宽高后照常入库，
-    // 缩略图仍由 design-thumb 那条路（同一个解码器）生成。
-    const maybeHeif = buffer ? true : isHeifExt(extOfPath(absPath));
-    const img = maybeHeif
-      ? await (buffer ? decodeHeifBuffer(buffer) : decodeHeifFile(absPath)).catch(() => null)
-      : null;
-    if (!img) return { ok: false, reason: KEEP_REASONS.badFormat };
-    meta = { format: 'heif', compression: 'hevc', width: img.width, height: img.height };
+    // ImageMagick 兜底：BMP/TGA/PSD/JP2/JXL/EXR 等 sharp 读不了，但库现在支持这些格式。
+    // 只对磁盘文件生效（buffer 需要临时落盘，上传的冷门格式仍然按不支持处理）。
+    if (!buffer && absPath) {
+      const info = await magickIdentify(absPath).catch(() => null);
+      if (info && info.width && info.height) {
+        meta = {
+          format: normalizeMagickFormat(info.format),
+          compression: '',
+          width: info.width,
+          height: info.height,
+        };
+      }
+    }
+    if (!meta) {
+      // HEIC / HEIF：sharp 的 libvips 没编 HEVC 解码器，但它确实是 iPhone 拍的照片，
+      // 不属于「格式不支持」。用 WASM 版 libheif 读宽高后照常入库，
+      // 缩略图仍由 design-thumb 那条路（同一个解码器）生成。
+      const maybeHeif = buffer ? true : isHeifExt(extOfPath(absPath));
+      const img = maybeHeif
+        ? await (buffer ? decodeHeifBuffer(buffer) : decodeHeifFile(absPath)).catch(() => null)
+        : null;
+      if (!img) return { ok: false, reason: KEEP_REASONS.badFormat };
+      meta = { format: 'heif', compression: 'hevc', width: img.width, height: img.height };
+    }
   }
 
   const format = (meta.format || '').toLowerCase();

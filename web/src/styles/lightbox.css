@@ -1362,6 +1362,215 @@
   font-size: 11.5px;
   color: var(--muted);
 }
+/* 格式转换对话框 */
+.conv-card {
+  width: min(calc(720px * var(--ui-scale, 1)), 100%);
+}
+.conv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+.conv-lead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.conv-count {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+.conv-group-title {
+  font-size: 11.5px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+.conv-fmt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.conv-tag {
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+.conv-tag.lossless {
+  color: #3ecf8e;
+  background: rgba(62, 207, 142, 0.12);
+}
+.conv-tag.near {
+  color: #d8a441;
+  background: rgba(216, 164, 65, 0.14);
+}
+.conv-tag.limited,
+.conv-tag.lossy {
+  color: #e07a5f;
+  background: rgba(224, 122, 95, 0.14);
+}
+.conv-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: 12px;
+  color: var(--muted);
+}
+.conv-note b {
+  color: var(--text);
+}
+.conv-caps {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.conv-caps em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.conv-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+.conv-check input {
+  margin-top: 2px;
+}
+.conv-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.conv-hint.warn {
+  color: #d8a441;
+}
+.conv-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.conv-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.conv-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.conv-btn.primary {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.conv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.conv-alert {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.conv-alert.error {
+  border-color: rgba(229, 83, 75, 0.5);
+  background: rgba(229, 83, 75, 0.1);
+}
+.conv-alert p {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.conv-panel {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.conv-panel.warn {
+  border-color: rgba(216, 164, 65, 0.5);
+  background: rgba(216, 164, 65, 0.08);
+}
+.conv-panel.error {
+  border-color: rgba(229, 83, 75, 0.45);
+  background: rgba(229, 83, 75, 0.08);
+}
+.conv-panel ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.conv-panel li {
+  margin: 2px 0;
+}
+.conv-panel li em {
+  font-style: normal;
+  color: var(--muted);
+}
+.conv-panel-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.conv-bar {
+  height: 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+}
+.conv-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.conv-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.conv-stats .bad {
+  color: #e5534b;
+}
+.conv-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.conv-all {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
 /* 快捷键帮助面板 */
 .hk-card {
   width: min(calc(720px * var(--ui-scale, 1)), 100%);

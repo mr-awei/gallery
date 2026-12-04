@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>图库 TuKu · 完整文档 v1.2.42</title>
+<title>图库 TuKu · 完整文档 v1.2.43</title>
 <meta name="description" content="图库 TuKu 单页文档：功能地图、画质增强、架构与数据流、更新机制、发版流程与常见问题。">
 <style>
   :root{
@@ -194,14 +194,14 @@
 
 <header class="hero">
   <div class="hero-in">
-    <div class="kicker">📚 单页文档 · v1.2.42</div>
+    <div class="kicker">📚 单页文档 · v1.2.43</div>
     <h1>🖼️ 图库 <span class="grad">TuKu</span> 完整文档</h1>
     <p class="lead">本地优先的素材管理 / 图片库工具 —— 原图永远留在你自己的硬盘上。功能、架构、更新与发版都在这一页，往下滚即可。</p>
     <div class="chips">
-      <span class="chip c1">🏷 v1.2.42</span>
+      <span class="chip c1">🏷 v1.2.43</span>
       <span class="chip c2">🪟 Windows 10/11 x64</span>
       <span class="chip c3">⚡ Electron 44.4.5 · Node ≥22.5</span>
-      <span class="chip c4">🧪 721 单测通过</span>
+      <span class="chip c4">🧪 734 单测通过</span>
       <span class="chip c5">🔌 离线可用</span>
     </div>
   </div>
@@ -215,13 +215,14 @@
       <a href="#features"><span>02</span>功能地图</a>
       <a href="#enhance"><span>03</span>画质增强</a>
       <a href="#restore"><span>04</span>锐化 / 去模糊</a>
-      <a href="#arch"><span>05</span>架构与数据流</a>
-      <a href="#update"><span>06</span>更新机制</a>
-      <a href="#release"><span>07</span>发版与安装包</a>
-      <a href="#quality"><span>08</span>验证与质量</a>
-      <a href="#faq"><span>09</span>常见问题</a>
+      <a href="#convert"><span>05</span>格式转换</a>
+      <a href="#arch"><span>06</span>架构与数据流</a>
+      <a href="#update"><span>07</span>更新机制</a>
+      <a href="#release"><span>08</span>发版与安装包</a>
+      <a href="#quality"><span>09</span>验证与质量</a>
+      <a href="#faq"><span>10</span>常见问题</a>
     </nav>
-    <div class="ver">适用于 <b>v1.2.42</b><br>文档与代码同版本发布</div>
+    <div class="ver">适用于 <b>v1.2.43</b><br>文档与代码同版本发布</div>
   </aside>
 
   <main>
@@ -262,7 +263,7 @@
 
     <!-- ============ 02 功能地图 ============ -->
     <section id="features">
-      <h2>🧩 功能地图 <span class="badge">13 个模块</span></h2>
+      <h2>🧩 功能地图 <span class="badge">14 个模块</span></h2>
       <p class="sub">标签含义：🟩 开箱即用 ｜ 🟦 需要本地模型 ｜ 🟧 需要联网 ｜ 🟪 高级玩法。每个模块都标了主要代码位置。</p>
 
       <div class="grid">
@@ -290,6 +291,11 @@
           <span class="tag t-blue">🟦 本地模型</span>
           <h3>✨ 细节修复（锐化 / 去模糊）</h3>
           <p>不改变分辨率，只把糊掉的边缘找回来；自动档按内容挑 AI 模型，否则走盲选 PSF 的高迭代反卷积。<b>质量优先，不做假延时</b>。</p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>🎛 格式转换</h3>
+          <p>26 种常见位图格式互转，随包 ImageMagick Q16-HDRI 解码/编码；默认生成副本入库，也可覆盖写回（自动留备份）。按位深 / alpha / 动画 / ICC 做无损校验，做不到真无损的会提前标注。代码：<code>server/lib/convert.js</code></p>
         </div>
         <div class="card">
           <span class="tag t-green">🟩 开箱即用</span>
@@ -419,7 +425,48 @@
       </div>
     </section>
 
-    <!-- ============ 05 架构 ============ -->
+    <!-- ============ 05 格式转换 ============ -->
+    <section id="convert">
+      <h2>🎛 格式转换 <span class="badge">26 种 · 无损优先</span></h2>
+      <p class="sub">灯箱工具栏与多选批量都能进。转换由随包分发的 ImageMagick 7.1.2-36（Q16-HDRI，x64）完成，不联网、不上传 —— sharp 只能读写 jpeg / png / webp / avif / tiff，BMP / TGA / JP2 / PSD / EXR 这些必须靠它。</p>
+
+      <div class="grid four">
+        <div class="card"><h3>副本（默认）</h3><p>输出 <code>原名 (PNG).png</code> 并入库，继承评分 / 收藏 / 颜色旗标 / 文件夹归属；同一张图重复转同一格式会原地更新，不会堆出 <code>-1</code> / <code>-2</code>。</p></div>
+        <div class="card"><h3>覆盖</h3><p>换扩展名写回同一条记录，旧文件删前备份到 <code>%APPDATA%\TuKu\convert-backups</code>；备份只保留最近 200 份 / 2GB / 30 天。</p></div>
+        <div class="card"><h3>无损校验</h3><p>预检列出位深（8/16）、alpha、动画帧、ICC 的得失；转完重算 pHash / md5，清掉旧缩略图与派生图，灯箱不会显示旧图。</p></div>
+        <div class="card"><h3>不静默失败</h3><p>风险项要勾选确认才开跑；失败逐条给原因，可「只重试失败项」；取消会真正杀掉 magick 进程，不把半截图留在库里。</p></div>
+      </div>
+
+      <h3>无损分档（如实标注，不假装全都无损）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>档位</th><th>格式</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>🟩 逐像素无损</td><td>PNG / TIFF / WebP / JXL / JP2 / BMP / TGA / PPM / PNM / PAM / QOI / PCX / SGI / SUN / VIFF / DPX / DDS / PSD</td><td>编码走真无损参数（<code>webp:lossless</code>、<code>jxl:lossless</code>、JP2 <code>-quality 0</code>）；带 alpha 且目标支持时保留透明通道</td></tr>
+            <tr><td>🟨 近似无损</td><td>AVIF / OpenEXR</td><td>AVIF 的无损模式仍有 ±1 取整；EXR 是半精度浮点 + 线性空间，回读可能有极小误差</td></tr>
+            <tr><td>🟧 受限 / 有损</td><td>HDR / PGM / PBM / ICO / GIF / JPEG</td><td>RGBE 量化、灰度、1 位、256 色、256×256 上限、有损压缩 —— 都会在预检与结果里明说</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>执行顺序</h3>
+      <div class="flow">
+        <span class="node n1">选图 / 目标格式</span><span class="arrow">→</span>
+        <span class="node n2">预检风险项</span><span class="arrow">→</span>
+        <span class="node n3">确认</span><span class="arrow">→</span>
+        <span class="node n4">估算体积 + 查磁盘余量</span><span class="arrow">→</span>
+        <span class="node n5">magick 写临时文件</span><span class="arrow">→</span>
+        <span class="node n6">原子 rename</span><span class="arrow">→</span>
+        <span class="node n3">重算指纹 / 清缩略图</span><span class="arrow">→</span>
+        <span class="node n5">入库或写回</span>
+      </div>
+      <div class="note">
+        <b>临时文件用 coder 前缀钉住格式</b>（<code>PNG:/x.tmp</code>），成功才 <code>rename</code> 成最终文件名；失败清理临时文件。目录监听不会把半成品当图片扫进库。代码：<code>server/lib/convert.js</code>、<code>server/lib/convert-formats.js</code>、<code>server/lib/imagemagick.js</code>、<code>server/convert-job.js</code>、<code>web/src/components/FormatConvertDialog.tsx</code>。
+      </div>
+      <div class="note warn">⚠️ 转换会扩展图库可浏览的格式：BMP / TGA / JP2 / PSD / EXR 等 sharp 读不了的图，缩略图与 1920 预览改由 magick 解码兜底；灯箱仅对浏览器能解的 mime 切原图，避免「按住看原图」变成黑屏。</div>
+    </section>
+
+    <!-- ============ 06 架构 ============ -->
     <section id="arch">
       <h2>🏗 架构与数据流 <span class="badge">开发者</span></h2>
       <p class="sub">窗口只负责展示；SQLite、sharp、采集、AI 全在独立服务进程里。原生模块崩了只重启服务进程，窗口消息循环不受影响。</p>
@@ -592,7 +639,7 @@
       </div>
     </section>
 
-    <!-- ============ 06 更新机制 ============ -->
+    <!-- ============ 07 更新机制 ============ -->
     <section id="update">
       <h2>🔄 更新机制 <span class="badge">热更零安装</span></h2>
       <p class="sub">小修走后台热更，大改走安装包。热更<b>不碰</b> <code>electron/</code>、<code>package.json</code> 与原生模块，也不会调用安装器。</p>
@@ -673,16 +720,16 @@
       </div>
     </section>
 
-    <!-- ============ 07 发版 ============ -->
+    <!-- ============ 08 发版 ============ -->
     <section id="release">
       <h2>📦 发版与安装包 <span class="badge">维护者</span></h2>
-      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.42</code> / tag <code>v1.2.42</code>。</p>
+      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.43</code> / tag <code>v1.2.43</code>。</p>
 
       <div class="grid">
         <div class="card"><span class="tag t-purple">STEP 1</span><h3>确认工作区</h3><p><code>git status --short</code> 干净后跑 <code>npm run verify</code>（lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计）。</p></div>
-        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.42 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
-        <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p><code>npm run dist</code>（只出目录用 <code>npm run dist:dir</code>），产物在 <code>release-build/</code>。</p></div>
-        <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>上传安装包 + <code>latest.yml</code>（及 blockmap），写清新增 / 修复 / 已知问题并设为最新发布版。</p></div>
+        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.43 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
+        <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p>推 tag 后 CI 自动 <code>npm run dist</code> 出包；本地自测用 <code>npm run dist:dir</code>，产物在 <code>release-build/</code>。</p></div>
+        <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>CI 把安装包 + <code>latest.yml</code>（及 blockmap）传到对应 tag 的 Release 并设为 latest；失败时日志会推到 <code>ci-logs</code> 分支。</p></div>
       </div>
 
       <pre><code># 1. 确认干净工作区
@@ -692,19 +739,21 @@ git status --short
 npm run verify
 
 # 3. 打 tag
-git tag -a v1.2.42 -m "TuKu v1.2.42：采集总结；增强/去模糊进度与 WebP 8K 预检"
+git tag -a v1.2.43 -m "TuKu v1.2.43：格式转换（26 种位图，无损校验）"
 
-# 4. 推送
-git push origin v1.2.42
-git push gitee v1.2.42   # 可选：镜像</code></pre>
+# 4. 推送（CI 随后自动构建并发布 Release）
+git push origin main
+git push origin v1.2.43
+git push gitee v1.2.43   # 可选：镜像</code></pre>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>产物</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td><code>TuKu-Setup-1.2.42.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.43.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
             <tr><td><code>latest.yml</code></td><td>electron-updater 版本清单，整包更新依赖它</td></tr>
-            <tr><td><code>TuKu-Setup-1.2.42.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.43.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+            <tr><td><code>resources/imagemagick/</code></td><td>随包的 ImageMagick 便携版（约 32MB，Q16-HDRI），格式转换的解码/编码器；不进 asar，走 <code>extraResources</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -714,14 +763,16 @@ git push gitee v1.2.42   # 可选：镜像</code></pre>
         <div class="card"><h3>应用标识</h3><p><code>appId: com.tuku.gallery</code>，<code>productName: TuKu</code>；<code>win.target: nsis / x64</code>，<code>oneClick: false</code>，允许改安装目录。</p></div>
         <div class="card"><h3>快捷方式与关联</h3><p>桌面 / 开始菜单快捷方式名「图库」；关联图片、视频、音频常见格式；<code>asarUnpack</code> 解包 sharp / 原生 ONNX / jpegtran。</p></div>
         <div class="card"><h3>发布源</h3><p><code>publish.provider: github</code>（<code>mr-awei/gallery</code>），<code>afterPack: scripts/after-pack.cjs</code>。</p></div>
+        <div class="card"><h3>随包二进制</h3><p><code>extraResources</code> 带 <code>bin/imagemagick → resources/imagemagick</code>（约 32MB）。源码运行缺这个目录时，<code>npm run fetch:magick</code> 自动下载 Q16-HDRI 便携版。</p></div>
       </div>
 
       <h3>发布前逐条勾</h3>
       <ul class="check">
         <li><code>npm run verify</code> 全绿（lint / typecheck / unit / smoke / bench / 文档统计）</li>
         <li><code>package.json</code> 与 <code>package-lock.json</code> 版本一致</li>
-        <li>README 与本页版本徽章一致（当前 v1.2.42）</li>
+        <li>README 与本页版本徽章一致（当前 v1.2.43）</li>
         <li><code>npm run dist</code> 产出 <code>TuKu-Setup-&lt;版本&gt;.exe</code></li>
+        <li>打包后 <code>resources/imagemagick/magick.exe</code> 存在，<code>-version</code> 为 Q16-HDRI</li>
         <li>安装包可全新安装、可覆盖升级、可打开主窗口</li>
         <li>设置 → 关于显示正确版本号</li>
         <li>热更开关与后台检查工作正常</li>
@@ -731,7 +782,7 @@ git push gitee v1.2.42   # 可选：镜像</code></pre>
       <div class="note ok">🪞 镜像分工：GitHub 是安装包与整包更新的唯一来源；Gitee 是代码镜像，同时作为热更清单 / 包的优先地址（国内更快）。两者代码版本保持一致，热更包走独立签名清单，不依赖 git tag。</div>
     </section>
 
-    <!-- ============ 08 质量 ============ -->
+    <!-- ============ 09 质量 ============ -->
     <section id="quality">
       <h2>🧪 验证与质量 <span class="badge">自动回写</span></h2>
       <p class="sub">下面数字由 <code>scripts/doc-stats.mjs</code> 在 <code>npm run verify</code> 最后一步从实跑结果回写，不手抄。</p>
@@ -739,18 +790,18 @@ git push gitee v1.2.42   # 可选：镜像</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">303 · 722 · 152 · 15</b>
+          <b data-stat="summary">309 · 734 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
           <span class="k">ESLint + 静态闸</span>
-          <b data-stat="lint">303 个文件 0 错误</b>
+          <b data-stat="lint">309 个文件 0 错误</b>
           <span class="d"><code>npm run lint</code></span>
         </div>
         <div class="stat">
           <span class="k">单元测试</span>
-          <b data-stat="unit">722 / 722</b>
-          <span class="d">测试文件 <i data-stat="testFiles">100</i> 个</span>
+          <b data-stat="unit">734 / 734</b>
+          <span class="d">测试文件 <i data-stat="testFiles">102</i> 个</span>
         </div>
         <div class="stat">
           <span class="k">冒烟测试</span>
@@ -775,7 +826,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
       <div class="note">增强链路的测试分三层：<b>纯函数</b>（规划 / 参数 / 贴合尺寸直接断言）、<b>子进程契约</b>（<code>test/ai-invoke.test.mjs</code> 注入假 spawn，覆盖进度解析、无产物、非 0 退出、启动失败、中止）、<b>界面样式</b>（<code>test/visual/</code> 逐像素比对基线）。</div>
     </section>
 
-    <!-- ============ 09 FAQ ============ -->
+    <!-- ============ 10 FAQ ============ -->
     <section id="faq">
       <h2>❓ 常见问题 <span class="badge">点击展开</span></h2>
       <p class="sub">按主题分组；先看日志 <code>%APPDATA%\TuKu\desktop.log</code> 与 <code>server.log</code>，再考虑提 Issue。</p>
@@ -792,6 +843,8 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
       <details><summary>想核对原图细节，又不想一直加载几十 MB 大文件？</summary><p class="a">灯箱里按住图片约 0.2 秒临时切到原图，松手立刻回到 1920 预览；也可点底部「查看原图」锁定，再点「回到预览图」切回。双击放大逻辑不变（超过 1.4 倍才自动换原图）。</p></details>
       <details><summary>缩略图和大图不是同一张？</summary><p class="a">缩略图按 id 命名且有 mtime 新鲜度校验；若库恢复/重建后仍异常，用设置 → 数据维护 → 重建缩略图。</p></details>
       <details><summary>RAW / HEIC 为什么能出缩略图，某些 AI 功能却报错？</summary><p class="a">libvips 不支持这些格式，项目统一改为抽文件内嵌预览再喂给 CLIP / 人脸 / 超分，现已可用。</p></details>
+      <details><summary>格式转换会不会改坏原图？</summary><p class="a">默认「副本」模式：原图不动，只多一张同目录的新格式图并入库。「覆盖」模式才写回原图，写回前会把旧文件备份到 <code>%APPDATA%\TuKu\convert-backups</code>（保留最近 200 份 / 2GB / 30 天）。转换按位深、alpha、动画帧、ICC 做无损校验；AVIF、EXR、HDR、GIF、ICO 这类做不到严格无损的格式会在预检里标出来，勾选确认后才执行。</p></details>
+      <details><summary>为什么转出来的图在灯箱里不能「看原图」？</summary><p class="a">TGA / JP2 / PSD / EXR 这些浏览器解不了，按住看原图会变黑屏，所以只对浏览器支持的 mime 提供原图切换；缩略图与 1920 预览由 ImageMagick 兜底生成，浏览不受影响。</p></details>
 
       <h3>🕳 采集</h3>
       <details><summary>全是「原地址不可用，已改用备用地址」？</summary><p class="a">旧版误报：去掉尺寸限制取大图也被记成了换源。现在三类分开统计并折叠汇总，只有主地址真失败才记 <code>fallbackUsed</code>。</p></details>
@@ -839,7 +892,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
 </div>
 
 <footer>
-  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.42　｜　<a href="#start">回到顶部</a>
+  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.43　｜　<a href="#start">回到顶部</a>
 </footer>
 
 <script>

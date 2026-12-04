@@ -2,11 +2,11 @@
 
 # 🖼️ 图库 TuKu
 
-![版本](https://img.shields.io/badge/version-1.2.42-2563eb?style=for-the-badge)
+![版本](https://img.shields.io/badge/version-1.2.43-2563eb?style=for-the-badge)
 ![平台](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=for-the-badge&logo=windows)
 ![Electron](https://img.shields.io/badge/Electron-44.4.5-47848f?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A522.5-339933?style=for-the-badge&logo=node.js)
-![单测](https://img.shields.io/badge/unit%20tests-721%20pass-16a34a?style=for-the-badge)
+![单测](https://img.shields.io/badge/unit%20tests-734%20pass-16a34a?style=for-the-badge)
 ![许可](https://img.shields.io/badge/license-All%20Rights%20Reserved-c81e1e?style=for-the-badge)
 
 **本地优先的素材管理 / 图片库工具** —— 原图永远留在你自己的硬盘上。
@@ -15,7 +15,7 @@
 
 ---
 
-> 🟢 **一句话**：它像一个「只活在本机」的 Eagle + Lightroom 轻量版 —— 多源采集、pHash/CLIP 去重、AI 超分（最高 8K+）、水印、人脸、时间线、无限画布、壁纸与局域网分享，全部离线可用。
+> 🟢 **一句话**：它像一个「只活在本机」的 Eagle + Lightroom 轻量版 —— 多源采集、pHash/CLIP 去重、AI 超分（最高 8K+）、格式转换、水印、人脸、时间线、无限画布、壁纸与局域网分享，全部离线可用。
 >
 > 🧩 **仓库镜像**：[GitHub](https://github.com/mr-awei/gallery) ｜ [Gitee](https://gitee.com/mr-awei/gallery)
 > 安装包与整包更新走 **GitHub Releases**；`server/` 与 `web/` 的小修走**后台热更**（Gitee 镜像优先）。
@@ -40,6 +40,7 @@
 | 🕳 多源采集 | 必应 / 百度 / 搜狗 / 360 / 堆糖 / Wallhaven / Wikimedia / 豆瓣 / 贴吧，边搜边下、死链记忆、主备地址自动切换 | 🟧 |
 | 🔍 以图搜图与语义检索 | pHash + DINOv2 实例（small 默认 / base 标准可选）+ CLIP 语义三通道；查询图按「整图 + 翻转 + 中心裁切」多视图融合；颜色搜图支持**从图片取色**；自然语言搜图 | 🟦 |
 | 🪄 画质增强 | 目标画质 **2K → 8K+**；先识别内容（人物/风景/产品/文档…）再自动选模型；Swin2SR **分块推理**不再缩图；模型分「推荐 / 高级」两层，默认只列推荐档；另有**细节修复（锐化 / 去模糊）**入口：自动挑 AI 模型 + 翻转 TTA、本地盲选 PSF 高迭代反卷积，不改分辨率只救糊图（质量优先，不缩时间）；批量任务显示当前张进度与自动档决策、可随时停止 | 🟦 |
+| 🎛 格式转换 | 26 种常见位图格式互转（PNG / TIFF / WebP / AVIF / JXL / JP2 / PSD / EXR / BMP / TGA / PNM / QOI…），默认生成副本入库，也可覆盖并自动留备份；按位深 / alpha / 动画 / ICC 逐项做无损校验，做不到真无损的格式会提前标注边界 | 🟩 |
 | 🖌 水印与相框 | 23 种水印样式 / 20 种相框，EXIF 字段、本机字体、时间地点三级选择 | 🟩 |
 | 👤 人物 | SCRFD + ArcFace 本地检测/聚类，人物封面、改名、合并 | 🟦 |
 | 📅 时间线 | 按拍摄时间聚合、月份导航、缺失时间重建 | 🟩 |
@@ -113,7 +114,7 @@ flowchart LR
 
 ```bash
 npm run verify         # lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计
-npm run unit           # 721 条单元测试
+npm run unit           # 734 条单元测试
 npm run lint           # ESLint + 自定义静态闸
 npm run typecheck      # web / node / lib / server 四套类型配置
 npm run visual         # 视觉回归截图比对（首次运行自动生成基线）
@@ -134,7 +135,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线
 <details>
 <summary><b>❓ 常见问题（点击展开）</b></summary>
 
-- **原图会被改动吗？** 采集和扫描不会；「画质增强 / 裁切 / 调色」默认覆盖写回，可开启非破坏性编辑，且每次覆盖前自动留备份供 Ctrl+Z。
+- **原图会被改动吗？** 采集和扫描不会；「画质增强 / 裁切 / 调色 / 格式转换（覆盖模式）」默认覆盖写回，可开启非破坏性编辑，且每次覆盖前自动留备份供 Ctrl+Z。
 - **必须联网吗？** 不需要。只有多源采集、在线增强服务和整包下载需要网络。
 - **AI 功能为什么灰着？** 本地模型需首次下载（走国内镜像）；硬件门槛不满足时设置页会给出对照表。
 - **热更会弹安装器吗？** 不会。它只替换 `web/` 与 `server/` 的裸文件，完成后才弹一条提示。

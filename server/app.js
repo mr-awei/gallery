@@ -24,6 +24,7 @@ import * as aiUpscale from './ai-upscale.js';
 import * as srDeep from './sr-deep.js';
 import * as matting from './matting.js';
 import * as enhanceJob from './enhance-job.js';
+import * as convertJob from './convert-job.js';
 import * as auto from './auto.js';
 import { liveBus } from './live-bus.js';
 import { apiAuth } from './auth.js';
@@ -42,6 +43,7 @@ import { register as registerAnnotate } from './routes/annotate.js';
 import { register as registerPerf } from './routes/perf.js';
 import { register as registerUpload } from './routes/upload.js';
 import { register as registerExport } from './routes/export.js';
+import { register as registerConvert } from './routes/convert.js';
 import { register as registerMaintenance } from './routes/maintenance.js';
 import { register as registerJobs } from './routes/jobs.js';
 import { register as registerBookmarks } from './routes/bookmarks.js';
@@ -452,6 +454,7 @@ export function buildApp({ desktop = false } = {}) {
     crawl: getJobStatus(),
     import: importState,
     enhance: enhanceJob.jobStatus(),
+    convert: convertJob.jobStatus(),
     clip: clip.backfillStatus(),
     sr: srDeep.srStatus(),
     aiUp: aiUpscale.aiStatus(),
@@ -536,6 +539,7 @@ export function buildApp({ desktop = false } = {}) {
   registerPerf(app, ctx);
   registerUpload(app, ctx);
   registerExport(app, ctx);
+  registerConvert(app, ctx);
   registerMaintenance(app, ctx);
   registerJobs(app, ctx);
   registerBookmarks(app, ctx);

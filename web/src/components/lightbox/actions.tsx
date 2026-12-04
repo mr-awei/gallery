@@ -73,6 +73,7 @@ export type LbActionCtx = {
   openEnhanceDialog: () => void;
   openToolkit: (tab: ToolkitTab) => void;
   openExport: () => void;
+  openConvert: () => void;
   openWatermark: () => void;
   openEditOps: () => void;
   openWallpaperPreview: () => void;
@@ -289,6 +290,16 @@ export function buildLbActions(ctx: LbActionCtx): LbAction[] {
       group: 'io',
       show: isImage,
       run: () => ctx.openExport(),
+    },
+    {
+      key: 'convert',
+      label: i18n.t('k238b590a'),
+      short: i18n.t('k238b590a'),
+      icon: <IconTool />,
+      title: i18n.t('k18bacbf3'),
+      group: 'io',
+      show: isImage,
+      run: () => ctx.openConvert(),
     },
     {
       key: 'to-canvas',

@@ -33,6 +33,9 @@ tsconfig.tsbuildinfo
 .codebuddy/
 .trae-html-share-packages/
 
+# 随包分发的 ImageMagick 便携版（约 30MB，不进仓库；npm run fetch:magick 可重新下载）
+bin/imagemagick/
+
 # 文档的本地备份
 docs/*.bak
 

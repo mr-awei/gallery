@@ -3,6 +3,7 @@ import type { AdjustParams, EditSaveOptions, EnhanceStandard, ImageItem } from '
 import { ADJUST_DEFAULTS, isAdjustDefault } from '../types';
 import { api, BASE, quiet, revealFile } from '../api';
 import ExportDialog from './ExportDialog';
+import FormatConvertDialog from './FormatConvertDialog';
 import WallpaperPreview from './WallpaperPreview';
 import ImageToolkit, { type ToolkitTab } from './ImageToolkit';
 import CompareView from './CompareView';
@@ -220,6 +221,7 @@ export default function Lightbox({
   const [ndOn, setNdOn] = useState(false);
   const [opsOpen, setOpsOpen] = useState(false); // 操作链面板
   const [exportOpen, setExportOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
   const [wpPreviewOpen, setWpPreviewOpen] = useState(false); // 「导出为图片」对话框
   // 默认「另存副本」：第一下保存不该把原图改掉。
   // 开了非破坏编辑则改默认「覆盖原图」——这条路径此时只记操作链，不会真的覆盖
@@ -783,10 +785,23 @@ export default function Lightbox({
   // 带文件版本号（DTO 里给的）：同一张图重复打开直接命中浏览器缓存，不走条件请求
   const previewUrl = `${BASE}${item.previewUrl || `/api/images/${item.id}/preview`}`;
   /* HEIC/HEIF：Chromium 解不了原文件，原图地址拉下来只会是一张破图。
-   * 这种格式永远停在服务端转出来的预览图上（放大也一样，宁可略糊也别空屏）。 */
+   * 格式转换新增的 TGA/JP2/JXL/PSD/EXR/PNM… 同理：这些图只停在服务端生成的预览图上，
+   * 否则放大到 1.4 倍切原图时会直接黑屏。 */
   const isHeif = /\.(heic|heif|hif)$/i.test(item.title || '');
+  const canShowOriginal =
+    !isHeif &&
+    [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/avif',
+      'image/gif',
+      'image/bmp',
+      'image/x-icon',
+      'image/svg+xml',
+    ].includes(String(item.mime || '').toLowerCase());
   const wantOriginal = colorRoom || hq || previewFailed || peek;
-  const mainSrc = wantOriginal && !isHeif ? item.url : previewUrl;
+  const mainSrc = wantOriginal && canShowOriginal ? item.url : previewUrl;
 
   /* 这张图的主色板：优先用导入时 MMCQ 提取的 palette，缺失时退回单一主色 */
   const paletteColors = (() => {
@@ -1029,7 +1044,7 @@ export default function Lightbox({
    * 按住 180ms 才切，避免单击/双击被误判成按住；松手立刻回预览。
    * 已放大（>1）时按下是拖拽平移，编辑/标注/HEIF 各有自己的交互，都不抢这个手势。 */
   const peekAvailable =
-    isImage && !hq && !previewFailed && !isHeif && !editor && !annoMode && zoom <= 1.001;
+    isImage && !hq && !previewFailed && canShowOriginal && !editor && !annoMode && zoom <= 1.001;
   // 已经锁定原图时不再启动按住手势：否则松手会把按钮锁定的原图也一并关掉
   const canPeek = peekAvailable && !peek;
   const peekStart = () => {
@@ -1131,6 +1146,7 @@ export default function Lightbox({
     openEnhanceDialog,
     openToolkit: (tab) => setToolkit(tab),
     openExport: () => setExportOpen(true),
+    openConvert: () => setConvertOpen(true),
     openWatermark: () => setWmOpen(true),
     openEditOps: () => setOpsOpen(true),
     openWallpaperPreview: () => setWpPreviewOpen(true),
@@ -1255,8 +1271,8 @@ export default function Lightbox({
             onPointerLeave={peekEnd}
             onPointerCancel={peekEnd}
             onError={() => {
-              // HEIC 是浏览器不认识的 HEVC，退回原图也只会再破一次
-              if (isHeif) return;
+              // 浏览器解不了的格式（HEIC / TGA / JP2 / PSD…），退回原图也只会再破一次
+              if (!canShowOriginal) return;
               // 预览图生成失败 / 文件损坏：退回原图，别让灯箱空着
               if (!previewFailed && !hq) setPreviewFailed(true);
             }}
@@ -1468,6 +1484,21 @@ export default function Lightbox({
       />
 
       {exportOpen && <ExportDialog item={item} onClose={() => setExportOpen(false)} onToast={(m) => onChangeToast?.(m)} />}
+
+      {convertOpen && (
+        <FormatConvertDialog
+          ids={[item.id]}
+          onClose={() => setConvertOpen(false)}
+          onToast={onChangeToast}
+          // 覆盖模式改了扩展名/尺寸：重新取这一张，灯箱与列表的缩略图一起换新
+          onDone={() => {
+            void api
+              .image(item.id)
+              .then((r) => onReplaceItem(r.item))
+              .catch(() => {});
+          }}
+        />
+      )}
 
       <EnhanceDialog
         open={enhanceOpen}

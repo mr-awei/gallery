@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import sharp from 'sharp';
 import { getThumbDir } from './db.js';
 import { designThumbJpeg, isDesignLikePath } from './lib/design-thumb.js';
+import { toJpeg as magickToJpeg } from './lib/imagemagick.js';
 
 /**
  * 缩略图按 id 分桶存储：thumbs/<id%256 的两位 hex>/<id>.jpg
@@ -156,6 +157,18 @@ export async function ensurePreview(id, absPath) {
     // 并发下另一个任务可能刚好写完（rename 撞车），先看有没有现成的再报失败
     const raced = existingPreviewPath(id, mtimeOf(absPath));
     if (raced) return raced;
+    // sharp 读不了的格式（BMP/TGA/JP2/JXL/EXR/PNM…）：交给 ImageMagick 出预览图，
+    // 否则这类素材在灯箱里只有一张空白占位
+    try {
+      await ensureThumbDirFor(id);
+      const target = previewPathFor(id);
+      const tmp = `${target}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      await magickToJpeg(absPath, tmp, { edge: PREVIEW_EDGE, quality: 80 });
+      await fsp.rename(tmp, target);
+      return target;
+    } catch (e) {
+      console.warn('[preview] ImageMagick 兜底也失败', id, /** @type {Error} */ (e)?.message || e);
+    }
     console.error('[preview] 生成预览图失败', id, err.message);
     return null;
   }

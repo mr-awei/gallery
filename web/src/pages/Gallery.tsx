@@ -26,6 +26,7 @@ import i18n from '../i18n';
 const BatchCropStudio = React.lazy(() => import('../components/BatchCropStudio'));
 const BulkEditDialog = React.lazy(() => import('../components/BulkEditDialog'));
 const ExportDialog = React.lazy(() => import('../components/ExportDialog'));
+const FormatConvertDialog = React.lazy(() => import('../components/FormatConvertDialog'));
 const RenameBatchDialog = React.lazy(() => import('../components/RenameBatchDialog'));
 const BulkMetadataDialog = React.lazy(() => import('../components/BulkMetadataDialog'));
 const StitchDialog = React.lazy(() => import('../components/StitchDialog'));
@@ -289,6 +290,8 @@ function Gallery(props: Props) {
   const [metadataOpen, setMetadataOpen] = useState(false);
   /* 批量导出（Eagle 的导出面板：格式 / 质量 / 最长边，可原样打包） */
   const [exportIds, setExportIds] = useState<number[] | null>(null);
+  /* 批量格式转换：与灯箱「更多 → 格式转换」共用同一个对话框 */
+  const [convertIds, setConvertIds] = useState<number[] | null>(null);
   /* 拼接 / 对比 / 动作：都只对「当前页里选中的那几张」操作 */
   const [stitchOpen, setStitchOpen] = useState(false);
   const [cmpIds, setCmpIds] = useState<[number, number] | null>(null);
@@ -630,6 +633,14 @@ function Gallery(props: Props) {
       title: i18n.t('k52d69151'),
       hint: i18n.t('k07497db2'),
       run: () => setExportIds([...selected]),
+    },
+    {
+      key: 'convert',
+      label: i18n.t('k238b590a'),
+      title: i18n.t('k18bacbf3'),
+      hint: i18n.t('k725e1cf3', { p0: selected.size }),
+      icon: <IconRefresh />,
+      run: () => setConvertIds([...selected]),
     },
     {
       key: 'canvas',
@@ -1440,6 +1451,16 @@ function Gallery(props: Props) {
 
       {exportIds && (
         <ExportDialog ids={exportIds} onClose={() => setExportIds(null)} onToast={props.onToast} />
+      )}
+
+      {convertIds && (
+        <FormatConvertDialog
+          ids={convertIds}
+          onClose={() => setConvertIds(null)}
+          onToast={props.onToast}
+          // 转换会改扩展名/尺寸/缩略图：完成后刷新当前列表，避免卡片还指着旧文件
+          onDone={() => props.onRefresh()}
+        />
       )}
 
       {stitchOpen && (
