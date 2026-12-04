@@ -69,6 +69,24 @@ function dropRedo(imageId) {
 }
 
 /**
+ * 清空一张图的编辑历史（含备份文件）。
+ * 格式转换（如增强时 WebP → JPEG）会让 abs_path 的扩展名变化，而备份里还是旧格式的字节；
+ * 撤销时会把 WebP 内容原样写回 .jpg，文件内容与扩展名不符会直接坏图。
+ * 所以转换格式前先清历史，宁可少几步撤销，也不要把图写坏。
+ */
+export function clearEditHistory(imageId) {
+  const rows = db
+    .prepare('SELECT id, backup_path FROM edit_history WHERE image_id = ?')
+    .all(Number(imageId) || 0);
+  if (!rows.length) return;
+  const del = db.prepare('DELETE FROM edit_history WHERE id = ?');
+  for (const r of rows) {
+    del.run(r.id);
+    fs.promises.rm(r.backup_path, { force: true }).catch(() => {});
+  }
+}
+
+/**
  * 写回前调用：备份当前文件 + 记录可回滚的元数据。
  * 备份失败不阻断编辑本身（宁可允许编辑，也不要因为占盘/权限失败把功能锁死）。
  */
