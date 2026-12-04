@@ -13,6 +13,7 @@ import {
   IconHighlight,
   IconLink,
   IconMoon,
+  IconRefresh,
   IconSun,
   IconWand,
 } from '../components/Icons';
@@ -37,6 +38,8 @@ interface Props {
   onShareLink: () => void;
   /** 对当前选中的图片做锐化 / 去模糊（与灯箱、卡片入口同一个弹窗） */
   onDeblur: () => void;
+  /** 对当前选中的图片做格式转换（与批量条、右键菜单同一个弹窗）；不传则不露出这一项 */
+  onConvert?: () => void;
 }
 
 export default function TopBar({
@@ -53,6 +56,7 @@ export default function TopBar({
   onExportGallery,
   onShareLink,
   onDeblur,
+  onConvert,
 }: Props) {
   return (
     <header className="topbar" data-tour="topbar">
@@ -99,6 +103,20 @@ export default function TopBar({
                   <span>{navLabel(t)}</span>
                 </button>
               ))}
+              {onConvert && (
+                <button
+                  className="tools-item"
+                  title={i18n.t('k18bacbf3')}
+                  onClick={() => {
+                    // 作用对象是「当前选中的图」，不是切页面：关掉下拉后再弹转换框
+                    onConvert();
+                    onToolsOpen(false);
+                  }}
+                >
+                  <IconRefresh />
+                  <span>{i18n.t('k238b590a')}</span>
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -1565,11 +1565,6 @@ export default function Lightbox({
             onReplaceItem?.(next);
             onChangeToast?.(i18n.t('ke7fabae5'));
           }}
-          // 工具箱里的「格式转换」页签：先关掉工具箱，再把同一个转换弹窗打开
-          onConvert={() => {
-            setToolkit(null);
-            setConvertOpen(true);
-          }}
         />
       )}
 

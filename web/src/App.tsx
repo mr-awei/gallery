@@ -373,6 +373,7 @@ export default function App() {
         }}
         onToast={showToast}
       />
+      {/* 列表页「工具箱」里的格式转换：只对选中的图生效，弹窗挂在 Gallery 那边（同一个 tuku:convert） */}
       <TopBar
         activeLibName={activeLibName}
         view={view}
@@ -387,6 +388,19 @@ export default function App() {
         onExportGallery={() => setExportOpen(true)}
         onShareLink={() => dialogs.setShareOpen(true)}
         onDeblur={() => openDeblur(items.filter((x) => selected.has(x.id)))}
+        onConvert={
+          view === 'gallery'
+            ? () => {
+                if (!selected.size) {
+                  showToast(i18n.t('k19aeb2ab'));
+                  return;
+                }
+                window.dispatchEvent(
+                  new CustomEvent('tuku:convert', { detail: { ids: [...selected] } })
+                );
+              }
+            : undefined
+        }
       />
 
       <div className="app-body">
