@@ -791,12 +791,12 @@ git push gitee v1.2.47   # 可选：镜像</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">309 · 738 · 152 · 15</b>
+          <b data-stat="summary">310 · 738 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
           <span class="k">ESLint + 静态闸</span>
-          <b data-stat="lint">309 个文件 0 错误</b>
+          <b data-stat="lint">310 个文件 0 错误</b>
           <span class="d"><code>npm run lint</code></span>
         </div>
         <div class="stat">
@@ -870,7 +870,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
 
       <h3>⚡ 性能与 AI</h3>
       <details><summary>为什么 AI 功能没走显卡？</summary><p class="a">transformers.js 的 WebGPU / DML 在一些机器上会原生崩溃（<code>0xC0000005</code>），JS 捕获不到，所以 CLIP / Swin2SR 默认走 CPU；裸 onnxruntime 会话（人脸、抠图）仍优先显卡，建会话失败回退 CPU。确认驱动稳定可用 <code>TUKU_GPU_TRANSFORMERS=1</code> 开启；原生崩溃后不会因版本升级自动重试。</p></details>
-      <details><summary>开发时服务崩了怎么办？</summary><p class="a"><code>npm run dev</code> / <code>dev:web</code> 已改为守护启动，服务退出自动退避重启并让前端整页刷新；原生崩溃会自动强制 CPU 并写状态文件。</p></details>
+      <details><summary>开发时服务崩了怎么办？</summary><p class="a"><code>npm run dev</code> / <code>dev:web</code> 已改为守护启动，服务退出自动退避重启并让前端整页刷新；原生崩溃会自动强制 CPU 并写状态文件。另外前端与窗口会先等后端 3001 端口就绪再拉起，启动时不会再在控制台刷一屏 <code>ECONNREFUSED</code> 代理堆栈。</p></details>
       <details><summary>显卡为什么被禁用了？</summary><p class="a">状态文件在 <code>%APPDATA%\TuKu\data\ai\device-state.json</code>（开发态在仓库 <code>data/ai/</code>）。确认问题已修复后可手动删除该文件恢复尝试。</p></details>
       <details><summary>AI 功能为什么是灰的？</summary><p class="a">本地模型未下载，或硬件不达门槛。设置 → 智能与画质里能看到对照表与一键下载。</p></details>
       <details><summary>CLIP / 人脸模型有多大？</summary><p class="a">CLIP 图像塔约 150MB（文本塔另约 85MB，按需）；人脸 SCRFD 16.9MB + ArcFace 174MB。只用到某功能时才下载。</p></details>
