@@ -936,8 +936,9 @@ export interface Settings {
   /** 微博登录会话的 User-Agent：微博风控把登录态与 UA 绑定，采集请求需复用同一 UA */
   weiboUserAgent: string;
   storageDir: string;
-  /** 只读挂载目录（外接硬盘 / SD 卡）：可浏览选片，但不删不改原图，只允许写 XMP sidecar */
+  /** 只读挂载目录：默认严格只读；readonlyXmpSidecar 需用户显式开启 */
   readonlyDirs?: string[];
+  readonlyXmpSidecar?: boolean;
   /** 文件夹监控：递归监听素材文件夹，新文件自动入库（默认开） */
   watchEnabled?: boolean;
   /** 采集收件箱：网页采集 / 上传 / 粘贴 / 手机投送的新素材先标记为待整理（默认开） */
@@ -1536,6 +1537,7 @@ export type ViewMode = 'masonry' | 'grid' | 'list' | 'folder';
 export type View =
   | 'dashboard'
   | 'gallery'
+  | 'culling'
   | 'timeline'
   | 'canvas'
   | 'favorites'

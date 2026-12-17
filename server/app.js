@@ -7,6 +7,7 @@ import { logOp } from './oplog.js';
 import * as lib from './library.js';
 import { undoLastEdit, redoLastEdit, lastEdit, hasUndo, undoStatus } from './lib/undo.js';
 import { writeSidecar } from './lib/xmp.js';
+import { xmpWriteBlockReason } from './lib/readonly.js';
 import { startBackupSchedule } from './lib/backup-schedule.js';
 import { getActiveLibrary, setImportPending, isImportPending } from './libraries.js';
 import { getJobStatus } from './crawler.js';
@@ -792,16 +793,21 @@ export function buildApp({ desktop = false } = {}) {
           req.body.title !== undefined ||
           req.body.note !== undefined)
       ) {
-        const r = writeSidecar(freshRow.abs_path, {
-          title: freshRow.title,
-          tags: String(freshRow.tags || '')
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean),
-          rating: freshRow.rating,
-          note: freshRow.note,
-        });
-        if (!r.ok && r.error) console.warn('[xmp] 写 sidecar 失败：', r.error);
+        const blocked = xmpWriteBlockReason(freshRow.abs_path);
+        if (blocked) {
+          console.warn('[xmp] 严格只读，跳过 sidecar：', freshRow.abs_path);
+        } else {
+          const r = writeSidecar(freshRow.abs_path, {
+            title: freshRow.title,
+            tags: String(freshRow.tags || '')
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean),
+            rating: freshRow.rating,
+            note: freshRow.note,
+          });
+          if (!r.ok && r.error) console.warn('[xmp] 写 sidecar 失败：', r.error);
+        }
       }
       // 带上堆叠信息：前端用 PATCH 回包就地替换列表项，缺 stackCount 会让角标/详情里的堆叠行消失
       const fresh = lib.toDTO(freshRow);

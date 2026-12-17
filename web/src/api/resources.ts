@@ -24,9 +24,17 @@ export const resourcesAPI = {
     request<{ ok: boolean; jobId: number; already?: boolean }>('/api/timeline/backfill', { method: 'POST' }),
   cancelTimelineBackfill: () =>
     request<{ ok: boolean }>('/api/timeline/backfill/cancel', { method: 'POST' }),
-  /** 按 id 批量取素材（无限画布恢复布局）：顺序与入参一致，已删除的 id 会被跳过 */
-  imagesByIds: (ids: number[], opts?: { signal?: AbortSignal }) =>
-    request<{ items: ImageItem[] }>(`/api/images/by-ids?ids=${ids.join(',')}`, { signal: opts?.signal }),
+  /** 按 id 批量取素材；服务端单请求最多 500，这里分片后按原顺序合并，选片大队列不静默截断。 */
+  imagesByIds: async (ids: number[], opts?: { signal?: AbortSignal }) => {
+    const unique = [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+    const parts = await Promise.all(
+      Array.from({ length: Math.ceil(unique.length / 500) }, (_, i) => unique.slice(i * 500, i * 500 + 500)).map((chunk) =>
+        request<{ items: ImageItem[] }>(`/api/images/by-ids?ids=${chunk.join(',')}`, { signal: opts?.signal })
+      )
+    );
+    const byId = new Map(parts.flatMap((r) => r.items).map((it) => [it.id, it]));
+    return { items: unique.map((id) => byId.get(id)).filter((it): it is ImageItem => !!it) };
+  },
   images: (filters: Filters, page: number, pageSize: number, opts?: { signal?: AbortSignal }) =>
     request<{ items: ImageItem[]; total: number; page: number; pageSize: number; hasMore: boolean }>(
       `/api/images?${buildQuery(filters, page, pageSize)}`, opts

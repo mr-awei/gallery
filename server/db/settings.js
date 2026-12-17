@@ -118,8 +118,9 @@ export const DEFAULT_SETTINGS = {
   weiboUserAgent: '',
   // 桌面端壁纸库文件夹（软件可直接管理其中的图片）；当前激活库的素材根目录
   storageDir: DEFAULT_STORAGE_DIR,
-  // 只读挂载目录（外接硬盘 / SD 卡）：能看能选片，但不删不改原图，只允许写 XMP sidecar
+  // 只读挂载目录（外接硬盘 / SD 卡）：默认连 XMP 也不写；只有用户显式开启才写 sidecar
   readonlyDirs: [],
+  readonlyXmpSidecar: false,
   // 文件夹监控：往素材文件夹里丢文件即自动入库（fs.watch 递归监听，2s 防抖）
   watchEnabled: true,
   // 采集收件箱：网页采集 / 上传 / 粘贴 / 手机投送的新素材先标记为「待整理」。

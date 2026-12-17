@@ -33,8 +33,6 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   const [writingXmp, setWritingXmp] = useState(false);
   const [xmpNote, setXmpNote] = useState('');
 
-  useEscClose(onClose);
-
   useEffect(() => {
     let alive = true;
     api
@@ -94,12 +92,15 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
     if (kept || dropped) onDone();
     onClose();
   };
+  useEscClose(close);
 
   const writeXmp = async () => {
     setWritingXmp(true);
     try {
       const r = await api.writeXmp(keptIds);
-      setXmpNote(i18n.t('kCullXmpDone', { p0: r.written, p1: r.failed.length }));
+      const msg = i18n.t('kCullXmpDone', { p0: r.written, p1: r.failed.length });
+      setXmpNote(msg);
+      if (r.failed.length) onToast(r.failed[0].error, 'error');
     } catch (err) {
       onToast((err as Error).message, 'error');
     } finally {

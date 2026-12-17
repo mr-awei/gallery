@@ -10,7 +10,7 @@
  *   多选时面板上的星级/色标/精选作用于整个选区。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, desktop, openWith, revealFile } from '../api';
 import type { ImageItem } from '../types';
 import { IconClose, IconHeart, IconStar } from './Icons';
 import i18n from '../i18n';
@@ -108,6 +108,16 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
 
   const item = queue[cur];
 
+  const openExternal = async (app: 'photoshop' | 'lightroom' | 'reveal') => {
+    if (!item) return;
+    try {
+      if (app === 'reveal') await revealFile(item.path);
+      else await openWith(item.path, app);
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    }
+  };
+
   const targetIds = useCallback((): number[] => {
     if (range) return queue.slice(range[0], range[1] + 1).map((it) => it.id);
     const it = queue[cur];
@@ -203,7 +213,7 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
       const r = await api.writeXmp(queue.map((it) => it.id));
       const msg = i18n.t('kCtXmpDone', { p0: r.written, p1: r.failed.length });
       setXmpNote(msg);
-      onToast(msg, r.failed.length ? 'error' : 'info');
+      onToast(r.failed.length ? `${msg}：${r.failed[0].error}` : msg, r.failed.length ? 'error' : 'info');
     } catch (err) {
       onToast((err as Error).message, 'error');
     } finally {
@@ -313,6 +323,13 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
           {xmpNote ? ` · ${xmpNote}` : ''}
         </span>
         <div className="cmp-actions">
+          {desktop && (
+            <>
+              <button className="btn sm" disabled={!item} title={i18n.t('kCtOpenApp', { p0: 'Photoshop' })} onClick={() => void openExternal('photoshop')}>PS</button>
+              <button className="btn sm" disabled={!item} title={i18n.t('kCtOpenApp', { p0: 'Lightroom' })} onClick={() => void openExternal('lightroom')}>Lightroom</button>
+              <button className="btn sm" disabled={!item} title={i18n.t('kCtReveal')} onClick={() => void openExternal('reveal')}>Finder / Explorer</button>
+            </>
+          )}
           <button className="btn sm primary" onClick={() => void writeXmp()} disabled={writing || !queue.length} title={i18n.t('kCtXmpTip')}>
             {writing ? i18n.t('kCtXmpWriting') : i18n.t('kCtXmp')}
           </button>

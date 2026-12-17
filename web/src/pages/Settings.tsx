@@ -118,12 +118,6 @@ const NAV_GROUPS: { label: string; items: SectionMeta[] }[] = [
         desc: i18n.t('k1862ae14'),
         icon: <IconWand />,
       },
-      {
-        key: 'performance',
-        label: '性能',
-        desc: '实时监测与加速',
-        icon: <IconMonitor />,
-      },
     ],
   },
   {
@@ -187,6 +181,12 @@ const NAV_GROUPS: { label: string; items: SectionMeta[] }[] = [
   {
     label: i18n.t('ke4b51d5c'),
     items: [
+      {
+        key: 'performance',
+        label: '性能',
+        desc: '实时监测与加速',
+        icon: <IconMonitor />,
+      },
       {
         key: 'tasks',
         label: i18n.t('k64e00eaa'),
@@ -583,6 +583,7 @@ export default function Settings({
           {/* --------------------------- 数据与维护 --------------------------- */}
           {section === 'data' && (
             <>
+              <ReadonlyMountCard onToast={onToast} />
               <div className="settings-subhead">{i18n.t('kbc23b34a')}</div>
               <ImportNameTemplateCard
                 value={settings.importNameTemplate || ''}
@@ -625,7 +626,6 @@ export default function Settings({
               <div className="settings-subhead">{i18n.t('kb4fbc92c')}</div>
               <DataTransferCard onLibraryChanged={onLibraryChanged} onToast={onToast} />
               <RecycleBinCard onLibraryChanged={onLibraryChanged} onToast={onToast} />
-              <ReadonlyMountCard onToast={onToast} />
               <SyncCard onToast={onToast} onLibraryChanged={onLibraryChanged} />
 
               <div className="settings-subhead">{i18n.t('kbe44fe20')}</div>

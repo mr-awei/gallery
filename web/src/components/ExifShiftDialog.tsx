@@ -21,19 +21,21 @@ const PRESETS = [-12, -8, -5, -1, 1, 5, 8, 12];
 
 export default function ExifShiftDialog({ ids, onClose, onToast, onDone }: Props) {
   const [hours, setHours] = useState('8');
+  const [offset, setOffset] = useState('');
   const [syncFileTime, setSyncFileTime] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEscClose(busy ? () => {} : onClose);
 
   const deltaMinutes = Math.round(Number(hours) * 60);
-  const valid = Number.isFinite(deltaMinutes) && deltaMinutes !== 0;
+  const offsetValid = !offset.trim() || /^[+-](0\d|1[0-4]):[0-5]\d$/.test(offset.trim());
+  const valid = Number.isFinite(deltaMinutes) && offsetValid && (deltaMinutes !== 0 || !!offset.trim());
 
   const submit = async () => {
     if (busy || !valid) return;
     setBusy(true);
     try {
-      const r = await api.exifTimeShift(ids, deltaMinutes, { syncFileTime });
+      const r = await api.exifTimeShift(ids, deltaMinutes, { offset: offset.trim(), syncFileTime });
       const parts = [i18n.t('kExifShiftDone', { p0: r.shifted })];
       if (r.skipped) parts.push(i18n.t('kExifShiftSkipped', { p0: r.skipped }));
       if (r.failed.length) parts.push(i18n.t('kExifShiftFailed', { p0: r.failed.length, p1: r.failed[0].error }));
@@ -79,6 +81,17 @@ export default function ExifShiftDialog({ ids, onClose, onToast, onDone }: Props
               ))}
             </div>
             <div className="hint" style={{ marginTop: 6 }}>{i18n.t('kExifShiftHint')}</div>
+          </div>
+          <div className="field" style={{ marginTop: 12 }}>
+            <label>{i18n.t('kExifShiftOffset')}</label>
+            <input
+              className="input"
+              style={{ maxWidth: 160 }}
+              value={offset}
+              placeholder="+08:00"
+              onChange={(e) => setOffset(e.target.value)}
+            />
+            <div className="hint" style={{ marginTop: 6 }}>{i18n.t('kExifShiftOffsetHint')}</div>
           </div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
             <input type="checkbox" checked={syncFileTime} onChange={(e) => setSyncFileTime(e.target.checked)} />

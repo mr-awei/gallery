@@ -20,6 +20,7 @@ import {
   IconSearch,
   IconSpider,
   IconSquare,
+  IconStar,
   IconUsers,
   IconWand,
 } from '../components/Icons';
@@ -43,7 +44,9 @@ type NavItem = { key: View; label: string; icon: React.ReactNode };
 export const PRIMARY_NAV: NavItem[] = [
   { key: 'dashboard', label: i18n.t('k3fa8b34a'), icon: <IconDashboard /> },
   { key: 'gallery', label: i18n.t('k6084bc4b'), icon: <IconImages /> },
+  { key: 'culling', label: i18n.t('kCtTitle'), icon: <IconStar /> },
   { key: 'timeline', label: i18n.t('k4404a8da'), icon: <IconCalendar /> },
+  { key: 'places', label: i18n.t('kfc1a7d3c'), icon: <IconPin /> },
   { key: 'canvas', label: i18n.t('k7c3f1a2e'), icon: <IconSquare /> },
 ];
 
@@ -61,7 +64,6 @@ export const TOOLS: NavItem[] = [
   { key: 'tidy', label: i18n.t('k1b6c7716'), icon: <IconLayers /> },
   { key: 'search', label: i18n.t('k2c42fc30'), icon: <IconSearch /> },
   { key: 'smart', label: i18n.t('kad540183'), icon: <IconGrid /> },
-  { key: 'places', label: i18n.t('kfc1a7d3c'), icon: <IconPin /> },
   { key: 'enhance', label: i18n.t('kfd5e4c21'), icon: <IconWand /> },
   { key: 'knowledge', label: i18n.t('kcbf9f467'), icon: <IconBrain /> },
 ];

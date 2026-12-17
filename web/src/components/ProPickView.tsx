@@ -47,6 +47,11 @@ function ClipCanvas({ src }: { src: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let alive = true;
+    const c = ref.current;
+    if (c) {
+      const ctx = c.getContext('2d');
+      ctx?.clearRect(0, 0, c.width, c.height);
+    }
     const img = new Image();
     img.onload = () => {
       if (!alive) return;
@@ -246,8 +251,6 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
   const [decided, setDecided] = useState<Record<number, 'keep' | 'drop'>>({});
   const [view, setView] = useState<View>(RESET);
 
-  useEscClose(onClose);
-
   useEffect(() => {
     let alive = true;
     api
@@ -393,6 +396,7 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
     if (keepCount || dropCount) onDone();
     onClose();
   };
+  useEscClose(close);
 
   if (!queue.length) {
     return (

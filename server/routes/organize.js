@@ -10,6 +10,7 @@ import { md5File } from '../lib/hash.js';
 import { logOp } from '../oplog.js';
 import { splitRawProtection } from '../lib/raw-pairs.js';
 import { writeSidecar } from '../lib/xmp.js';
+import { xmpWriteBlockReason } from '../lib/readonly.js';
 import { isJpegFile, patchExifTimeBuffer } from '../lib/exif-tz.js';
 import { localStamp } from '../lib/taken-at.js';
 
@@ -280,6 +281,11 @@ export function register(app, ctx) {
         failed.push({ id, error: '素材不存在' });
         continue;
       }
+      const blocked = xmpWriteBlockReason(row.abs_path);
+      if (blocked) {
+        failed.push({ id, error: blocked });
+        continue;
+      }
       const r = writeSidecar(row.abs_path, {
         title: row.title,
         tags: String(row.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
@@ -345,9 +351,11 @@ export function register(app, ctx) {
                 console.warn('[exif-tz] 同步文件时间失败：', row.abs_path, err?.message || err);
               });
             }
+            // fs_mtime 必须反映磁盘真实值：未同步或 utimes 失败时不能写成「计划中的时间」
+            const stat = await fsp.stat(row.abs_path);
             db.prepare('UPDATE images SET taken_at = ?, fs_mtime = ? WHERE id = ?').run(
               newTakenAt,
-              Math.floor(local.getTime() / 1000),
+              Math.floor(stat.mtimeMs / 1000),
               id
             );
           }

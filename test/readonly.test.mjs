@@ -9,7 +9,7 @@ import sharp from 'sharp';
 // 1) 路径按段判断：C:\card 下的 a.jpg 只读，C:\card2 不算。
 // 2) 从库中移除只删记录，原文件留在卡上（不搬进回收站、不删除）。
 // 3) 覆盖写原图（writeFileAtomic）被拒绝。
-// 4) XMP sidecar（选片结果）仍允许写入 —— Lightroom / C1 直接认。
+// 4) 默认严格只读，XMP 也不写；显式开启 readonlyXmpSidecar 后才允许 sidecar。
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tuku-readonly-'));
 const storage = path.join(tmp, 'storage');
 const card = path.join(tmp, 'card');
@@ -19,7 +19,7 @@ process.env.TUKU_DEFAULT_STORAGE_DIR = storage;
 process.env.TUKU_THUMB_WIDTH = '320';
 
 const { importLocalImages } = await import('../server/importer.js');
-const { isReadonlyPath, normalizeReadonlyDirs, READONLY_ERROR } = await import('../server/lib/readonly.js');
+const { isReadonlyPath, normalizeReadonlyDirs, READONLY_ERROR, xmpWriteBlockReason } = await import('../server/lib/readonly.js');
 const { saveSettings } = await import('../server/db.js');
 const { removeImage } = await import('../server/lib/trash.js');
 const { writeFileAtomic } = await import('../server/library.js');
@@ -75,7 +75,13 @@ test('覆盖写原图被拒绝', async () => {
   await assert.rejects(() => writeFileAtomic(cardFile, Buffer.from('xxx')), (err) => err.message === READONLY_ERROR);
 });
 
-test('XMP sidecar（选片结果）允许写入并可读回', () => {
+test('默认严格只读：XMP 也被阻止；显式开启后才允许写 sidecar', () => {
+  saveSettings({ readonlyDirs: [card], readonlyXmpSidecar: false });
+  assert.ok(xmpWriteBlockReason(cardFile));
+  assert.equal(fs.existsSync(path.join(card, 'IMG_0001.xmp')), false, '默认不能在卡上生成 XMP');
+
+  saveSettings({ readonlyXmpSidecar: true });
+  assert.equal(xmpWriteBlockReason(cardFile), '');
   const w = writeSidecar(cardFile, { rating: 4, label: 'green', tags: ['精选'] });
   assert.equal(w.ok, true, w.error);
   const back = readSidecar(cardFile);

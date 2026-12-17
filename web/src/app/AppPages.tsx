@@ -19,6 +19,7 @@ const SettingsPage = lazy(() => import('../pages/Settings'));
 const Knowledge = lazy(() => import('../pages/Knowledge'));
 const Playlists = lazy(() => import('../pages/Playlists'));
 const Tidy = lazy(() => import('../pages/Tidy'));
+const Culling = lazy(() => import('../pages/Culling'));
 const EnhancePage = lazy(() => import('../pages/Enhance'));
 const Search = lazy(() => import('../pages/Search'));
 const Smart = lazy(() => import('../pages/Smart'));
@@ -149,6 +150,20 @@ export default function AppPages(props: Props) {
           <CanvasBoard onToast={showToast} onOpen={(item, pool) => openItem(item, pool)} />
         )}
 
+        {view === 'culling' && (
+          <Culling
+            selected={selected}
+            items={items}
+            onOpenTable={setCullTableIds}
+            onOpenDeck={setCullIds}
+            onOpenPro={setProPickIds}
+            onExifShift={setExifShiftIds}
+            onNavigate={setView}
+            onToast={showToast}
+            onLibraryChanged={onLibraryChanged}
+          />
+        )}
+
         {(view === 'gallery' || view === 'favorites') && (
           <GalleryPage
             title={view === 'favorites' ? i18n.t('k53d02627') : activeFolder ? activeFolder.name : i18n.t('k6084bc4b')}
@@ -223,28 +238,6 @@ export default function AppPages(props: Props) {
                 : [hoverIdRef.current || items[0]?.id].filter((n): n is number => Number.isFinite(n as number));
               if (!ids.length) return showToast(i18n.t('k968951a3'));
               setQuickClassifyIds(ids);
-            }}
-            onCull={() => {
-              // 有选区过选区，没选区过当前已加载的一屏；逐张决策即时落库，关掉也不丢进度
-              const ids = selected.size ? [...selected] : items.map((it) => it.id);
-              if (!ids.length) return showToast(i18n.t('k968951a3'));
-              setCullIds(ids);
-            }}
-            onExifShift={() => {
-              if (!selected.size) return showToast(i18n.t('k968951a3'));
-              setExifShiftIds([...selected]);
-            }}
-            onProPick={() => {
-              // 参考图 + 候选并排选片：有选区过选区（至少 2 张），没选区过当前已加载的一屏
-              const ids = selected.size ? [...selected] : items.map((it) => it.id);
-              if (ids.length < 2) return showToast(i18n.t('kProNeedTwo'));
-              setProPickIds(ids);
-            }}
-            onCullTable={() => {
-              // 选片台：有选区过选区，没选区过当前已加载的一屏
-              const ids = selected.size ? [...selected] : items.map((it) => it.id);
-              if (!ids.length) return showToast(i18n.t('k968951a3'));
-              setCullTableIds(ids);
             }}
           />
         )}
