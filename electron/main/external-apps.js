@@ -41,9 +41,32 @@ function versioned(root, pattern, exe) {
   return out;
 }
 
+/** macOS：/Applications 下既有裸 .app，也有「Adobe Photoshop 2026/Adobe Photoshop 2026.app」这种版本目录 */
+function macApps(root, pattern) {
+  const out = [];
+  try {
+    const entries = fs.readdirSync(root).filter((d) => pattern.test(d)).sort().reverse();
+    for (const d of entries) {
+      const full = path.join(root, d);
+      if (d.endsWith('.app')) {
+        out.push(full);
+        continue;
+      }
+      try {
+        for (const sub of fs.readdirSync(full).filter((n) => n.endsWith('.app'))) out.push(path.join(full, sub));
+      } catch {
+        /* 单项读不了不影响其余候选 */
+      }
+    }
+  } catch {
+    /* 目录不存在 */
+  }
+  return out;
+}
+
 function photoshopCandidates() {
   if (process.platform === 'darwin') {
-    return versioned('/Applications', /^Adobe Photoshop/, 'Adobe Photoshop.app');
+    return macApps('/Applications', /^Adobe Photoshop/);
   }
   const roots = [process.env['ProgramFiles'], process.env['ProgramFiles(x86)']].filter(Boolean);
   const out = [];

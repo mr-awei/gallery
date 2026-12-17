@@ -149,7 +149,7 @@ export function suggestTripGeo(day, { maxGapHours = 12 } = {}) {
     .prepare(
       `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt FROM images
         WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND taken_at <> ''
-          AND substr(taken_at, 1, 10) BETWEEN ? AND ?
+          AND substr(taken_at, 1, 10) BETWEEN date(?, '-1 day') AND date(?, '+1 day')
         ORDER BY taken_at ASC, id ASC`
     )
     .all(day, day);

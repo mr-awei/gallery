@@ -6,7 +6,7 @@
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
 import type { ImageItem } from '../../types';
-import { BASE, copyImageToClipboard, copyText, revealFile } from '../../api';
+import { BASE, desktop, copyImageToClipboard, copyText, openWith, revealFile } from '../../api';
 import i18n from '../../i18n';
 import {
   IconCopy,
@@ -168,6 +168,26 @@ export default function LightboxContextMenu({
           >
             <IconFile /> {i18n.t('k87f5fb6d')}
           </button>
+          {desktop?.openWith && (
+            <>
+              <button
+                onClick={() => {
+                  onClose();
+                  openWith(item.path, 'photoshop').catch((err: Error) => onToast?.(err.message));
+                }}
+              >
+                <IconSun /> Photoshop
+              </button>
+              <button
+                onClick={() => {
+                  onClose();
+                  openWith(item.path, 'lightroom').catch((err: Error) => onToast?.(err.message));
+                }}
+              >
+                <IconSun /> Lightroom
+              </button>
+            </>
+          )}
           <button
             onClick={() => {
               onClose();

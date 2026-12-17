@@ -395,7 +395,11 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
                     <button
                       key={n}
                       className={`ct-star${item.rating >= n ? ' on' : ''}`}
-                      onClick={() => void applyRating(item.rating === n ? 0 : n)}
+                      onClick={() => {
+                        const targets = new Set(targetIds());
+                        const allN = queue.filter((it) => targets.has(it.id)).every((it) => it.rating === n);
+                        void applyRating(allN ? 0 : n);
+                      }}
                       title={`${n} ★`}
                     >
                       <IconStar size={18} filled={item.rating >= n} />

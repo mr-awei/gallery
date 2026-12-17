@@ -80,7 +80,7 @@ export default function Places({ onToast, onOpenPlace }: Props) {
     return () => {
       alive = false;
     };
-  }, [day]);
+  }, [day, geoRevision]);
 
   const refreshGeo = useCallback(async () => {
     await load();
@@ -194,7 +194,7 @@ export default function Places({ onToast, onOpenPlace }: Props) {
         {trackLoading ? <div className="hint">{i18n.t('k8b5015f0')}</div> : <TrackPlayer points={track} />}
       </div>
 
-      <TripDiary onToast={onToast} onGeoChanged={() => { void refreshGeo(); }} />
+      <TripDiary reloadKey={geoRevision} onToast={onToast} onGeoChanged={() => { void refreshGeo(); }} />
       {globeOpen && <MemoryGlobe onClose={() => setGlobeOpen(false)} onOpenPlace={onOpenPlace} />}
     </div>
   );

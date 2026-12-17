@@ -13,7 +13,15 @@ type DayRow = { day: string; n: number; geo: number; title: string; hasStory: bo
 const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m} m`);
 const fmtTime = (s: string) => (s ? s.slice(11, 16) : '');
 
-export default function TripDiary({ onToast, onGeoChanged }: { onToast: (m: string) => void; onGeoChanged?: () => void }) {
+export default function TripDiary({
+  onToast,
+  onGeoChanged,
+  reloadKey = 0,
+}: {
+  onToast: (m: string) => void;
+  onGeoChanged?: () => void;
+  reloadKey?: number;
+}) {
   const [days, setDays] = useState<DayRow[]>([]);
   const [day, setDay] = useState('');
   const [detail, setDetail] = useState<TripDetail | null>(null);
@@ -36,7 +44,7 @@ export default function TripDiary({ onToast, onGeoChanged }: { onToast: (m: stri
 
   useEffect(() => {
     void loadDays();
-  }, [loadDays]);
+  }, [loadDays, reloadKey]);
 
   const loadDay = useCallback(async (d: string) => {
     if (!d) return;
@@ -58,7 +66,7 @@ export default function TripDiary({ onToast, onGeoChanged }: { onToast: (m: stri
   useEffect(() => {
     if (day) void loadDay(day);
     else setDetail(null);
-  }, [day, loadDay]);
+  }, [day, loadDay, reloadKey]);
 
   const toggleHl = (id: number) => {
     setHl((cur) => {

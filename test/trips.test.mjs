@@ -111,6 +111,17 @@ test('无 GPS 补齐建议：前后 12 小时内的按时间插值 + 附近常�
   assert.ok(far > 0);
 });
 
+test('无 GPS 补齐建议：跨午夜也能用前后 12 小时内的锚点', () => {
+  const day = '2026-12-10';
+  addPhoto({ title: 'prev', takenAt: '2026-12-09 23:30:00', lat: 10, lon: 20 });
+  const mid = addPhoto({ title: 'mid', takenAt: `${day} 00:30:00` });
+  addPhoto({ title: 'next', takenAt: `${day} 01:30:00`, lat: 12, lon: 24 });
+  const s = suggestTripGeo(day).find((x) => x.id === mid);
+  assert.ok(s, '跨午夜锚点应给出建议');
+  assert.equal(s.basis, 'interp');
+  assert.ok(Math.abs(s.lat - 11) < 1e-3 && Math.abs(s.lon - 22) < 1e-3, JSON.stringify(s));
+});
+
 test('采用补齐建议：写入库内坐标并标记 gps_checked，之后不再出现在建议里', () => {
   const day = '2026-12-03';
   const s = suggestTripGeo(day)[0];
