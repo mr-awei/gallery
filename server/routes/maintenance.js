@@ -76,7 +76,7 @@ function zoomForPlace(p) {
 async function photonSearch(query) {
   const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10`, {
     signal: AbortSignal.timeout(6500),
-    headers: { 'User-Agent': 'TuKuGallery/1.2.48', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+    headers: { 'User-Agent': 'TuKuGallery/1.2.49', 'Accept-Language': 'zh-CN,zh;q=0.9' },
   });
   if (!r.ok) throw new Error(`photon ${r.status}`);
   const j = await r.json();
@@ -103,7 +103,7 @@ async function translatePlaceName(query) {
   try {
     const r = await fetch(`https://dict.youdao.com/suggest?q=${encodeURIComponent(query)}&num=1&doctype=json`, {
       signal: AbortSignal.timeout(4500),
-      headers: { 'User-Agent': 'TuKuGallery/1.2.48' },
+      headers: { 'User-Agent': 'TuKuGallery/1.2.49' },
     });
     if (!r.ok) return '';
     const j = await r.json();
@@ -149,7 +149,7 @@ async function searchPlaceOnline(query) {
     async () => {
       const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5`, {
         signal: AbortSignal.timeout(6500),
-        headers: { 'User-Agent': 'TuKuGallery/1.2.48', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+        headers: { 'User-Agent': 'TuKuGallery/1.2.49', 'Accept-Language': 'zh-CN,zh;q=0.9' },
       });
       if (!r.ok) throw new Error(`photon ${r.status}`);
       const j = await r.json();
@@ -165,7 +165,7 @@ async function searchPlaceOnline(query) {
     async () => {
       const r = await fetch(
         `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=zh-CN&q=${encodeURIComponent(query)}`,
-        { signal: AbortSignal.timeout(6500), headers: { 'User-Agent': 'TuKuGallery/1.2.48' } }
+        { signal: AbortSignal.timeout(6500), headers: { 'User-Agent': 'TuKuGallery/1.2.49' } }
       );
       if (!r.ok) throw new Error(`nominatim ${r.status}`);
       const rows = await r.json();
@@ -687,7 +687,7 @@ export function register(app, ctx) {
       try {
         const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&limit=1`, {
           signal: AbortSignal.timeout(5000),
-          headers: { 'User-Agent': 'TuKuGallery/1.2.48', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+          headers: { 'User-Agent': 'TuKuGallery/1.2.49', 'Accept-Language': 'zh-CN,zh;q=0.9' },
         });
         if (!r.ok) throw new Error(`photon ${r.status}`);
         const j = await r.json();

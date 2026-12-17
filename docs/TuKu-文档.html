@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>图库 TuKu · 完整文档 v1.2.48</title>
+<title>图库 TuKu · 完整文档 v1.2.49</title>
 <meta name="description" content="图库 TuKu 单页文档：功能地图、画质增强、架构与数据流、更新机制、发版流程与常见问题。">
 <style>
   :root{
@@ -194,14 +194,14 @@
 
 <header class="hero">
   <div class="hero-in">
-    <div class="kicker">📚 单页文档 · v1.2.48</div>
+    <div class="kicker">📚 单页文档 · v1.2.49</div>
     <h1>🖼️ 图库 <span class="grad">TuKu</span> 完整文档</h1>
     <p class="lead">本地优先的素材管理 / 图片库工具 —— 原图永远留在你自己的硬盘上。功能、架构、更新与发版都在这一页，往下滚即可。</p>
     <div class="chips">
-      <span class="chip c1">🏷 v1.2.48</span>
+      <span class="chip c1">🏷 v1.2.49</span>
       <span class="chip c2">🪟 Windows 10/11 x64</span>
       <span class="chip c3">⚡ Electron 44.4.5 · Node ≥22.5</span>
-      <span class="chip c4">🧪 796 单测通过</span>
+      <span class="chip c4">🧪 801 单测通过</span>
       <span class="chip c5">🔌 离线可用</span>
     </div>
   </div>
@@ -222,7 +222,7 @@
       <a href="#quality"><span>09</span>验证与质量</a>
       <a href="#faq"><span>10</span>常见问题</a>
     </nav>
-    <div class="ver">适用于 <b>v1.2.48</b><br>文档与代码同版本发布</div>
+    <div class="ver">适用于 <b>v1.2.49</b><br>文档与代码同版本发布</div>
   </aside>
 
   <main>
@@ -419,7 +419,7 @@
         <div class="card"><h3>补细节逐图自适应</h3><p>每张图增强前先实测模糊 / 梯度边缘 / 噪点 / 压缩块 / 平坦区 / 动态范围与裁切，再在 256px 灰度预览上真实执行候选组合（锐化 × 去噪 × 局部对比），用无参考综合评分选最优；不是固定参数，也不是无脑锐化。</p></div>
         <div class="card"><h3>截图不被人脸带偏</h3><p>只看文档份额 ≥ 0.12 就按文档处理，避免截图里嵌的人脸缩略图把整张图判成人像。</p></div>
       </div>
-      <h3>逐图自适应参数（v1.2.48）</h3>
+      <h3>逐图自适应参数（v1.2.49）</h3>
       <div class="flow">
         <span class="node n1">实测原图退化</span><span class="arrow">→</span>
         <span class="node n2">生成候选参数</span><span class="arrow">→</span>
@@ -428,11 +428,12 @@
         <span class="node n5">选中参数用于整图</span>
       </div>
       <div class="grid four" style="margin-top:14px">
-        <div class="card"><h3>显式模型也自适应</h3><p>手动选插值或 AI 模型时，模型风格（标准 / 柔和 / 细节）只作为候选先验，最终锐化 / 去噪 / 局部对比由这张图的实测决定。</p></div>
+        <div class="card"><h3>显式模型也自适应</h3><p>手动选插值或 AI 模型时，模型风格（标准 / 柔和 / 细节）只占 45% 先验权重，另 55% 来自这张图的实测退化；候选 6 档，粗选后再做 ±5% / ±10% 连续细搜，最终锐化 / 去噪 / 局部对比由实测评分决定。</p></div>
         <div class="card"><h3>AI 超分产物二次调参</h3><p>超分会改变高频特征，因此在真实超分产物（含分块 raw 输出）上再搜索一次后处理参数，并按缩小比例补偿锐化。</p></div>
         <div class="card"><h3>降噪决策看实测</h3><p><code>planAiPipeline</code> 优先用像素实测噪声与 JPEG 块效应判断是否前置 CUGAN 降噪及档位，<code>bpp</code> 只做无实测时的兜底。</p></div>
-        <div class="card"><h3>参数透明可选</h3><p>增强进度面板显示「逐图参数：锐化 x · 去噪 y · 局部对比 z」，悬停查看预览实测与选中原因。</p></div>
+        <div class="card"><h3>参数透明 · 真正可取消</h3><p>增强进度面板显示「逐图参数：锐化 x · 去噪 y · 局部对比 z」，悬停查看预览实测与选中原因；取消按钮在本地 / AI / Transformer / 远端与批量任务中都会中止当前计算并显示「正在取消…」。</p></div>
       </div>
+      <div class="note">所有可调后处理与修复参数均逐图搜索：锐化 / 去噪 / 局部对比、去模糊模糊核 sigma、迭代次数、回注强度、TV 正则与精修。模型权重、AI 去模糊固定 TTA=2、分块 overlap 与编码质量属于模型结构 / 传输常量，不是逐图可调参数。</div>
       <div class="note warn">⚠️ 增强会覆盖写回原文件；写回前自动留备份，可在设置里开启「非破坏性编辑」。</div>
     </section>
 
@@ -446,8 +447,8 @@
           <thead><tr><th>档位</th><th>算法</th><th>适用</th></tr></thead>
           <tbody>
             <tr><td><b>自动 · 最佳效果</b></td><td>有 AI 权重时按内容/模糊程度挑 NAFNet 或 Restormer，并做翻转精修；否则走高质量反卷积</td><td>默认档，质量优先</td></tr>
-            <tr><td>去模糊 · 反卷积</td><td>Richardson–Lucy：局部块盲选 PSF（重构一致性 + 边缘增益），迭代 18–32 次，极糊图二次精修</td><td>通用，边缘明显变实</td></tr>
-            <tr><td>锐化 · 多尺度</td><td>细节层 + 中频层分别放大</td><td>纹理更立体，强边轻微光晕（已限幅）</td></tr>
+            <tr><td>去模糊 · 反卷积</td><td>Richardson–Lucy：在 1:1 预览上逐图实测搜索模糊核 sigma、迭代次数、回注强度、TV 与精修，不再固定迭代区间</td><td>通用，边缘明显变实</td></tr>
+            <tr><td>锐化 · 多尺度</td><td>细节层 + 中频层分别放大；每张图实测选择 amount / sigmaSmall / sigmaBig / clamp</td><td>纹理更立体，强边轻微光晕（已限幅）</td></tr>
             <tr><td>NAFNet（AI）</td><td>OpenCV Zoo 官方 ONNX（MIT，91.7MB），512 块 / 96px 重叠羽化 + 翻转 TTA</td><td>运动模糊 / 手抖</td></tr>
             <tr><td>Restormer（AI）</td><td>SOTA Transformer（MIT，54.9MB，512 定长），翻转 TTA</td><td>失焦 / 浅景深方向最强</td></tr>
             <tr><td>去模糊 · TV 正则</td><td>RL + 全变差</td><td>噪点、压缩痕迹重的图更稳</td></tr>
@@ -457,7 +458,7 @@
       </div>
 
       <div class="note ok">
-        <b>质量优先，不做假延时。</b>多出来的时间都花在真实计算上：4 个候选模糊核各用 16 次迭代逐个试、迭代 18–32 次、AI 翻转 TTA 双向平均、极糊图二次精修、AI 输出后 0.5 档限幅细节回注。实测 16MP 本地反卷积约 13 秒，AI 档单张几十秒到几分钟；单张请求没有逐块进度，处理期间不要关闭窗口；批量单张超时 10 分钟。
+        <b>质量优先，不做假延时。</b>多出来的时间都花在真实计算上：每张图先在 1:1 预览补丁上真实跑多组 sigma × TV × 迭代 × 强度 × 精修候选并按无参考质量评分择优，AI 翻转 TTA 双向平均，AI 去模糊输出后再逐图自适应决定锐化 / 去噪 / 局部对比；渲染阶段协作式迭代并每轮检查取消信号。实测 16MP 本地反卷积约十几秒，AI 档单张几十秒到几分钟；处理期间可点「取消」，会立即中止并显示「正在取消…」直到任务停下。
       </div>
       <div class="grid">
         <div class="card"><h3>只在亮度通道处理</h3><p>色度原样保留，避免彩色描边；透明 PNG/WebP 保留 alpha，按原格式编码；文档类自动收敛力度防文字白边。</p></div>
@@ -642,7 +643,7 @@
   → enhance-adaptive（在真实产物上实测 → 256px 预览候选搜索 → 选出补细节参数）
   → 最后一轮：自适应锐化 / 去噪 / 局部对比 + 原格式编码
   → pushEditBackup → writeFileAtomic → 更新 DB / pHash / CLIP / 缩略图</code></pre>
-      <div class="note">决策全部收在 <code>ai-plan.js</code>，真正创建子进程只有 <code>ai-invoke.js</code> 一个出口。后台任务的 <code>AbortSignal</code> 从 <code>enhance-job.js</code> 贯穿到子进程，取消会直接 kill 正在推理的进程（分块链路每块之前也会检查中止）。</div>
+      <div class="note">决策全部收在 <code>ai-plan.js</code>，真正创建子进程只有 <code>ai-invoke.js</code> 一个出口。后台任务的 <code>AbortSignal</code> 从 <code>enhance-job.js</code> 贯穿到子进程、本地 RL/TV 协作迭代、ONNX 分块推理与远端 HTTP 请求：取消会 kill 正在推理的子进程，并对无法硬中断的底层推理丢弃迟到结果、绝不写回；前端取消后快速轮询任务状态，按钮显示「正在取消…」。</div>
 
       <h3>数据目录</h3>
       <p class="sub" style="margin-bottom:8px">位置：<code>%APPDATA%\TuKu</code>（开发模式为仓库根 <code>data/</code>）</p>
@@ -766,11 +767,11 @@
     <!-- ============ 08 发版 ============ -->
     <section id="release">
       <h2>📦 发版与安装包 <span class="badge">维护者</span></h2>
-      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.48</code> / tag <code>v1.2.48</code>。</p>
+      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.49</code> / tag <code>v1.2.49</code>。</p>
 
       <div class="grid">
         <div class="card"><span class="tag t-purple">STEP 1</span><h3>确认工作区</h3><p><code>git status --short</code> 干净后跑 <code>npm run verify</code>（lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计）。</p></div>
-        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.48 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
+        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.49 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
         <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p>推 tag 后 CI 自动 <code>npm run dist</code> 出包；本地自测用 <code>npm run dist:dir</code>，本机安装包用 <code>npm run dist -- --publish never</code>，产物在 <code>release-build/</code>。</p></div>
         <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>CI 把安装包 + <code>latest.yml</code>（及 blockmap）传到对应 tag 的 Release 并设为 latest；失败时日志会推到 <code>ci-logs</code> 分支。</p></div>
       </div>
@@ -782,12 +783,12 @@ git status --short
 npm run verify
 
 # 3. 打 tag
-git tag -a v1.2.48 -m "TuKu v1.2.48：专业选片与 3D 回忆地球 + 逐图自适应画质增强 + 资源库切换加速"
+git tag -a v1.2.49 -m "TuKu v1.2.49：画质增强/去模糊取消全链路生效 + 所有入口逐图自适应调参强化"
 
 # 4. 推送（CI 随后自动构建并发布 Release）
 git push origin main
-git push origin v1.2.48
-git push gitee main v1.2.48   # 可选：镜像
+git push origin v1.2.49
+git push gitee main v1.2.49   # 可选：镜像
 
 # 5. 本地包（不发 Release）
 npm run dist -- --publish never
@@ -798,9 +799,9 @@ npm run dist:dir</code></pre>
         <table>
           <thead><tr><th>产物</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td><code>TuKu-Setup-1.2.48.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.49.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
             <tr><td><code>latest.yml</code></td><td>electron-updater 版本清单，整包更新依赖它</td></tr>
-            <tr><td><code>TuKu-Setup-1.2.48.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.49.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
             <tr><td><code>resources/imagemagick/</code></td><td>随包的 ImageMagick 便携版（约 32MB，Q16-HDRI），格式转换的解码/编码器；不进 asar，走 <code>extraResources</code></td></tr>
           </tbody>
         </table>
@@ -818,7 +819,7 @@ npm run dist:dir</code></pre>
       <ul class="check">
         <li><code>npm run verify</code> 全绿（lint / typecheck / unit / smoke / bench / 文档统计）</li>
         <li><code>package.json</code> 与 <code>package-lock.json</code> 版本一致</li>
-        <li>README 与本页版本徽章一致（当前 v1.2.48）</li>
+        <li>README 与本页版本徽章一致（当前 v1.2.49）</li>
         <li><code>npm run dist</code> 产出 <code>TuKu-Setup-&lt;版本&gt;.exe</code></li>
         <li>打包后 <code>resources/imagemagick/magick.exe</code> 存在，<code>-version</code> 为 Q16-HDRI</li>
         <li>安装包可全新安装、可覆盖升级、可打开主窗口</li>
@@ -838,7 +839,7 @@ npm run dist:dir</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">321 · 796 · 152 · 15</b>
+          <b data-stat="summary">321 · 801 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
@@ -848,8 +849,8 @@ npm run dist:dir</code></pre>
         </div>
         <div class="stat">
           <span class="k">单元测试</span>
-          <b data-stat="unit">796 / 796</b>
-          <span class="d">测试文件 <i data-stat="testFiles">113</i> 个</span>
+          <b data-stat="unit">801 / 801</b>
+          <span class="d">测试文件 <i data-stat="testFiles">114</i> 个</span>
         </div>
         <div class="stat">
           <span class="k">冒烟测试</span>
@@ -905,7 +906,8 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
       <details><summary>为什么高画质要跑好几轮？</summary><p class="a">一次把 2K 拉到 8K 会让插值/超分「猜」太多像素，边缘发糊、涂抹。现在拆成多轮小倍率渐进放大，轮间无损 PNG，最后一轮才锐化。</p></details>
       <details><summary>内置增强和 AI 超分区别？</summary><p class="a">内置是 lanczos / cubic 插值，只增加像素不产生新细节；AI 会合成细节，但需要本地模型与显卡。</p></details>
       <details><summary>模型那么多，我该选哪个？</summary><p class="a">默认只列推荐档（约 9 档，覆盖照片 / 风景 / 产品 / 文档 / CPU 兜底）。老权重收在「显示高级模型」里且写明该换成谁；不想挑就用「自动（识别内容与画质）」。</p></details>
-      <details><summary>图不糊但放大后还是发糊？</summary><p class="a">用独立的「锐化 / 去模糊」：不改分辨率，只找回被抹掉的边缘。灯箱工具栏、卡片悬浮按钮 / 右键、顶栏图标都能打开。默认「自动 · 最佳效果」：有 AI 权重按内容挑 NAFNet / Restormer 并翻转精修，否则走盲选模糊核的高质量反卷积（迭代 18–32 次）。16MP 本地档约十几秒，AI 档几十秒到几分钟，处理期间别关窗口；嫌慢可选「锐化 · 经典 USM」。</p></details>
+      <details><summary>图不糊但放大后还是发糊？</summary><p class="a">用独立的「锐化 / 去模糊」：不改分辨率，只找回被抹掉的边缘。灯箱工具栏、卡片悬浮按钮 / 右键、顶栏图标都能打开。默认「自动 · 最佳效果」：有 AI 权重按内容挑 NAFNet / Restormer 并翻转精修；否则在 1:1 预览上逐图搜索模糊核 sigma、迭代次数、回注强度、TV 与精修参数（不再固定迭代区间）。16MP 本地档约十几秒，AI 档几十秒到几分钟，处理期间可取消；嫌慢可选「锐化 · 经典 USM」（同样逐图调参）。</p></details>
+      <details><summary>点「取消」后为什么显示「正在取消…」？</summary><p class="a">取消会向本地 RL/TV 迭代、AI 子进程、ONNX/Swin2SR 分块、远端 HTTP 请求与批量任务传递中止信号；底层推理可能还要等当前分块返回，期间按钮显示「正在取消…」，完成后立即停下且不写回结果。</p></details>
       <details><summary>增强会覆盖原图吗？可以撤销吗？</summary><p class="a">会覆盖写回，但写回前自动留备份，可用 Ctrl+Z 撤销一步；建议先开「非破坏性编辑」。</p></details>
       <details><summary>批量增强跑到一半能停吗？</summary><p class="a">能。「停止增强」会立刻打断正在推理的那一张，不用等 8K 图跑完；已完成的图保持结果，任务卡如实显示成功 / 跳过 / 失败。</p></details>
       <details><summary>为什么每张图的增强参数都不一样？</summary><p class="a">增强前会逐图实测退化与噪声指标，并在 256px 预览上对多组锐化、去噪、局部对比参数实际执行后按清晰度、噪声放大、过冲白边、裁切等综合评分选最优；AI 超分产物上还会再调一次，所以噪点图、干净图、低对比图的参数会不同。进度卡会显示当前图选中的参数。</p></details>
@@ -913,7 +915,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
       <h3>🎯 选片、表情与地图</h3>
       <details><summary>表情模型默认用哪个？</summary><p class="a">默认 EmotiEffLib <code>enet_b2_8</code>，增强模型 POSTER-Var 需手动放置权重后在选片台切换使用；模型在下载中心有展示，判断的是表情自然/好看程度与规则库命中，不再只判断「是否见过这个人」。</p></details>
       <details><summary>选片台的「待整理」为什么不是固定 146 张？</summary><p class="a">「待整理」对应收件箱当前实际条目数，会随导入、移出收件箱实时变化；也可以切到「去图库选图」自行指定范围。</p></details>
-      <details><summary>3D 回忆地球为什么不在中国区域就没有地图？</summary><p class="a">v1.2.48 已接入全球卫星底图与全球地名数据；每天首次打开以中国为中心、沿地球自转方向约每分钟一圈旋转；滚离地球尺寸后会停止转动，显示比例尺与当前国家 / 省 / 市 / 街道等区域名。</p></details>
+      <details><summary>3D 回忆地球为什么不在中国区域就没有地图？</summary><p class="a">v1.2.49 已接入全球卫星底图与全球地名数据；每天首次打开以中国为中心、沿地球自转方向约每分钟一圈旋转；滚离地球尺寸后会停止转动，显示比例尺与当前国家 / 省 / 市 / 街道等区域名。</p></details>
       <details><summary>切换资源库为什么有时要等？</summary><p class="a">切换会重连数据库并载入新库首屏，界面会出现进度遮罩并禁用重复点击；已做 schema 快速通道与旧库合并异步化，通常很快。若目标库首次打开需要扫描素材，会在后台继续，完成后自动刷新。</p></details>
 
       <h3>🔄 更新</h3>
@@ -947,7 +949,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
 </div>
 
 <footer>
-  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.48　｜　<a href="#start">回到顶部</a>
+  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.49　｜　<a href="#start">回到顶部</a>
 </footer>
 
 <script>
