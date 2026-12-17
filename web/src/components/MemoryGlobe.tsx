@@ -1,0 +1,857 @@
+/**
+ * 3D 回忆地图（#11）：类「高德白底年底回忆」的年度照片地图，全屏浮层。
+ * - 地球视图（Canvas 2D 正交球面投影，无 WebGL / 无第三方依赖）：白底陆地 + 浅蓝海洋 + 经纬网 + 照片点位聚类；
+ *   拖动旋转、滚轮拉近，滚轮放大到底自动进入街道地图，双击地球上任意点直接落到街道级。
+ * - 街道地图：在线高德白底瓦片（style=8，GCJ-02，落点前把 EXIF 的 WGS84 换算成 GCJ-02），
+ *   连续缩放 2.6×（≈ 世界）到 19×（街道/门牌级），拖动平移、滚轮以光标为锚点缩放、双击放大；
+ *   瓦片加载失败（离线）自动退化为经纬网格 + 照片点位，不白屏。
+ * - 点位聚类：屏幕空间网格聚类（大簇白底橙圈数字，单张显示圆形缩略图），点簇放大、点单张出卡片（可跳图库看这一带）。
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import i18n from '../i18n';
+import { useEscClose } from '../lib/useEscClose';
+import { LANDMASSES } from '../lib/landmass';
+import {
+  clamp,
+  clusterPoints,
+  gcj02ToWgs84,
+  globeToMapZ,
+  GLOBE_BASE_R,
+  latToWorldY,
+  lonToWorldX,
+  MAX_LAT,
+  normalizeLon,
+  projectGlobe,
+  projectRing,
+  unprojectGlobe,
+  wgs84ToGcj02,
+  worldXToLon,
+  worldYToLat,
+  type Cluster,
+  type GlobeView,
+} from '../lib/globe-map';
+
+interface PhotoPoint {
+  id: number;
+  title: string;
+  lat: number;
+  lon: number;
+  takenAt: string;
+}
+type Mode = 'globe' | 'map';
+interface ViewState {
+  mode: Mode;
+  /** 视图中心（WGS84） */
+  lon: number;
+  lat: number;
+  /** 地球视图缩放（1 = 整球完整显示） */
+  gz: number;
+  /** 街道地图缩放（Web Mercator 级别） */
+  mz: number;
+}
+interface Hit {
+  x: number;
+  y: number;
+  r: number;
+  cluster: Cluster<PhotoPoint>;
+}
+interface PopupState {
+  photos: PhotoPoint[];
+  x: number;
+  y: number;
+}
+interface PaintEnv {
+  ctx: CanvasRenderingContext2D;
+  w: number;
+  h: number;
+  hits: Hit[];
+  getTile: (z: number, x: number, y: number) => HTMLImageElement | null;
+  getThumb: (id: number) => HTMLImageElement | null;
+}
+
+const MAP_MIN_Z = 2.6;
+const MAP_MAX_Z = 19;
+const GLOBE_MAX_GZ = 8;
+
+const tileUrl = (x: number, y: number, z: number) =>
+  `https://wprd0${1 + ((x + y) % 4)}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=${x}&y=${y}&z=${z}`;
+
+/* --------------------------------- 地球视图绘制 --------------------------------- */
+
+function paintGlobe(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
+  const { ctx, w, h, hits } = env;
+  hits.length = 0;
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#f8fafc');
+  bg.addColorStop(1, '#edf2f8');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const R = Math.min(w, h) * GLOBE_BASE_R * v.gz;
+  const cx = w / 2;
+  const cy = h / 2;
+  const gv: GlobeView = { lon0: v.lon, lat0: v.lat, cx, cy, R };
+
+  // 球体投影阴影 + 海洋
+  ctx.save();
+  ctx.shadowColor = 'rgba(30, 60, 100, 0.28)';
+  ctx.shadowBlur = Math.min(70, 16 + R * 0.08);
+  ctx.shadowOffsetY = Math.min(26, 5 + R * 0.03);
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#d9e9f7';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+
+  // 经纬网
+  const strokeLine = (pts2: { x: number; y: number; visible: boolean }[]) => {
+    ctx.beginPath();
+    let pen = false;
+    for (const p of pts2) {
+      if (!p.visible) {
+        pen = false;
+        continue;
+      }
+      if (pen) ctx.lineTo(p.x, p.y);
+      else {
+        ctx.moveTo(p.x, p.y);
+        pen = true;
+      }
+    }
+    ctx.stroke();
+  };
+  ctx.strokeStyle = 'rgba(90, 120, 160, 0.16)';
+  ctx.lineWidth = 1;
+  for (let lon = -180; lon < 180; lon += 30) {
+    const arr = [];
+    for (let lat = -80; lat <= 80; lat += 5) arr.push(projectGlobe(lat, lon, gv));
+    strokeLine(arr);
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const arr = [];
+    for (let lon = -180; lon <= 180; lon += 4) arr.push(projectGlobe(lat, lon, gv));
+    strokeLine(arr);
+  }
+
+  // 陆地（白底 + 淡灰蓝描边）
+  for (const ring of LANDMASSES) {
+    const p = projectRing(ring, gv);
+    if (p.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(p[0].x, p[0].y);
+    for (let i = 1; i < p.length; i++) ctx.lineTo(p[i].x, p[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 145, 175, 0.55)';
+    ctx.lineWidth = Math.max(0.6, Math.min(1.6, R / 260));
+    ctx.stroke();
+  }
+
+  // 球面立体感：左上高光 + 边缘内阴影
+  const edge = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.35, R * 0.08, cx, cy, R);
+  edge.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+  edge.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+  edge.addColorStop(1, 'rgba(30, 70, 120, 0.22)');
+  ctx.fillStyle = edge;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(120, 150, 185, 0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 照片点位（可见半球 + 屏幕内；屏幕空间聚类）
+  const clusters = clusterPoints(
+    pts,
+    (p) => {
+      const pr = projectGlobe(p.lat, p.lon, gv);
+      if (!pr.visible) return null;
+      if (pr.x < -40 || pr.x > w + 40 || pr.y < -40 || pr.y > h + 40) return null;
+      return { x: pr.x, y: pr.y };
+    },
+    34
+  );
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const c of clusters) {
+    if (c.count === 1) {
+      const r = Math.max(4.5, Math.min(13, R / 46));
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff6a3d';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      hits.push({ x: c.x, y: c.y, r: r + 6, cluster: c });
+    } else {
+      const r = 9 + Math.min(11, Math.sqrt(c.count) * 2.2);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ff6a3d';
+      ctx.stroke();
+      ctx.fillStyle = '#e64a19';
+      ctx.font = `600 ${c.count > 999 ? 10 : 11}px system-ui, sans-serif`;
+      ctx.fillText(c.count > 999 ? '999+' : String(c.count), c.x, c.y + 0.5);
+      hits.push({ x: c.x, y: c.y, r: r + 4, cluster: c });
+    }
+  }
+}
+
+/* --------------------------------- 街道地图绘制 --------------------------------- */
+
+function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
+  const { ctx, w, h, hits } = env;
+  hits.length = 0;
+  const z = v.mz;
+  // 高德瓦片是 GCJ-02：中心点先换算成 GCJ-02 再求世界像素
+  const cg = wgs84ToGcj02(v.lat, v.lon);
+  const wx = lonToWorldX(cg.lon, z);
+  const wy = latToWorldY(cg.lat, z);
+  const halfW = w / 2;
+  const halfH = h / 2;
+
+  ctx.fillStyle = '#f2f4f7';
+  ctx.fillRect(0, 0, w, h);
+
+  // 瓦片（z 取整级瓦片，按 2^(z-zInt) 缩放贴图）
+  const zInt = Math.round(z);
+  const scale = 2 ** (z - zInt);
+  const cxPx = wx * 2 ** (zInt - z);
+  const cyPx = wy * 2 ** (zInt - z);
+  const ts = 256 * scale;
+  const n = 2 ** zInt;
+  const tx0 = Math.floor((cxPx - halfW / scale) / 256);
+  const tx1 = Math.floor((cxPx + halfW / scale) / 256);
+  const ty0 = Math.max(0, Math.floor((cyPx - halfH / scale) / 256));
+  const ty1 = Math.min(n - 1, Math.floor((cyPx + halfH / scale) / 256));
+  let drawn = 0;
+  for (let ty = ty0; ty <= ty1; ty++) {
+    for (let tx = tx0; tx <= tx1; tx++) {
+      const img = env.getTile(zInt, ((tx % n) + n) % n, ty);
+      const sx = halfW + (tx * 256 - cxPx) * scale;
+      const sy = halfH + (ty * 256 - cyPx) * scale;
+      if (img) {
+        ctx.drawImage(img, sx, sy, ts + 0.6, ts + 0.6);
+        drawn++;
+      } else {
+        ctx.fillStyle = '#eef2f6';
+        ctx.fillRect(sx, sy, ts + 0.6, ts + 0.6);
+      }
+    }
+  }
+
+  // 离线兜底：一张瓦片都没画出来时，画经纬网当底图，至少知道大概方位
+  if (drawn === 0) {
+    const stepDeg = z > 12 ? 0.005 : z > 10 ? 0.02 : z > 8 ? 0.1 : z > 5 ? 0.5 : z > 3.5 ? 2 : 10;
+    const lonL = worldXToLon(wx - halfW, z);
+    const lonR = worldXToLon(wx + halfW, z);
+    const latB = worldYToLat(wy + halfH, z);
+    const latT = worldYToLat(wy - halfH, z);
+    ctx.strokeStyle = 'rgba(110, 140, 175, 0.22)';
+    ctx.lineWidth = 1;
+    if ((lonR - lonL) / stepDeg < 200) {
+      for (let lo = Math.ceil(lonL / stepDeg) * stepDeg; lo <= lonR; lo += stepDeg) {
+        const sx = halfW + (lonToWorldX(lo, z) - wx);
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, h);
+        ctx.stroke();
+      }
+    }
+    if ((latT - latB) / stepDeg < 200) {
+      for (let la = Math.ceil(latB / stepDeg) * stepDeg; la <= latT; la += stepDeg) {
+        const sy = halfH + (latToWorldY(la, z) - wy);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(w, sy);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 照片点位聚类
+  const clusters = clusterPoints(
+    pts,
+    (p) => {
+      const g = wgs84ToGcj02(p.lat, p.lon);
+      const sx = halfW + (lonToWorldX(g.lon, z) - wx);
+      const sy = halfH + (latToWorldY(g.lat, z) - wy);
+      if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) return null;
+      return { x: sx, y: sy };
+    },
+    46
+  );
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const c of clusters) {
+    if (c.count === 1) {
+      const r = 17;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff6a3d';
+      ctx.fill();
+      ctx.restore();
+      const img = env.getThumb(c.photos[0].id);
+      if (img) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, c.x - r, c.y - r, r * 2, r * 2);
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      hits.push({ x: c.x, y: c.y, r: r + 4, cluster: c });
+    } else {
+      const r = 14 + Math.min(16, Math.sqrt(c.count) * 2.4);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.25)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ff6a3d';
+      ctx.stroke();
+      ctx.fillStyle = '#e64a19';
+      ctx.font = `700 ${r > 20 ? 13 : 12}px system-ui, sans-serif`;
+      ctx.fillText(c.count > 999 ? '999+' : String(c.count), c.x, c.y + 0.5);
+      hits.push({ x: c.x, y: c.y, r: r + 4, cluster: c });
+    }
+  }
+}
+
+/* ------------------------------------ 组件 ------------------------------------ */
+
+export default function MemoryGlobe({
+  onClose,
+  onOpenPlace,
+}: {
+  onClose: () => void;
+  onOpenPlace: (bbox: string, label: string) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [years, setYears] = useState<{ year: string; n: number }[]>([]);
+  const [year, setYear] = useState('');
+  const [mode, setMode] = useState<Mode>('globe');
+  const [count, setCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState('');
+  const [popup, setPopup] = useState<PopupState | null>(null);
+
+  const viewRef = useRef<ViewState>({ mode: 'globe', lon: 108, lat: 25, gz: 1, mz: 5 });
+  const ptsRef = useRef<PhotoPoint[]>([]);
+  const hitsRef = useRef<Hit[]>([]);
+  const sizeRef = useRef({ w: 0, h: 0, dpr: 1 });
+  const dirtyRef = useRef(true);
+  const popupRef = useRef<PopupState | null>(null);
+  const tileRef = useRef<Map<string, HTMLImageElement | null>>(new Map());
+  const thumbRef = useRef<Map<number, HTMLImageElement | null>>(new Map());
+  const failRef = useRef({ fail: 0, ok: 0 });
+  const dragRef = useRef<{
+    x: number;
+    y: number;
+    moved: boolean;
+    lon: number;
+    lat: number;
+    wx: number;
+    wy: number;
+  } | null>(null);
+
+  const closePopup = useCallback(() => {
+    popupRef.current = null;
+    setPopup(null);
+  }, []);
+
+  const showPopup = (p: PopupState) => {
+    popupRef.current = p;
+    setPopup(p);
+    dirtyRef.current = true;
+  };
+
+  const switchToMap = useCallback((lat: number, lon: number, z: number) => {
+    const v = viewRef.current;
+    v.mode = 'map';
+    v.lat = clamp(lat, -MAX_LAT, MAX_LAT);
+    v.lon = normalizeLon(lon);
+    v.mz = clamp(z, MAP_MIN_Z, MAP_MAX_Z);
+    setMode('map');
+    dirtyRef.current = true;
+  }, []);
+
+  const switchToGlobe = useCallback((lat?: number, lon?: number, gz = 1) => {
+    const v = viewRef.current;
+    v.mode = 'globe';
+    v.gz = clamp(gz, 1, GLOBE_MAX_GZ);
+    if (lat !== undefined && lon !== undefined) {
+      v.lat = clamp(lat, -78, 78);
+      v.lon = normalizeLon(lon);
+    }
+    setMode('globe');
+    dirtyRef.current = true;
+  }, []);
+
+  /** 以画布内 (sx, sy) 为锚点把街道地图缩放到 nz；缩小到世界级以下自动回到地球视图 */
+  const zoomMapAt = useCallback(
+    (sx: number, sy: number, nz: number) => {
+      const v = viewRef.current;
+      const { w, h } = sizeRef.current;
+      if (nz <= MAP_MIN_Z - 0.4) {
+        v.mode = 'globe';
+        v.gz = 1;
+        setMode('globe');
+        dirtyRef.current = true;
+        return;
+      }
+      const z = v.mz;
+      const cg = wgs84ToGcj02(v.lat, v.lon);
+      const wx = lonToWorldX(cg.lon, z);
+      const wy = latToWorldY(cg.lat, z);
+      const gx = worldXToLon(wx + (sx - w / 2), z);
+      const gy = worldYToLat(wy + (sy - h / 2), z);
+      const z2 = clamp(nz, MAP_MIN_Z, MAP_MAX_Z);
+      const nx = lonToWorldX(gx, z2);
+      const ny = latToWorldY(gy, z2);
+      const cLonG = worldXToLon(nx - (sx - w / 2), z2);
+      const cLatG = worldYToLat(ny - (sy - h / 2), z2);
+      const cw = gcj02ToWgs84(cLatG, cLonG);
+      v.mz = z2;
+      v.lat = clamp(cw.lat, -MAX_LAT, MAX_LAT);
+      v.lon = normalizeLon(cw.lon);
+      dirtyRef.current = true;
+    },
+    []
+  );
+
+  // 瓦片 / 缩略图按需加载（onload / onerror 只标脏，下一帧 rAF 重绘）
+  const getTile = (z: number, x: number, y: number): HTMLImageElement | null => {
+    const key = `${z}/${x}/${y}`;
+    const cur = tileRef.current.get(key);
+    if (cur === null) return null;
+    if (cur) return cur.complete && cur.naturalWidth > 0 ? cur : null;
+    if (tileRef.current.size > 600) {
+      let n = 0;
+      for (const k of tileRef.current.keys()) {
+        tileRef.current.delete(k);
+        if (++n > 300) break;
+      }
+    }
+    const img = new Image();
+    tileRef.current.set(key, img);
+    img.onload = () => {
+      failRef.current.ok++;
+      if (failRef.current.ok === 1) setOffline(false);
+      dirtyRef.current = true;
+    };
+    img.onerror = () => {
+      tileRef.current.set(key, null);
+      failRef.current.fail++;
+      if (failRef.current.fail >= 6 && failRef.current.ok === 0) setOffline(true);
+      dirtyRef.current = true;
+    };
+    img.src = tileUrl(x, y, z);
+    return null;
+  };
+
+  const getThumb = (id: number): HTMLImageElement | null => {
+    const cur = thumbRef.current.get(id);
+    if (cur === null) return null;
+    if (cur) return cur.complete && cur.naturalWidth > 0 ? cur : null;
+    if (thumbRef.current.size > 400) thumbRef.current.clear();
+    const img = new Image();
+    thumbRef.current.set(id, img);
+    img.onload = () => {
+      dirtyRef.current = true;
+    };
+    img.onerror = () => {
+      thumbRef.current.set(id, null);
+    };
+    img.src = `/api/images/${id}/thumb`;
+    return null;
+  };
+
+  const drawRef = useRef<() => void>(() => {});
+  drawRef.current = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const { w, h, dpr } = sizeRef.current;
+    if (!canvas || !ctx || !w || !h) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const env: PaintEnv = { ctx, w, h, hits: hitsRef.current, getTile, getThumb };
+    const v = viewRef.current;
+    if (v.mode === 'globe') paintGlobe(env, v, ptsRef.current);
+    else paintMap(env, v, ptsRef.current);
+  };
+
+  /* --------------------------- 尺寸 / 数据 / 动画循环 --------------------------- */
+  useEffect(() => {
+    const root = rootRef.current;
+    const canvas = canvasRef.current;
+    if (!root || !canvas) return;
+    const apply = () => {
+      const r = root.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.floor(r.width));
+      const h = Math.max(1, Math.floor(r.height));
+      sizeRef.current = { w, h, dpr };
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      dirtyRef.current = true;
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .geoMemory()
+      .then((r) => {
+        if (!alive) return;
+        setYears(r.years || []);
+        setYear(r.year || '');
+        ptsRef.current = r.photos || [];
+        setCount(ptsRef.current.length);
+        if (ptsRef.current.length) {
+          // 初始把地球转到照片的重心方向
+          let sl = 0;
+          let sb = 0;
+          for (const p of ptsRef.current) {
+            sl += Math.cos(p.lat * (Math.PI / 180)) * Math.sin(p.lon * (Math.PI / 180));
+            sb += Math.cos(p.lat * (Math.PI / 180)) * Math.cos(p.lon * (Math.PI / 180));
+          }
+          const v = viewRef.current;
+          v.lon = normalizeLon((Math.atan2(sl, sb) * 180) / Math.PI);
+          v.lat = clamp((ptsRef.current.reduce((s, p) => s + p.lat, 0) / ptsRef.current.length) * 0.6, -50, 50);
+        }
+        setLoading(false);
+        dirtyRef.current = true;
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setError(String((e as Error)?.message || e));
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const v = viewRef.current;
+      // 整球视角且没在拖动 / 没开卡片时缓慢自转
+      if (v.mode === 'globe' && !dragRef.current && !popupRef.current && v.gz <= 1.02) {
+        v.lon = normalizeLon(v.lon + 0.045);
+        dirtyRef.current = true;
+      }
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        drawRef.current();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // 滚轮：必须 non-passive 才能 preventDefault
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const { w, h } = sizeRef.current;
+      const v = viewRef.current;
+      closePopup();
+      if (v.mode === 'globe') {
+        const next = v.gz * Math.exp(-e.deltaY * 0.0012);
+        if (next > GLOBE_MAX_GZ) {
+          // 按当前球面放大倍数换算到视觉连续的街道地图级别，避免切换瞬间跳尺度
+          switchToMap(v.lat, v.lon, globeToMapZ(w, h, GLOBE_MAX_GZ, v.lat));
+          return;
+        }
+        v.gz = clamp(next, 1, GLOBE_MAX_GZ);
+        dirtyRef.current = true;
+      } else {
+        zoomMapAt(sx, sy, v.mz - e.deltaY * 0.0016);
+      }
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [closePopup, switchToMap, zoomMapAt]);
+
+  useEscClose(() => {
+    if (popupRef.current) closePopup();
+    else onClose();
+  });
+
+  /* --------------------------------- 交互事件 --------------------------------- */
+
+  const localPos = (e: React.PointerEvent | React.MouseEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    return { x: e.clientX - (rect?.left || 0), y: e.clientY - (rect?.top || 0) };
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    const { x, y } = localPos(e);
+    const v = viewRef.current;
+    let wx = 0;
+    let wy = 0;
+    if (v.mode === 'map') {
+      const cg = wgs84ToGcj02(v.lat, v.lon);
+      wx = lonToWorldX(cg.lon, v.mz);
+      wy = latToWorldY(cg.lat, v.mz);
+    }
+    dragRef.current = { x, y, moved: false, lon: v.lon, lat: v.lat, wx, wy };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const { x, y } = localPos(e);
+    const dx = x - d.x;
+    const dy = y - d.y;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if (!d.moved) {
+      d.moved = true;
+      closePopup();
+    }
+    const v = viewRef.current;
+    if (v.mode === 'globe') {
+      v.lon = normalizeLon(d.lon - (dx * 0.3) / v.gz);
+      v.lat = clamp(d.lat + (dy * 0.3) / v.gz, -78, 78);
+    } else {
+      const wx = d.wx - dx;
+      const wy = d.wy - dy;
+      const gLon = worldXToLon(wx, v.mz);
+      const gLat = worldYToLat(wy, v.mz);
+      const wgs = gcj02ToWgs84(gLat, gLon);
+      v.lon = normalizeLon(wgs.lon);
+      v.lat = clamp(wgs.lat, -MAX_LAT, MAX_LAT);
+    }
+    dirtyRef.current = true;
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* 已释放 */
+    }
+    if (!d || d.moved) return;
+    const { x, y } = localPos(e);
+    const hits = hitsRef.current;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (Math.hypot(x - h.x, y - h.y) > h.r) continue;
+      const v = viewRef.current;
+      const c = h.cluster;
+      if (c.count > 1) {
+        if (v.mode === 'globe') switchToMap(c.lat, c.lon, 11);
+        else {
+          v.lat = clamp(c.lat, -MAX_LAT, MAX_LAT);
+          v.lon = normalizeLon(c.lon);
+          v.mz = clamp(v.mz + 2.2, MAP_MIN_Z, MAP_MAX_Z);
+          dirtyRef.current = true;
+        }
+      } else {
+        showPopup({ photos: c.photos, x, y });
+      }
+      return;
+    }
+  };
+
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { x, y } = localPos(e);
+    const v = viewRef.current;
+    closePopup();
+    if (v.mode === 'globe') {
+      const { w, h } = sizeRef.current;
+      const R = Math.min(w, h) * GLOBE_BASE_R * v.gz;
+      const pt = unprojectGlobe(x, y, { lon0: v.lon, lat0: v.lat, cx: w / 2, cy: h / 2, R });
+      if (pt) switchToMap(pt.lat, pt.lon, 13.5);
+    } else {
+      zoomMapAt(x, y, v.mz + 1.6);
+    }
+  };
+
+  const zoomBy = (dir: 1 | -1) => {
+    const v = viewRef.current;
+    const { w, h } = sizeRef.current;
+    closePopup();
+    if (v.mode === 'globe') {
+      const next = v.gz * (dir > 0 ? 1.5 : 1 / 1.5);
+      if (next > GLOBE_MAX_GZ) switchToMap(v.lat, v.lon, globeToMapZ(w, h, GLOBE_MAX_GZ, v.lat));
+      else if (next < 1) v.gz = 1;
+      else v.gz = next;
+      dirtyRef.current = true;
+    } else {
+      zoomMapAt(w / 2, h / 2, v.mz + dir);
+    }
+  };
+
+  const zoomToPhoto = (p: PhotoPoint) => {
+    closePopup();
+    const v = viewRef.current;
+    if (v.mode === 'globe') switchToMap(p.lat, p.lon, 15.5);
+    else {
+      v.lat = clamp(p.lat, -MAX_LAT, MAX_LAT);
+      v.lon = normalizeLon(p.lon);
+      v.mz = clamp(Math.max(v.mz, 15.5), MAP_MIN_Z, MAP_MAX_Z);
+      dirtyRef.current = true;
+    }
+  };
+
+  const onYear = async (y: string) => {
+    setYear(y);
+    setLoading(true);
+    setError('');
+    closePopup();
+    try {
+      const r = await api.geoMemory(y);
+      ptsRef.current = r.photos || [];
+      setYears(r.years || []);
+      setCount(ptsRef.current.length);
+    } catch (e) {
+      setError(String((e as Error)?.message || e));
+    } finally {
+      setLoading(false);
+      dirtyRef.current = true;
+    }
+  };
+
+  const p0 = popup?.photos[0];
+  const { w: cw, h: ch } = sizeRef.current;
+  const popLeft = popup ? Math.max(8, Math.min(popup.x + 16, Math.max(8, cw - 272))) : 0;
+  const popTop = popup ? Math.max(64, Math.min(popup.y - 24, Math.max(64, ch - 300))) : 0;
+
+  return (
+    <div className="mg-root" ref={rootRef}>
+      <canvas
+        ref={canvasRef}
+        className="mg-canvas"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+        onDoubleClick={onDoubleClick}
+      />
+
+      <div className="mg-head">
+        <b className="mg-title">{i18n.t('kMgTitle')}</b>
+        <select
+          className="input mg-year"
+          value={year}
+          onChange={(e) => void onYear(e.target.value)}
+          aria-label={i18n.t('kMgYear')}
+        >
+          {years.length === 0 && <option value="">{i18n.t('kMgNoData')}</option>}
+          {years.map((y) => (
+            <option key={y.year} value={y.year}>
+              {y.year === 'undated' ? i18n.t('kMgUndated') : y.year} · {y.n}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="mg-hintbar">
+        {mode === 'globe' ? i18n.t('kMgHintGlobe') : i18n.t('kMgHintMap')}
+      </div>
+      <div className="mg-actions">
+        <button className="btn sm" onClick={() => switchToGlobe()} title={i18n.t('kMgEarth')}>
+          🌍
+        </button>
+        <button className="btn sm" onClick={() => zoomBy(1)} title={i18n.t('kMgZoomIn')}>
+          ＋
+        </button>
+        <button className="btn sm" onClick={() => zoomBy(-1)} title={i18n.t('kMgZoomOut')}>
+          －
+        </button>
+        <button className="btn sm" onClick={onClose} title={i18n.t('kMgClose')}>
+          ✕
+        </button>
+      </div>
+
+      <div className="mg-legend">{i18n.t('kMgCount', { p0: count })}</div>
+      {offline && <div className="mg-offline">{i18n.t('kMgOffline')}</div>}
+      {loading && <div className="mg-empty">{i18n.t('k8b5015f0')}</div>}
+      {!loading && !error && count === 0 && <div className="mg-empty">{i18n.t('kMgEmpty')}</div>}
+      {error && <div className="mg-empty">{error}</div>}
+
+      {popup && p0 && (
+        <div className="mg-pop" style={{ left: popLeft, top: popTop }}>
+          <img src={`/api/images/${p0.id}/thumb`} alt={p0.title} />
+          <div className="mg-pop-info">
+            <b title={p0.title}>{p0.title}</b>
+            <div className="hint">{p0.takenAt || '—'}</div>
+            <div className="hint">
+              {p0.lat.toFixed(5)}°, {p0.lon.toFixed(5)}°
+              {popup.photos.length > 1 ? ` · +${popup.photos.length - 1}` : ''}
+            </div>
+            <div className="mg-pop-actions">
+              <button className="btn sm" onClick={() => zoomToPhoto(p0)}>
+                {i18n.t('kMgZoomIn')}
+              </button>
+              <button
+                className="btn sm primary"
+                onClick={() => {
+                  const d = 0.004;
+                  onOpenPlace(
+                    `${p0.lat - d},${p0.lon - d},${p0.lat + d},${p0.lon + d}`,
+                    `${p0.lat.toFixed(3)}°, ${p0.lon.toFixed(3)}°`
+                  );
+                  onClose();
+                }}
+              >
+                {i18n.t('kMgOpenGallery')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api';
 import TrackPlayer, { type TrackPoint } from '../components/TrackPlayer';
 import TripDiary from '../components/TripDiary';
+import MemoryGlobe from '../components/MemoryGlobe';
+import { LANDMASSES } from '../lib/landmass';
 import i18n from '../i18n';
 
 /**
@@ -41,21 +43,6 @@ const H = 480;
 const px = (lon: number) => ((Number(lon) + 180) / 360) * W;
 const py = (lat: number) => ((90 - Number(lat)) / 180) * H;
 
-/** 粗略的陆地轮廓（够看，不追求制图精度）：[经度, 纬度] 顶点序列 */
-const LANDMASSES: [number, number][][] = [
-  // 欧亚大陆
-  [[-10, 36], [-9, 43], [-2, 48], [4, 51], [10, 55], [5, 60], [15, 68], [28, 71], [45, 68], [70, 73], [95, 78], [130, 72], [160, 69], [170, 66], [160, 60], [142, 54], [135, 45], [126, 38], [121, 31], [110, 21], [105, 10], [98, 8], [92, 21], [80, 8], [72, 20], [60, 25], [48, 29], [36, 36], [28, 41], [18, 40], [12, 45], [3, 43], [-9, 37]],
-  // 非洲
-  [[-16, 20], [-17, 33], [-6, 36], [10, 37], [20, 32], [32, 31], [43, 12], [51, 12], [41, -2], [40, -15], [35, -24], [25, -34], [18, -34], [12, -18], [9, -1], [3, 5], [-8, 4], [-13, 12], [-17, 21]],
-  // 北美
-  [[-168, 66], [-155, 71], [-130, 70], [-95, 72], [-80, 74], [-60, 60], [-56, 50], [-66, 45], [-70, 41], [-76, 35], [-81, 26], [-90, 29], [-97, 26], [-105, 20], [-115, 30], [-125, 40], [-130, 52], [-142, 60], [-160, 62], [-168, 66]],
-  // 南美
-  [[-81, 8], [-70, 12], [-60, 10], [-50, 0], [-35, -6], [-38, -22], [-48, -27], [-58, -38], [-63, -52], [-70, -55], [-75, -45], [-73, -30], [-70, -18], [-81, -5], [-81, 8]],
-  // 澳洲
-  [[113, -22], [114, -34], [129, -32], [140, -38], [150, -37], [154, -28], [146, -19], [142, -11], [132, -11], [122, -17], [113, -22]],
-  // 南极（一条横带，表示「这里有照片也算地点」）
-  [[-180, -72], [-120, -74], [-60, -70], [0, -70], [60, -68], [120, -70], [180, -72], [180, -88], [-180, -88]],
-];
 
 function pathOf(poly: [number, number][]) {
   return `${poly.map(([lon, lat], i) => `${i ? 'L' : 'M'}${px(lon).toFixed(1)} ${py(lat).toFixed(1)}`).join(' ')} Z`;
@@ -77,6 +64,7 @@ export default function Places({ onToast, onOpenPlace }: Props) {
   const [day, setDay] = useState('');
   const [track, setTrack] = useState<TrackPoint[]>([]);
   const [trackLoading, setTrackLoading] = useState(false);
+  const [globeOpen, setGlobeOpen] = useState(false);
   const [view, setView] = useState({ k: 1, tx: 0, ty: 0 });
   const [dragOver, setDragOver] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -244,6 +232,13 @@ export default function Places({ onToast, onOpenPlace }: Props) {
             ? i18n.t('k81813f9e', { p0: total, p1: points.length })
             : i18n.t('kc3b1f9c7')}
         </span>
+        <button
+          className="btn sm primary"
+          title={i18n.t('kMgOpenHint')}
+          onClick={() => setGlobeOpen(true)}
+        >
+          {i18n.t('kMgOpen')}
+        </button>
         <button className="btn sm" disabled={busy} onClick={() => void load()}>
           {loading ? i18n.t('kbfb2e454') : i18n.t('k694fc5ef')}
         </button>
@@ -401,6 +396,8 @@ export default function Places({ onToast, onOpenPlace }: Props) {
       </div>
 
       <TripDiary onToast={onToast} onGeoChanged={() => { void load(); loadNoGeo(); loadDays(); }} />
+
+      {globeOpen && <MemoryGlobe onClose={() => setGlobeOpen(false)} onOpenPlace={onOpenPlace} />}
     </div>
   );
 }

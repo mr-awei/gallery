@@ -5298,5 +5298,21 @@
   "kTripBasisInterp": "介于 {{p0}} 与 {{p1}} 之间",
   "kTripBasisPrev": "沿用前一站 {{p0}}",
   "kTripBasisNext": "沿用后一站 {{p0}}",
-  "kTripGeoSpot": "附近常拍点 {{p0}}°, {{p1}}°（{{p2}} 张）"
+  "kTripGeoSpot": "附近常拍点 {{p0}}°, {{p1}}°（{{p2}} 张）",
+  "kMgTitle": "3D 回忆地图",
+  "kMgYear": "选择年份",
+  "kMgNoData": "暂无定位照片",
+  "kMgUndated": "未标注日期",
+  "kMgHintGlobe": "拖动旋转地球 · 滚轮拉近 · 双击任意地点直达街道级",
+  "kMgHintMap": "拖动平移 · 滚轮缩放至街道级 · 缩到世界级回到地球",
+  "kMgEarth": "回到地球",
+  "kMgZoomIn": "放大",
+  "kMgZoomOut": "缩小",
+  "kMgClose": "关闭",
+  "kMgCount": "{{p0}} 个照片点位",
+  "kMgOffline": "离线或瓦片加载失败：仅显示照片点位",
+  "kMgEmpty": "这一年没有带 GPS 的照片，可先在足迹地图给照片拖放落点",
+  "kMgOpenGallery": "在图库看这一带",
+  "kMgOpen": "3D 回忆地图",
+  "kMgOpenHint": "类高德白底的年度照片地图：地球 ↔ 街道级"
 }

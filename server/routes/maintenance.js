@@ -499,6 +499,45 @@ export function register(app, ctx) {
     })
   );
 
+  /**
+   * 3D 回忆地图（#11）：按年份取所有带 GPS 的照片点位（WGS84），地球视图点一次全量拉回，
+   * 客户端自己按屏幕空间聚类；年份列表里带张数，year=undated 为没有拍摄时间的 GPS 照片。
+   */
+  app.get('/api/geo/memory', (req, res) => {
+    const geoWhere = "media_kind = 'image' AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL";
+    const dated = db
+      .prepare(
+        `SELECT substr(taken_at, 1, 4) AS year, COUNT(*) AS n FROM images
+          WHERE ${geoWhere} AND taken_at <> '' AND substr(taken_at, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+          GROUP BY year ORDER BY year DESC`
+      )
+      .all();
+    const undatedN = Number(
+      db.prepare(`SELECT COUNT(*) AS n FROM images WHERE ${geoWhere} AND (taken_at IS NULL OR taken_at = '')`).get()?.n || 0
+    );
+    const years = undatedN > 0 ? [...dated, { year: 'undated', n: undatedN }] : dated;
+    let year = String(req.query.year || '').trim();
+    const valid = years.some((y) => y.year === year);
+    if (!valid) year = String(years[0]?.year || '');
+    let photos = [];
+    if (year === 'undated') {
+      photos = db
+        .prepare(
+          `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt FROM images
+            WHERE ${geoWhere} AND (taken_at IS NULL OR taken_at = '') ORDER BY id DESC LIMIT 5000`
+        )
+        .all();
+    } else if (year) {
+      photos = db
+        .prepare(
+          `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt FROM images
+            WHERE ${geoWhere} AND substr(taken_at, 1, 4) = ? ORDER BY taken_at ASC, id ASC LIMIT 5000`
+        )
+        .all(year);
+    }
+    res.json({ ok: true, years, year, photos });
+  });
+
   /** 待定位：还没有 GPS 的图片（足迹地图右侧可拖到地图上落点） */
   app.get('/api/images/no-geo', (req, res) => {
     const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 60));

@@ -5298,5 +5298,21 @@
   "kTripBasisInterp": "between {{p0}} and {{p1}}",
   "kTripBasisPrev": "from previous {{p0}}",
   "kTripBasisNext": "from next {{p0}}",
-  "kTripGeoSpot": "Nearby hotspot {{p0}}°, {{p1}}° ({{p2}} photos)"
+  "kTripGeoSpot": "Nearby hotspot {{p0}}°, {{p1}}° ({{p2}} photos)",
+  "kMgTitle": "3D Memory Map",
+  "kMgYear": "Pick year",
+  "kMgNoData": "No geotagged photos",
+  "kMgUndated": "Undated",
+  "kMgHintGlobe": "Drag to rotate · scroll to zoom · double-click a spot for street level",
+  "kMgHintMap": "Drag to pan · scroll to street level · zoom out to the globe",
+  "kMgEarth": "Back to globe",
+  "kMgZoomIn": "Zoom in",
+  "kMgZoomOut": "Zoom out",
+  "kMgClose": "Close",
+  "kMgCount": "{{p0}} photo locations",
+  "kMgOffline": "Offline or tiles failed: showing photo pins only",
+  "kMgEmpty": "No geotagged photos this year. Drop photos on the Places map first.",
+  "kMgOpenGallery": "Show nearby in Gallery",
+  "kMgOpen": "3D Memory Map",
+  "kMgOpenHint": "White-style yearly photo map: globe ↔ street level"
 }

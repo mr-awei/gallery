@@ -314,6 +314,14 @@ export const curateAPI = {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
+  /** 3D 回忆地图（#11）：按年份取有 GPS 的照片点位（WGS84）与年份列表 */
+  geoMemory: (year = '') =>
+    request<{
+      ok: boolean;
+      years: { year: string; n: number }[];
+      year: string;
+      photos: { id: number; title: string; lat: number; lon: number; takenAt: string }[];
+    }>(`/api/geo/memory${year ? `?year=${encodeURIComponent(year)}` : ''}`),
   /** 从 XMP sidecar 拉回元数据（用 Lightroom / digiKam 改完标签再拷回来时用） */
   maintenanceXmpImport: (limit = 500, beforeId = 0) =>
     request<{ ok: boolean; scanned: number; updated: number; nextBeforeId: number }>('/api/maintenance/xmp-import', {

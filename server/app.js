@@ -1000,7 +1000,7 @@ export function buildApp({ desktop = false } = {}) {
   // 未构建时的兜底页同样要带——「HTML 响应必带 CSP」是冒烟定期断言的安全基线，
   // 只在 dist 存在时才设头，会让「没构建」这种常态把安全回归掩盖掉。
   const htmlCsp =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
 
   // 前端托管分层：热更增量目录 → 内置 dist/web → index.html 兜底。
   // express.static 未命中会自行 next()，所以天然是「叠加」语义，不用合并目录：
