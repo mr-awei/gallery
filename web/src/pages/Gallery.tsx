@@ -11,7 +11,7 @@ import type { CropItem } from '../components/BatchCropStudio';
 import MasonryGrid from '../components/MasonryGrid';
 import ActionsPanel from '../components/ActionsPanel';
 import { IconDownload, IconFolder, IconHeart, IconTrash } from '../components/Icons';
-import { IconWarning, IconImages, IconGear, IconRotateCcw, IconGlobe, IconFolderOpen, IconClose, IconPencil, IconCheck, IconStar, IconRefresh, IconSquare } from '../components/Icons';
+import { IconWarning, IconImages, IconGear, IconRotateCcw, IconGlobe, IconFolderOpen, IconClose, IconPencil, IconCheck, IconStar, IconRefresh, IconSquare, IconBrain } from '../components/Icons';
 import Select from '../components/Select';
 import ToolbarCustomizer from '../components/ToolbarCustomizer';
 import { usePinnedActions } from '../lib/pinned';
@@ -295,6 +295,9 @@ function Gallery(props: Props) {
   const [renaming, setRenaming] = useState(false);
   /* 批量元数据（评分 / 标签 / 收藏 / 备注一次改完） */
   const [metadataOpen, setMetadataOpen] = useState(false);
+  /* 图库「AI 评分全部」：离线多维打分，逐批跑完所有未评分图片 */
+  const [aiScoring, setAiScoring] = useState(false);
+  const [aiScoreMsg, setAiScoreMsg] = useState('');
   /* 批量导出（Eagle 的导出面板：格式 / 质量 / 最长边，可原样打包） */
   const [exportIds, setExportIds] = useState<number[] | null>(null);
   /* 批量格式转换：与灯箱「更多 → 格式转换」共用同一个对话框 */
@@ -864,6 +867,35 @@ function Gallery(props: Props) {
   }, [props.filters]);
   const bulkInMenu = bulkShown.filter((a) => !bulkPinned.includes(a.key));
 
+  /** 给图库所有未评分图片跑离线 AI 多维评分（清晰度/曝光/构图/表情），分批循环直至打完 */
+  const scoreAllImages = async () => {
+    if (aiScoring) return;
+    setAiScoring(true);
+    setAiScoreMsg('正在读取评分队列…');
+    let done = 0;
+    let skipped = 0;
+    try {
+      for (;;) {
+        const r = await api.scoreRun({ limit: 40 });
+        done += r.done;
+        skipped += r.skipped;
+        setAiScoreMsg(`AI 评分中：已处理 ${done + skipped} 张${r.remain ? `，还剩 ${r.remain} 张` : ''}`);
+        if (!r.remain || (!r.done && !r.skipped)) break;
+      }
+      if (done || skipped) {
+        props.onToast?.(`AI 评分完成：成功 ${done} 张${skipped ? `，跳过 ${skipped} 张` : ''}`);
+        props.onRefresh();
+      } else {
+        props.onToast?.('所有图片都已评分');
+      }
+    } catch (err) {
+      props.onToast?.((err as Error).message, 'error');
+    } finally {
+      setAiScoring(false);
+      setAiScoreMsg('');
+    }
+  };
+
   return (
     <div
       ref={paintRootRef}
@@ -903,6 +935,17 @@ function Gallery(props: Props) {
         <div className="page-head-meta">
           <span className="page-view-badge">{VIEW_LABELS[viewMode]}</span>
           <span className="page-count">共 {total.toLocaleString('zh-CN')} 张</span>
+          {/* 图库直接给全部图片跑离线 AI 评分；不必先勾选或切到选片台 */}
+          <button
+            type="button"
+            className="btn sm"
+            disabled={aiScoring}
+            title="为图库中所有未评分的图片运行离线 AI 多维评分（清晰度 / 曝光 / 构图 / 表情），绿标即推荐"
+            onClick={() => void scoreAllImages()}
+          >
+            {aiScoring ? <span className="spinner" /> : <IconBrain size={14} />}
+            {aiScoring ? 'AI 评分中…' : 'AI 评分全部'}
+          </button>
           {/* 选中的素材直接铺到无限画布上；没选中就只是切过去 */}
           <button
             type="button"
@@ -933,6 +976,28 @@ function Gallery(props: Props) {
           </button>
         </div>
       </div>
+
+      {aiScoring && (
+        <div
+          className="ai-score-banner"
+          role="status"
+          aria-live="polite"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '8px 12px',
+            marginBottom: 12,
+            borderRadius: 8,
+            background: 'rgba(120, 140, 255, 0.12)',
+            color: 'var(--text)',
+            fontSize: 13,
+          }}
+        >
+          <span className="spinner" />
+          <span>{aiScoreMsg || 'AI 评分中…'}</span>
+        </div>
+      )}
 
       {!!props.missingCount && !missingDismissed && (
         <div className="missing-banner">
