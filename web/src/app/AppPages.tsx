@@ -232,6 +232,7 @@ export default function AppPages(props: Props) {
             onOpenImageFromFolder={openFromFolderGroup}
             unfiledCount={pendingCounts?.noFolder ?? 0}
             onShowUnfiled={showUnfiled}
+            onExifShift={(ids) => setExifShiftIds(ids)}
             onQuickClassify={() => {
               const ids = selected.size
                 ? [...selected]

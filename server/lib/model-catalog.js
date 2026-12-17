@@ -18,7 +18,7 @@ export const MODEL_GROUPS = [
     hint: 'Real-ESRGAN、Real-CUGAN 走 ncnn + Vulkan（吃显卡）；Swin2SR 走 ONNX（纯 CPU）。社区 .param 与内置模型同属 ESRGAN 架构，可直接互换。默认只列推荐档，被替代的老模型与同族二选一收在「高级模型」里',
   },
   { id: 'matting', label: '去背景 / 抠图', hint: '轻量档秒出，精细档专治发丝与半透明边缘' },
-  { id: 'face', label: '人物聚类', hint: 'SCRFD 检测 + ArcFace 512 维特征，两个权重一起装' },
+  { id: 'face', label: '人脸与选片', hint: 'SCRFD 检测 + ArcFace 512 维特征：人物聚类、专业选片真实眼点、离线打分「表情」项共用同一套权重，两个一起装' },
   { id: 'semantic', label: '语义检索', hint: 'CLIP 图文向量（一句话搜图）、DINOv2（实例检索）、SigLIP（本地多标签打标）' },
 ];
 
@@ -283,8 +283,8 @@ const CATALOG = [
   {
     id: 'face:buffalo-l',
     group: 'face',
-    name: 'SCRFD 检测 + ArcFace 特征',
-    desc: 'det_10g（16.9MB）做人脸框与五点，w600k_r50（174MB）出 512 维身份向量',
+    name: 'SCRFD 人脸检测 + ArcFace 特征',
+    desc: 'det_10g（16.9MB）出人脸框与五点 → 专业选片真实眼点、表情质量评分；w600k_r50（174MB）出 512 维身份向量 → 人物聚类',
     sizeHint: 191_307_687,
     source: 'insightface buffalo_l',
     license: 'insightface 模型库声明：权重仅限非商用研究（代码为 MIT）',

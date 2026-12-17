@@ -467,6 +467,7 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
   const refFaces = refItem ? (facesMap[refItem.id] ?? []) : [];
   const candBadge = candItem ? decided[candItem.id] : undefined;
   const needsEyes = [...refFaces, ...(candFaces ?? [])].some((f) => f.eyes.length < 2);
+  const noFaces = candFaces !== undefined && refFaces.length === 0 && candFaces.length === 0;
 
   return (
     <div className="cmp-overlay pp-overlay" onDoubleClick={(e) => e.stopPropagation()}>
@@ -476,6 +477,11 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
           {i18n.t('kProCounter', { p0: candIdx + 1, p1: queue.length })}
           {` · ${i18n.t('kProKept', { p0: keepCount })} · ${i18n.t('kProDropped', { p0: dropCount })}`}
         </span>
+        {noFaces && !needsEyes && (
+          <span className="hint" title="眼点来自 SCRFD 人脸关键点：先在「设置 → 下载中心 → 人脸与选片」安装模型，再到「人物」页扫描人脸">
+            未检出人脸 · 眼点需先装人脸模型并扫脸
+          </span>
+        )}
         <div className="cmp-actions">
           {needsEyes && (
             <button className="btn sm" onClick={() => void refreshEyes()} disabled={eyeBusy} title="用本地 SCRFD 为当前两张照片补算左右眼坐标，不重新聚类">

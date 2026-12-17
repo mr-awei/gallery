@@ -112,6 +112,8 @@ interface Props {
   onStackSelected?: () => void;
   /** 批量条「快速分类」/ F 键：放进文件夹 + 追加标签 */
   onQuickClassify?: () => void;
+  /** 批量条 / 已选卡片右键：批量修正 EXIF 拍摄时区（入口与选片台共用同一弹窗） */
+  onExifShift?: (ids: number[]) => void;
   /** 把拖来的图叠到某张上（目标是组主则并入该组，否则两张成组） */
   onStackDrop?: (dragIds: number[], target: ImageItem) => void;
   /** 文件夹收纳视图需要的当前层级文件夹树 */
@@ -786,6 +788,14 @@ function Gallery(props: Props) {
       },
     },
     {
+      key: 'exif-tz',
+      label: i18n.t('kExifShiftEntry'),
+      title: i18n.t('kExifShiftEntryHint'),
+      hint: i18n.t('kExifShiftEntryHint'),
+      show: !!props.onExifShift,
+      run: () => props.onExifShift?.([...selected]),
+    },
+    {
       key: 'delete',
       label: i18n.t('k2f4aaddd'),
       title: i18n.t('k676b03ae'),
@@ -811,6 +821,7 @@ function Gallery(props: Props) {
     'favorite',
     'unfavorite',
     'metadata',
+    'exif-tz',
     'rename',
     'delete',
   ]

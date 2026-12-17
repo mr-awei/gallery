@@ -573,6 +573,8 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
         </div>
       )}
 
+      <FolderSimilarPanel onToast={onToast} onLibraryChanged={onLibraryChanged} />
+
       {mode === 'md5' ? (
         <div className="toolbar">
           <span style={{ color: 'var(--muted)', fontSize: 12 }}>{i18n.t('k70ab30cb')}</span>
@@ -827,8 +829,6 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           onClose={() => setDuel(null)}
         />
       )}
-
-      <FolderSimilarPanel onToast={onToast} onLibraryChanged={onLibraryChanged} />
 
       <div className="card">
         <h4 className="section-title">{i18n.t('k468aabaa')}</h4>

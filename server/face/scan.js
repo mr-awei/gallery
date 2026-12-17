@@ -28,7 +28,7 @@ export function cancelFaceScan() {
  */
 export function startFaceScan({ limit = 0, force = false, minCos = 0 } = {}) {
   if (scanState.running) return { ok: false, message: '人脸扫描正在进行中' };
-  if (!modelsReady()) return { ok: false, message: '人脸模型未下载，请先到「设置 → 人脸识别」下载（约 191MB）' };
+  if (!modelsReady()) return { ok: false, message: '人脸模型未下载，请先到「设置 → 下载中心 → 人脸与选片」下载（约 191MB）' };
   scanState.running = true;
   scanState.cancelled = false;
   // 阈值只接受 0.25~0.7：低于 0.25 会把整库并成一个人，高于 0.7 等于只认同一张照片
@@ -170,7 +170,7 @@ async function runScan({ limit, force, minCos }) {
 
 /** 为旧人脸记录补 SCRFD 双眼/五点关键点；不清空人物，也不重新聚类。 */
 export async function refreshFaceLandmarks(imageIds) {
-  if (!modelsReady()) throw new Error('人脸模型未安装，请先到「设置 → 人脸识别」下载');
+  if (!modelsReady()) throw new Error('人脸模型未安装，请先到「设置 → 下载中心 → 人脸与选片」下载');
   const ids = [...new Set((imageIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 20);
   let scanned = 0;
   let updated = 0;

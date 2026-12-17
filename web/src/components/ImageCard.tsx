@@ -2,7 +2,7 @@ import { IconPlay } from './Icons';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ImageItem } from '../types';
-import { BASE, SOURCE_LABELS, api, copyText, desktop, formatSize as fmtSize, revealFile } from '../api';
+import { BASE, SOURCE_LABELS, api, copyText, desktop, formatSize as fmtSize, openWith, revealFile } from '../api';
 import { confirmDialog, promptDialog } from './Dialogs';
 import { fontFrameDataUrl, imageFrameDataUrl, videoElementDataUrl, videoFrameDataUrl } from '../lib/coverFrame';
 import { captureVideoSprite, frameIndexAt, type SpriteResult } from '../lib/video-frames';
@@ -726,6 +726,14 @@ const ImageCard = React.memo(function ImageCard({
     }
   };
 
+  const openIn = async (app: 'photoshop' | 'lightroom') => {
+    try {
+      await openWith(item.path, app);
+    } catch (err) {
+      onToast?.(i18n.t('k22c7225f', { p0: (err as Error).message }), 'error');
+    }
+  };
+
   const moveToTrash = async () => {
     if (!(await confirmDialog(i18n.t('kc8cae2a6')))) return;
     try {
@@ -1127,9 +1135,17 @@ const ImageCard = React.memo(function ImageCard({
             <IconSearch /> {i18n.t('k375e3ed7')}
           </button>
           {item.path && (
-            <button onClick={() => { setMenu(null); reveal(); }}>
-              <IconFolderOpen /> {i18n.t('kc24fc05a')}
-            </button>
+            <>
+              <button onClick={() => { setMenu(null); reveal(); }}>
+                <IconFolderOpen /> {i18n.t('kc24fc05a')}
+              </button>
+              {desktop?.openWith && (
+                <>
+                  <button onClick={() => { setMenu(null); void openIn('photoshop'); }}>Photoshop 打开</button>
+                  <button onClick={() => { setMenu(null); void openIn('lightroom'); }}>Lightroom 打开</button>
+                </>
+              )}
+            </>
           )}
           <button onClick={() => { setMenu(null); onDownload(item); }}>
             <IconDownload /> {i18n.t('kf26ef914')}
