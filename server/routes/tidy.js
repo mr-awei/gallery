@@ -9,6 +9,7 @@ import { db, getSettings } from '../db.js';
 import * as localTags from '../lib/local-tags.js';
 import * as instance from '../lib/instance-embed.js';
 import * as siglip from '../lib/siglip.js';
+import * as rawPairs from '../lib/raw-pairs.js';
 
 export function register(app, ctx) {
   const { asyncRoute, colorFilterIds } = ctx;
@@ -83,6 +84,17 @@ export function register(app, ctx) {
     const scope = scopeOf(req.query);
     const groups = lib.listFormatDupes(scope);
     res.json({ scope: scope.ids ? scope.ids.length : 0, count: groups.length, groups });
+  });
+
+  /* ------------------------------ RAW+JPEG 配对 ------------------------------ */
+  // 预览：列出配对统计，不写库
+  app.get('/api/pairs/raw', (_req, res) => {
+    res.json(rawPairs.autoPairRaw({ apply: false }));
+  });
+
+  // 一键配对：双方未堆叠的 RAW+JPEG 合成堆叠（JPEG 为组主），已堆叠的不动
+  app.post('/api/pairs/raw/auto', (req, res) => {
+    res.json(rawPairs.autoPairRaw({ apply: req.body?.apply === true }));
   });
 
   app.post(

@@ -5117,5 +5117,11 @@
   "kc6fa5565": "the original's folder",
   "kOwDefault": "Open with default app",
   "kOwPs": "Open in Photoshop",
-  "kOwLr": "Open in Lightroom"
+  "kOwLr": "Open in Lightroom",
+  "kRawPairBtn": "Pair RAW+JPEG",
+  "kRawPairTitle": "Stack same-name RAW+JPEG pairs (JPEG as cover); existing stacks untouched",
+  "kRawPairConfirm": "Found {{p0}} pairs to stack ({{p1}} already paired). Proceed?",
+  "kRawPairDone": "Paired {{p0}} (total {{p1}} pairs)",
+  "kRawPairNone": "No RAW+JPEG pairs to stack",
+  "kRawProtected": "; {{p0}} RAW originals protected"
 }

@@ -7,8 +7,8 @@
 | # | 功能 | 依赖基础（仓库已有） | 难度 | 阶段 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 一键在 PS / Lightroom / Finder 打开 | Electron `shell`、白名单 IPC | 低 | P0 | ✅ 本轮 |
-| 2 | RAW+JPEG 自动配对 | `stacks.js` 堆叠、`raw-preview.js` | 低 | P0 | ⬜ |
-| 3 | 相似清理跨格式保护 | pHash 相似分组、RAW/JPEG 配对 | 低 | P0 | ⬜ |
+| 2 | RAW+JPEG 自动配对 | `stacks.js` 堆叠、`media-kind.js` RAW 清单 | 低 | P0 | ✅ 本轮 |
+| 3 | 相似清理跨格式保护 | pHash 相似分组、RAW/JPEG 配对 | 低 | P0 | ✅ 本轮 |
 | 4 | 相似文件夹智能合并（手动确认） | `FolderGroupView`、pHash 封面指纹 | 中 | P1 | ⬜ |
 | 5 | 连拍离线 AI 多维打分（绿标推荐） | `focus.js`、`face-quality.js`、ONNX 运行时 | 高 | P1 | ⬜ |
 | 6 | 专业选片（参考图并排/眼神对焦/过爆标出） | `CompareView`、`DuelView`、直方图 | 高 | P1 | ⬜ |
@@ -28,13 +28,14 @@
 - 入口：灯箱「更多」菜单 → 默认应用打开 / 在 Photoshop 中打开 / 在 Lightroom 中打开（仅桌面端显示）。
 - 网页端无启动本机程序能力，入口隐藏；Finder/资源管理器定位沿用已有「在文件夹中显示」。
 
-### 2. RAW+JPEG 自动配对
-- 规则：同目录 + 同基名（`DSC0001.ARW` / `DSC0001.JPG`），或 EXIF 同机身 + 拍摄时间差 < 1s。
-- 落在现有 stacks 上：自动建堆叠，主图默认 JPEG（预览快），RAW 永远保留；列表只显示一张。
+### 2. RAW+JPEG 自动配对（✅ 已完成）
+- `lib/raw-pairs.js`：同目录同基名配对；双方有 pHash 时距离 >16 判为撞名不配。
+- 整理页「RAW+JPEG 配对」按钮：先预演报数量，确认后合成堆叠，JPEG 为组主，已堆叠的不动。
+- 接口：`GET /api/pairs/raw`（预演）、`POST /api/pairs/raw/auto`（apply=true 写库）。
 
-### 3. 相似清理跨格式保护
-- 清理推荐命中「同组里唯一 RAW」时强制保留；JPEG 被删前若其配对 RAW 不在组内，降级为「需人工确认」。
-- 理由：跨格式（RAW vs JPEG）不算重复，删了等于丢原始底片。
+### 3. 相似清理跨格式保护（✅ 已完成）
+- `splitRawProtection`：待删清单里凡「JPEG 配对仍在库中」的 RAW 一律跳过。
+- 已挂到 pHash 相似清理（`/api/similar/resolve`）与 MD5 完全重复清理（`/api/dupes/md5/resolve`），返回 `protected` 明细，前端 toast 显示保护张数。
 
 ### 4. 相似文件夹智能合并
 - 用文件夹封面 + 全量 pHash 均值做相似候选，只出**建议卡片**（相似度、各含多少张、合并后去向），用户逐项点「合并」才执行；永不自动合并。

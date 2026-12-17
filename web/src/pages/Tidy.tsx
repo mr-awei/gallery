@@ -236,6 +236,26 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     }
   }, [onToast]);
 
+  /** RAW+JPEG 一键配对：先预演拿数量，用户确认后才合成堆叠（不自动合并） */
+  const pairRaw = async () => {
+    setBusy('__rawpair__');
+    try {
+      const pre = await api.rawPairAuto(false);
+      if (!pre.candidates) {
+        onToast(i18n.t('kRawPairNone'));
+        return;
+      }
+      if (!(await confirmDialog(i18n.t('kRawPairConfirm', { p0: pre.candidates, p1: pre.alreadyStacked })))) return;
+      const r = await api.rawPairAuto(true);
+      onToast(i18n.t('kRawPairDone', { p0: r.applied, p1: r.total }));
+      if (r.applied) onLibraryChanged();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
   /** 处理单组：保留选中项，其余移入回收站 */
   const resolveMd5 = async (g: DupeGroup) => {
     const keep = md5Keep[g.md5] || g.items[0]?.id;
@@ -247,11 +267,12 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     try {
       const r = await api.resolveDupes(keep, ids);
       const failed = r.failed || [];
+      const prot = r.protected?.length || 0;
       if (failed.length) {
         // 部分失败必须如实说：之前无论删没删成都提示「已解决」，重复项还在列表里消失
         onToast(i18n.t('k5eafc6fa', { p0: r.removed, p1: failed.length, p2: failed[0].error }), 'error');
       } else {
-        onToast(i18n.t('k4e6ca751', { p0: r.removed }));
+        onToast(i18n.t('k4e6ca751', { p0: r.removed }) + (prot ? i18n.t('kRawProtected', { p0: prot }) : ''));
       }
       // 有失败就保留这组，方便用户重试
       if (!failed.length) setMd5Groups((prev) => prev.filter((x) => x.md5 !== g.md5));
@@ -271,6 +292,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     setBusy('__md5all__');
     let removed = 0;
     let failed = 0;
+    let protTotal = 0;
     const done: string[] = [];
     try {
       for (const g of md5Groups) {
@@ -279,6 +301,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           const r = await api.resolveDupes(keep, g.items.filter((it) => it.id !== keep).map((it) => it.id));
           removed += r.removed;
           failed += (r.failed || []).length;
+          protTotal += r.protected?.length || 0;
           // 单组失败不掐断整批：只有全部成功才从列表移除，失败组留着可重试
           if (!(r.failed || []).length) done.push(g.md5);
         } catch {
@@ -287,9 +310,9 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       }
       setMd5Groups((prev) => prev.filter((g) => !done.includes(g.md5)));
       onToast(
-        failed
+        (failed
           ? i18n.t('k3644067d', { p0: removed, p1: failed })
-          : i18n.t('k4e6ca751', { p0: removed })
+          : i18n.t('k4e6ca751', { p0: removed })) + (protTotal ? i18n.t('kRawProtected', { p0: protTotal }) : '')
       );
       onLibraryChanged();
     } catch (err) {
@@ -348,7 +371,11 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     setBusy(g.key);
     try {
       const res = await api.resolveSimilar(keep, removeIds);
-      onToast(res.removed ? i18n.t('k4e6ca751', { p0: res.removed }) : i18n.t('kc8b30d2b'));
+      const prot = res.protected?.length || 0;
+      onToast(
+        (res.removed ? i18n.t('k4e6ca751', { p0: res.removed }) : i18n.t('kc8b30d2b')) +
+          (prot ? i18n.t('kRawProtected', { p0: prot }) : '')
+      );
       setGroups((prev) => prev.filter((x) => x.key !== g.key));
       loadStats();
       onLibraryChanged();
@@ -376,6 +403,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       return;
     setBusy('__all__');
     let removed = 0;
+    let protTotal = 0;
     const doneKeys = new Set<string>();
     try {
       for (const g of list) {
@@ -385,9 +413,13 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           g.items.filter((it) => it.id !== keep).map((it) => it.id)
         );
         removed += res.removed;
+        protTotal += res.protected?.length || 0;
         doneKeys.add(g.key);
       }
-      onToast(i18n.t('k97df5de1', { p0: removed, p1: seriesCount ? i18n.t('kefed2f7c', { p0: seriesCount }) : '' }));
+      onToast(
+        i18n.t('k97df5de1', { p0: removed, p1: seriesCount ? i18n.t('kefed2f7c', { p0: seriesCount }) : '' }) +
+          (protTotal ? i18n.t('kRawProtected', { p0: protTotal }) : '')
+      );
       setGroups((prev) => prev.filter((g) => !doneKeys.has(g.key)));
       loadStats();
       onLibraryChanged();
@@ -502,6 +534,9 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
             title={i18n.t('k7d423ed0')}
           >
             <IconWand /> {i18n.t('k37499f1b')}
+          </button>
+          <button className="btn" onClick={pairRaw} disabled={scanning || busy === '__rawpair__'} title={i18n.t('kRawPairTitle')}>
+            <IconWand /> {i18n.t('kRawPairBtn')}
           </button>
           <button className="btn" onClick={() => scan()} disabled={scanning}>
             <IconRefresh /> {scanning ? i18n.t('k68c15533') : i18n.t('k74e9f7de')}

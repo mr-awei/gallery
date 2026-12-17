@@ -7,6 +7,7 @@ import { db } from '../db.js';
 import * as lib from '../library.js';
 import { md5File } from '../lib/hash.js';
 import { logOp } from '../oplog.js';
+import { splitRawProtection } from '../lib/raw-pairs.js';
 
 /**
  * 批量重命名模板：{name} {keyword} {source} {date} {index} {width} {height} {ext}
@@ -232,9 +233,11 @@ export function register(app, ctx) {
       const keep = lib.getImage(keepId);
       if (!keep) return res.status(404).json({ error: '要保留的图片不存在（可能已被删除）' });
 
+      // 跨格式保护：带 JPEG 配对的 RAW 原片不随一键去重进回收站
+      const { removable, protected: keptRaw } = splitRawProtection(ids);
       const removedIds = [];
       const failed = [];
-      for (const id of ids) {
+      for (const id of removable) {
         try {
           const r = await lib.removeImage(id, { reason: '完全重复（MD5 一致）' });
           if (r && r.ok === false) failed.push({ id, error: r.error || '删除失败' });
@@ -251,7 +254,7 @@ export function register(app, ctx) {
           payload: { imageIds: removedIds },
         });
       }
-      res.json({ ok: failed.length === 0, removed: removedIds.length, failed, keepId });
+      res.json({ ok: failed.length === 0, removed: removedIds.length, failed, keepId, protected: keptRaw });
     })
   );
 

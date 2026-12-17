@@ -33,8 +33,28 @@ export const curateAPI = {
   clipBackfill: () => request<{ ok: boolean; total?: number; message?: string }>('/api/clip/backfill', { method: 'POST' }),
   formatDupes: (ids?: number[]) =>
     request<SimilarGroups>(`/api/dupes/format${ids?.length ? `?ids=${ids.join(',')}` : ''}`),
+  /** RAW+JPEG 配对统计（不写库） */
+  rawPairs: () =>
+    request<{ ok: boolean; total: number; alreadyStacked: number; candidates: number; applied: number }>(
+      '/api/pairs/raw'
+    ),
+  /** 一键配对：apply=true 才写库（合成堆叠，JPEG 为组主） */
+  rawPairAuto: (apply = false) =>
+    request<{
+      ok: boolean;
+      total: number;
+      alreadyStacked: number;
+      candidates: number;
+      applied: number;
+      failures: { rawId: number; jpegId: number; error: string }[];
+    }>('/api/pairs/raw/auto', { method: 'POST', body: JSON.stringify({ apply }) }),
   resolveSimilar: (keepId: number, removeIds: number[]) =>
-    request<{ ok: boolean; removed: number; failures: { id: number; error: string }[] }>(
+    request<{
+      ok: boolean;
+      removed: number;
+      failures: { id: number; error: string }[];
+      protected?: { id: number; reason: string }[];
+    }>(
       '/api/similar/resolve',
       { method: 'POST', body: JSON.stringify({ keepId, removeIds }) }
     ),
@@ -385,7 +405,7 @@ export const curateAPI = {
       body: JSON.stringify({ limit }),
     }),
   resolveDupes: (keepId: number, ids: number[]) =>
-    request<{ ok: boolean; removed: number; failed?: { id: number; error: string }[]; keepId: number }>(
+    request<{ ok: boolean; removed: number; failed?: { id: number; error: string }[]; keepId: number; protected?: { id: number; reason: string }[] }>(
       '/api/dupes/md5/resolve',
       { method: 'POST', body: JSON.stringify({ keepId, ids }) }
     ),

@@ -5117,5 +5117,11 @@
   "kc6fa5565": "原图所在目录",
   "kOwDefault": "默认应用打开",
   "kOwPs": "在 Photoshop 中打开",
-  "kOwLr": "在 Lightroom 中打开"
+  "kOwLr": "在 Lightroom 中打开",
+  "kRawPairBtn": "RAW+JPEG 配对",
+  "kRawPairTitle": "同目录同基名的 RAW 与 JPEG 合成堆叠，JPEG 为封面；已堆叠的不动",
+  "kRawPairConfirm": "检测到 {{p0}} 对待配对（已配对 {{p1}} 对）。确认合成堆叠？",
+  "kRawPairDone": "配对完成：新增 {{p0}} 对（库内共 {{p1}} 对）",
+  "kRawPairNone": "没有待配对的 RAW+JPEG",
+  "kRawProtected": "；RAW 原片保护 {{p0}} 张"
 }

@@ -6,6 +6,7 @@ import { getSharpness } from '../quality.js';
 import { hammingHex } from '../phash.js';
 import * as clip from '../clip.js';
 import { removeImage, toDTO } from '../library.js';
+import { splitRawProtection } from './raw-pairs.js';
 
 
 /**
@@ -320,18 +321,21 @@ export function listFormatDupes(opts = {}) {
   return groups.sort((a, b) => b.items[0].id - a.items[0].id);
 }
 
-/** 相似图审查结果落地：保留 keepId，其余按删除策略处理（默认进应用内回收站，可恢复） */
+/** 相似图审查结果落地：保留 keepId，其余按删除策略处理（默认进应用内回收站，可恢复）。
+ *  跨格式保护：带 JPEG 配对的 RAW 原片直接跳过（见 lib/raw-pairs.js），
+ *  被保护的张数以 protected 字段返回，前端据此提示「有 N 张 RAW 已保留」。 */
 export async function resolveSimilar(keepId, removeIds) {
   const keep = Number(keepId) || 0;
   const list = (Array.isArray(removeIds) ? removeIds : []).map(Number).filter((id) => id && id !== keep);
+  const { removable, protected: keptRaw } = splitRawProtection(list);
   let removed = 0;
   const failures = [];
-  for (const id of list) {
+  for (const id of removable) {
     const res = await removeImage(id);
     if (res?.ok) removed++;
     else failures.push({ id, error: res?.error || '删除失败' });
   }
-  return { removed, failures };
+  return { removed, failures, protected: keptRaw };
 }
 
 /** 列出「这组不处理」已跳过的组标识（组推荐保留项的 id） */
