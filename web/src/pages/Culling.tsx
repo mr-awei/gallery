@@ -44,16 +44,25 @@ export default function Culling({
   useEffect(() => {
     if (selected.size) setScope('selected');
   }, [selected.size]);
-  useEffect(() => {
-    let cancelled = false;
+  // 待整理数量与队列每次进入选片台/窗口重新聚焦都从服务端实时取，数量随实际入库/整理变化，不写死
+  const loadInbox = useCallback(() => {
     setInboxLoading(true);
-    api.imageIds({ ...DEFAULT_FILTERS, pending: 'inbox' })
-      .then((r) => { if (!cancelled) setInboxIds(r.ids); })
+    return api.imageIds({ ...DEFAULT_FILTERS, pending: 'inbox' })
+      .then((r) => setInboxIds(r.ids))
       .catch(quiet)
-      .finally(() => { if (!cancelled) setInboxLoading(false); });
-    return () => { cancelled = true; };
-  }, [pendingCounts?.inbox]);
-  const inboxCount = pendingCounts?.inbox ?? inboxIds.length;
+      .finally(() => setInboxLoading(false));
+  }, []);
+  useEffect(() => {
+    void loadInbox();
+    const onFocus = () => void loadInbox();
+    const onVisible = () => { if (document.visibilityState === 'visible') void loadInbox(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadInbox, pendingCounts?.inbox]);
   const ids = scope === 'selected' ? selectedIds : inboxIds;
 
   const loadScoreInfo = useCallback(() => {
@@ -141,7 +150,7 @@ export default function Culling({
           disabled={inboxLoading}
           onClick={() => setScope('pending')}
         >
-          {i18n.t('kCullingPending', { p0: inboxCount })}
+          {i18n.t('kCullingPending', { p0: inboxIds.length })}
         </button>
         <span className="hint">
           {ids.length
