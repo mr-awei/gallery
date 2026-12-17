@@ -23,8 +23,40 @@ import sharp from 'sharp';
 import { DATA_DIR } from '../config.js';
 import { downloadModelFile, verifyModelFileDetailed } from '../model-fetch.js';
 import { measureDegradation, degradationProfile } from './degrade.js';
-import { encode } from './detail-finish.js';
+import { encode, withDetailFinish } from './detail-finish.js';
+import { analyzeGray, scoreCandidate, tuneAdaptiveFinish } from './enhance-adaptive.js';
 import { planSrTiles } from '../sr-deep.js';
+
+/** 统一的取消错误：enhance-job 通过 name==='AbortError' 识别 */
+function abortError() {
+  const e = new Error('已取消');
+  e.name = 'AbortError';
+  return e;
+}
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError();
+}
+const yieldNow = () => new Promise((resolve) => setImmediate(resolve));
+
+/** 让单次不可中断的底层调用也能立即响应取消：abort 后立刻 reject，迟到的结果被丢弃 */
+function raceAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      }
+    );
+  });
+}
 
 /* ------------------------------ 参数决策 ------------------------------ */
 
@@ -191,7 +223,7 @@ export function richardsonLucy(observed, w, h, opts = {}) {
   const n = w * h;
   if (!n) return new Float32Array(0);
   const sigma = Number(opts.sigma) || 1;
-  const iterations = Math.max(1, Math.min(20, Math.round(Number(opts.iterations) || 4)));
+  const iterations = Math.max(1, Math.min(40, Math.round(Number(opts.iterations) || 4)));
   const strength = Math.max(0, Math.min(1, opts.strength == null ? 1 : Number(opts.strength)));
   const tv = Math.max(0, Math.min(0.5, Number(opts.tv) || 0));
   const k = opts.kernel && opts.kernel.length ? opts.kernel : gaussianKernel(sigma);
@@ -206,6 +238,56 @@ export function richardsonLucy(observed, w, h, opts = {}) {
     blurInto(est, tmp, conv, w, h, k);
     for (let i = 0; i < n; i++) {
       // 观测值可能为 0（纯黑）：加一个极小的正数，避免 0/0 把整块区域锁死
+      ratio[i] = observed[i] / (conv[i] + 1e-4);
+    }
+    blurInto(ratio, tmp, conv, w, h, k);
+    for (let i = 0; i < n; i++) {
+      const v = est[i] * conv[i];
+      est[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+    if (tvBuf) tvStep(est, w, h, tv, tvBuf);
+    opts.onStep?.(it + 1, iterations);
+  }
+  if (strength >= 0.999) return est;
+  for (let i = 0; i < n; i++) {
+    est[i] = observed[i] + (est[i] - observed[i]) * strength;
+  }
+  return est;
+}
+
+/**
+ * 可取消版 Richardson–Lucy：与同步版算法完全一致，但每轮之间让出事件循环并检查取消信号。
+ * 同步版跑大图时会把整条 Node 事件循环堵死，取消请求根本进不来——这里必须用异步协作版。
+ */
+/**
+ * @param {Float32Array} observed
+ * @param {number} w
+ * @param {number} h
+ * @param {{sigma?:number, iterations?:number, strength?:number, kernel?:Float32Array, tmp?:Float32Array,
+ *   tv?:number, signal?:AbortSignal, onStep?:(done:number,total:number)=>void}} [opts]
+ */
+export async function richardsonLucyAsync(observed, w, h, opts = {}) {
+  const n = w * h;
+  if (!n) return new Float32Array(0);
+  const signal = opts.signal;
+  throwIfAborted(signal);
+  const sigma = Number(opts.sigma) || 1;
+  const iterations = Math.max(1, Math.min(40, Math.round(Number(opts.iterations) || 4)));
+  const strength = Math.max(0, Math.min(1, opts.strength == null ? 1 : Number(opts.strength)));
+  const tv = Math.max(0, Math.min(0.5, Number(opts.tv) || 0));
+  const k = opts.kernel && opts.kernel.length ? opts.kernel : gaussianKernel(sigma);
+
+  const est = Float32Array.from(observed);
+  const conv = opts.tmp && opts.tmp.length >= n ? opts.tmp : new Float32Array(n);
+  const tmp = new Float32Array(n);
+  const ratio = new Float32Array(n);
+  const tvBuf = tv > 0 ? new Float32Array(n) : null;
+
+  for (let it = 0; it < iterations; it++) {
+    if (it > 0) await yieldNow();
+    throwIfAborted(signal);
+    blurInto(est, tmp, conv, w, h, k);
+    for (let i = 0; i < n; i++) {
       ratio[i] = observed[i] / (conv[i] + 1e-4);
     }
     blurInto(ratio, tmp, conv, w, h, k);
@@ -387,18 +469,364 @@ const RL_OP_BUDGET = 20_000_000_000;
 /** 单张细节修复的像素上限：再大内存与耗时都不可接受（超分同样有内存保护线） */
 const MAX_PIXELS = 16_000_000;
 
+const round2 = (v) => Number(Number(v).toFixed(2));
+const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const uniq = (arr) => [...new Set(arr)];
+
+function lumaToBytes(luma) {
+  const out = Buffer.allocUnsafe(luma.length);
+  for (let i = 0; i < luma.length; i++) {
+    const v = Math.round(luma[i] * 255);
+    out[i] = v <= 0 ? 0 : v >= 255 ? 255 : v;
+  }
+  return out;
+}
+
+/** 从已解码的亮度图里挑一块最有结构的 1:1 预览补丁（供逐图参数搜索） */
+function makeRepairPatch(luma, w, h, size = 192) {
+  const pw = Math.min(size, w);
+  const ph = Math.min(size, h);
+  const spots = [
+    [Math.max(0, Math.floor((w - pw) / 2)), Math.max(0, Math.floor((h - ph) / 2))],
+    [0, 0],
+  ];
+  if (w >= pw * 1.5 || h >= ph * 1.5) spots.push([w - pw, h - ph]);
+  let best = null;
+  for (const [x0, y0] of spots) {
+    const buf = new Float32Array(pw * ph);
+    for (let y = 0; y < ph; y++) {
+      const row = (y0 + y) * w + x0;
+      buf.set(luma.subarray(row, row + pw), y * pw);
+    }
+    const gray = lumaToBytes(buf);
+    const stats = analyzeGray(gray, pw, ph);
+    const key = stats.detail + stats.lapVar * 0.02;
+    if (!best || key > best.key) best = { key, luma: buf, gray, w: pw, h: ph, stats };
+  }
+  return best;
+}
+
+/**
+ * 逐图搜索细节修复参数（analysis-by-synthesis）：
+ * 在 1:1 预览补丁上真实执行每个候选，用无参考综合评分选最适合这张图的参数。
+ * 所有算法（RL / TV-RL / USM / 多尺度）都走同一套预览实测，不再用固定 sigma/迭代/强度/限幅。
+ */
+async function tuneLocalRepair({ patch, algorithm, kind, metrics, plan, signal }) {
+  const { luma, w, h, gray: baseGray, stats: baseStats } = patch;
+  let probes = 0;
+  const evaluate = (outLuma, candCost) => {
+    const outGray = lumaToBytes(outLuma);
+    const outStats = analyzeGray(outGray, w, h);
+    const score = round2(scoreCandidate(baseGray, outGray, w, h, baseStats, outStats, candCost));
+    probes++;
+    return { score, outStats };
+  };
+  const deg = degradationProfile(metrics || {});
+  const strength0 = clampNum(Number(plan.strength) || 0.8, 0.2, 1);
+
+  if (algorithm === 'usm') {
+    const prior = 0.9 + strength0 * 0.9;
+    const sigmas = [0.7, 1.0, 1.3, 1.7];
+    const amountMax = kind === 'document' ? 1.3 : 2.4;
+    const amounts = uniq(
+      [prior * 0.5, prior * 0.75, prior, prior * 1.25].map((v) => round2(clampNum(v, 0.3, amountMax)))
+    );
+    const clamps = uniq([0.1, 0.16, 0.24, kind === 'document' ? 0.14 : 0.34]);
+    let best = null;
+    for (const sigma of sigmas) {
+      for (const amount of amounts) {
+        throwIfAborted(signal);
+        await yieldNow();
+        throwIfAborted(signal);
+        const out = unsharpDetail(luma, w, h, { sigma, amount, clamp: 0.2 });
+        const r = evaluate(out, { sharpen: amount * 0.4, clahe: 0, denoise: '' });
+        if (!best || r.score > best.score) best = { sigma, amount, clamp: 0.2, ...r };
+      }
+    }
+    for (const clamp of clamps) {
+      throwIfAborted(signal);
+      await yieldNow();
+      throwIfAborted(signal);
+      const out = unsharpDetail(luma, w, h, { sigma: best.sigma, amount: best.amount, clamp });
+      const r = evaluate(out, { sharpen: best.amount * 0.4 + clamp * 0.2, clahe: 0, denoise: '' });
+      if (r.score > best.score) best = { ...best, clamp, ...r };
+    }
+    // 细搜：在粗选结果附近小步微调，让不同退化程度的图拿到各自最合适的落点
+    const fineSigmas = uniq(
+      [best.sigma * 0.88, best.sigma, best.sigma * 1.12].map((v) =>
+        round2(clampNum(v, 0.55, 2.0))
+      )
+    );
+    const fineAmounts = uniq(
+      [best.amount * 0.88, best.amount, best.amount * 1.12].map((v) =>
+        round2(clampNum(v, 0.25, amountMax))
+      )
+    );
+    for (const sigma of fineSigmas) {
+      for (const amount of fineAmounts) {
+        if (sigma === best.sigma && amount === best.amount) continue;
+        throwIfAborted(signal);
+        await yieldNow();
+        throwIfAborted(signal);
+        const out = unsharpDetail(luma, w, h, { sigma, amount, clamp: best.clamp });
+        const r = evaluate(out, { sharpen: amount * 0.4 + best.clamp * 0.2, clahe: 0, denoise: '' });
+        if (r.score > best.score) best = { ...best, sigma, amount, ...r };
+      }
+    }
+    return {
+      algorithm,
+      params: { sigma: round2(best.sigma), amount: round2(best.amount), clamp: round2(best.clamp) },
+      score: best.score,
+      probes,
+      preview: { w, h, lapVar: baseStats.lapVar, noise: baseStats.noise, detail: baseStats.detail },
+    };
+  }
+
+  if (algorithm === 'multiscale') {
+    const prior = 0.9 + strength0 * 0.9;
+    const amountMax = kind === 'document' ? 1.2 : 2.2;
+    const amounts = uniq(
+      [prior * 0.5, prior * 0.75, prior, prior * 1.25].map((v) => round2(clampNum(v, 0.25, amountMax)))
+    );
+    const smalls = [0.6, 0.9, 1.2];
+    const bigs = [1.8, 2.4, 3.0];
+    const clampMax = kind === 'document' ? 0.12 : 0.28;
+    const clamps = uniq([0.06, 0.1, 0.16, clampMax]);
+    let best = null;
+    for (const amount of amounts) {
+      for (const sigmaSmall of smalls) {
+        throwIfAborted(signal);
+        await yieldNow();
+        throwIfAborted(signal);
+        const out = multiScaleDetail(luma, w, h, { amount, sigmaSmall, sigmaBig: 2.4, clamp: 0.14 });
+        const r = evaluate(out, { sharpen: amount * 0.4, clahe: 0, denoise: '' });
+        if (!best || r.score > best.score) best = { amount, sigmaSmall, sigmaBig: 2.4, clamp: 0.14, ...r };
+      }
+    }
+    for (const sigmaBig of bigs) {
+      throwIfAborted(signal);
+      await yieldNow();
+      throwIfAborted(signal);
+      const out = multiScaleDetail(luma, w, h, {
+        amount: best.amount,
+        sigmaSmall: best.sigmaSmall,
+        sigmaBig,
+        clamp: best.clamp,
+      });
+      const r = evaluate(out, { sharpen: best.amount * 0.4, clahe: 0, denoise: '' });
+      if (r.score > best.score) best = { ...best, sigmaBig, ...r };
+    }
+    for (const clamp of clamps) {
+      throwIfAborted(signal);
+      await yieldNow();
+      throwIfAborted(signal);
+      const out = multiScaleDetail(luma, w, h, {
+        amount: best.amount,
+        sigmaSmall: best.sigmaSmall,
+        sigmaBig: best.sigmaBig,
+        clamp,
+      });
+      const r = evaluate(out, { sharpen: best.amount * 0.4 + clamp * 0.2, clahe: 0, denoise: '' });
+      if (r.score > best.score) best = { ...best, clamp, ...r };
+    }
+    const fine = [0.9, 1.1];
+    for (const am of fine) {
+      for (const sm of fine) {
+        for (const bg of fine) {
+          throwIfAborted(signal);
+          await yieldNow();
+          throwIfAborted(signal);
+          const cfg = {
+            amount: round2(clampNum(best.amount * am, 0.25, amountMax)),
+            sigmaSmall: round2(clampNum(best.sigmaSmall * sm, 0.5, 1.5)),
+            sigmaBig: round2(clampNum(best.sigmaBig * bg, 1.4, 3.4)),
+            clamp: best.clamp,
+          };
+          const out = multiScaleDetail(luma, w, h, cfg);
+          const r = evaluate(out, { sharpen: cfg.amount * 0.4 + cfg.clamp * 0.2, clahe: 0, denoise: '' });
+          if (r.score > best.score) best = { ...best, ...cfg, ...r };
+        }
+      }
+    }
+    return {
+      algorithm,
+      params: {
+        amount: round2(best.amount),
+        sigmaSmall: round2(best.sigmaSmall),
+        sigmaBig: round2(best.sigmaBig),
+        clamp: round2(best.clamp),
+      },
+      score: best.score,
+      probes,
+      preview: { w, h, lapVar: baseStats.lapVar, noise: baseStats.noise, detail: baseStats.detail },
+    };
+  }
+
+  // RL / TV-RL 去模糊：坐标搜索 sigma×TV → 迭代次数 → 回注强度 → 后处理细节 → 可选的二次精修
+  const sigmaMax = kind === 'document' ? 1.2 : kind === 'anime' ? 1.35 : 2.2;
+  const strengthMax = kind === 'document' ? 0.7 : kind === 'anime' ? 0.9 : 1;
+  const itMax = kind === 'document' ? 8 : 36;
+  const sMax = deg.veryNoisy ? Math.min(strengthMax, 0.65) : strengthMax;
+  const baseS = clampNum(Number(plan.sigma) || 1.2, 0.6, sigmaMax);
+  const sigmas = uniq(
+    [baseS * 0.78, baseS * 0.9, baseS, baseS * 1.1, baseS * 1.24].map((v) =>
+      round2(clampNum(v, 0.6, sigmaMax))
+    )
+  );
+  const tvs = algorithm === 'rl-tv' ? [0.06, 0.1, 0.14] : [0];
+  const planIt = Math.round(clampNum(Number(plan.iterations) || 20, 4, itMax));
+  const pvItOf = (it) => Math.max(5, Math.min(16, Math.round(it * 0.55)));
+
+  const runConfig = async (cfg) => {
+    throwIfAborted(signal);
+    await yieldNow();
+    throwIfAborted(signal);
+    const it = pvItOf(cfg.iterations);
+    let out = richardsonLucy(luma, w, h, {
+      sigma: cfg.sigma,
+      iterations: it,
+      strength: cfg.strength,
+      tv: cfg.tv,
+    });
+    if (cfg.refine) {
+      const p2 = richardsonLucy(out, w, h, {
+        sigma: Math.max(0.55, cfg.sigma * cfg.refine.sigmaFactor),
+        iterations: cfg.refine.iterations,
+        strength: cfg.refine.strength,
+        tv: cfg.tv * 0.5,
+      });
+      const mix = cfg.refine.mix;
+      for (let i = 0; i < out.length; i++) out[i] = out[i] * (1 - mix) + p2[i] * mix;
+    }
+    if (cfg.polish) out = multiScaleDetail(out, w, h, cfg.polish);
+    const r = evaluate(out, {
+      sharpen: 0.35 + cfg.strength * 0.6 + (cfg.refine ? 0.15 : 0) + (cfg.polish ? 0.08 : 0),
+      clahe: 0,
+      denoise: '',
+    });
+    return { ...cfg, ...r };
+  };
+
+  let best = null;
+  // 1) sigma × TV
+  for (const sigma of sigmas) {
+    for (const tv of tvs) {
+      const r = await runConfig({
+        sigma,
+        iterations: planIt,
+        strength: strength0,
+        tv,
+        refine: null,
+        polish: null,
+      });
+      if (!best || r.score > best.score) best = r;
+    }
+  }
+  // 2) 迭代次数（预览按比例增加；全图仍受运算预算保护）
+  const itList = uniq(
+    [0.65, 0.85, 1, 1.15].map((f) => Math.round(clampNum(planIt * f, 4, itMax)))
+  );
+  let stageBest = best;
+  for (const iterations of itList) {
+    const r = await runConfig({ ...stageBest, iterations, refine: null, polish: null });
+    if (r.score > stageBest.score) stageBest = r;
+  }
+  best = stageBest;
+  // 3) 回注比例
+  const stList = uniq(
+    [0.7, 0.85, 1, 1.12].map((f) => round2(clampNum(strength0 * f, 0.2, sMax)))
+  );
+  stageBest = best;
+  for (const strength of stList) {
+    const r = await runConfig({ ...stageBest, strength, refine: null, polish: null });
+    if (r.score > stageBest.score) stageBest = r;
+  }
+  best = stageBest;
+  // 4) 轻量多尺度细节（不固定开启/强度）
+  const polishList = [
+    null,
+    { amount: 0.2, clamp: 0.035 },
+    { amount: 0.35, clamp: 0.05 },
+    { amount: 0.5, clamp: 0.065 },
+    { amount: 0.65, clamp: 0.08 },
+  ];
+  stageBest = best;
+  for (const polish of polishList) {
+    const r = await runConfig({ ...stageBest, refresh: true, refine: null, polish });
+    if (r.score > stageBest.score) stageBest = r;
+  }
+  best = stageBest;
+  // 5) 可选二次小核精修（是否做、做几次、混多少都由预览评分决定）
+  const refineList = [
+    null,
+    { iterations: 4, sigmaFactor: 0.65, strength: 0.45, mix: 0.55 },
+    { iterations: 8, sigmaFactor: 0.65, strength: 0.55, mix: 0.6 },
+    { iterations: 6, sigmaFactor: 0.78, strength: 0.5, mix: 0.5 },
+  ];
+  const polishBest = best;
+  for (const refine of refineList) {
+    const r = await runConfig({ ...polishBest, refine });
+    if (r.score > best.score) best = r;
+  }
+  // 6) 细调 sigma / 迭代 / 回注：小步坐标搜索，避免粗网格让不同图片落到同一组参数
+  const fineSigma = uniq(
+    [best.sigma * 0.94, best.sigma * 1.06].map((v) => round2(clampNum(v, 0.6, sigmaMax)))
+  );
+  for (const sigma of fineSigma) {
+    if (sigma === best.sigma) continue;
+    const r = await runConfig({ ...best, sigma });
+    if (r.score > best.score) best = r;
+  }
+  const fineIt = uniq(
+    [best.iterations - 2, best.iterations + 2].map((v) =>
+      Math.round(clampNum(v, 4, itMax))
+    )
+  );
+  for (const iterations of fineIt) {
+    if (iterations === best.iterations) continue;
+    const r = await runConfig({ ...best, iterations });
+    if (r.score > best.score) best = r;
+  }
+  const fineSt = uniq(
+    [best.strength - 0.06, best.strength + 0.06].map((v) =>
+      round2(clampNum(v, 0.2, sMax))
+    )
+  );
+  for (const strength of fineSt) {
+    if (strength === best.strength) continue;
+    const r = await runConfig({ ...best, strength });
+    if (r.score > best.score) best = r;
+  }
+  return {
+    algorithm,
+    sigma: round2(best.sigma),
+    iterations: Math.round(best.iterations),
+    strength: round2(best.strength),
+    tv: best.tv,
+    polish: best.polish || null,
+    refine: best.refine || null,
+    score: best.score,
+    probes,
+    preview: { w, h, lapVar: baseStats.lapVar, noise: baseStats.noise, detail: baseStats.detail },
+  };
+}
+
 /**
  * 对一张图做本地锐化/去模糊（不改变分辨率）。
  *
  * @param {string|Buffer} input
  * @param {{width?:number, height?:number, format?:string, kind?:string, metrics?:Record<string, any>, algorithm?:string,
- *   quality?:'high'|'fast', onProgress?:(p:number, info?:Record<string, any>)=>void}} [opts]
+ *   quality?:'high'|'fast', onProgress?:(p:number, info?:Record<string, any>)=>void,
+ *   signal?:AbortSignal, onPlan?:(plan:ReturnType<typeof planDeblur> & Record<string, any>)=>void}} [opts]
  *   algorithm 取 LOCAL_DEBLUR 里的 id：rl（默认）/ rl-tv / guided / usm；
  *   quality=high（默认）会做盲 PSF 多候选 + 极糊图二次精修，fast 走旧的一遍参数
  * @returns {Promise<{data:Buffer, info:{width:number,height:number,channels:number}, plan:ReturnType<typeof planDeblur>}>}
  */
 export async function deblurBuffer(input, opts = {}) {
+  const signal = opts.signal;
+  throwIfAborted(signal);
   const meta = await sharp(input, { failOn: 'none' }).metadata().catch(() => null);
+  throwIfAborted(signal);
   const w = Number(opts.width) || Number(meta?.width) || 0;
   const h = Number(opts.height) || Number(meta?.height) || 0;
   if (!w || !h) throw new Error('无法读取图片尺寸');
@@ -409,15 +837,26 @@ export async function deblurBuffer(input, opts = {}) {
 
   /** @type {Record<string, any>} */
   const metrics = opts.metrics || (await measureDegradation(input).catch(() => ({})));
-  const plan = planDeblur({ kind: opts.kind || 'other', metrics });
+  throwIfAborted(signal);
+  const kind = opts.kind || 'other';
+  const plan = planDeblur({ kind, metrics });
   const quality = opts.quality === 'fast' ? 'fast' : 'high';
+  const algorithm = opts.algorithm || 'deblur-detail';
+  const algo = LOCAL_DEBLUR[algorithm]?.algo || 'rl';
+  plan.algorithm = algo;
+  plan.quality = quality;
 
   // 解码成三通道原始像素：亮度做反卷积，色度保持原样
-  const { data: rgb, info } = await sharp(input, { failOn: 'none' })
-    .removeAlpha()
-    .toColourspace('srgb')
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  opts.onProgress?.(0.02, { phase: 'decode' });
+  const { data: rgb, info } = await raceAbort(
+    sharp(input, { failOn: 'none' })
+      .removeAlpha()
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+    signal
+  );
+  throwIfAborted(signal);
   const ch = info.channels || 3;
   const cw = info.width || w;
   const chh = info.height || h;
@@ -428,16 +867,21 @@ export async function deblurBuffer(input, opts = {}) {
   let alpha = null;
   if (meta?.hasAlpha) {
     try {
-      const a = await sharp(input, { failOn: 'none' })
-        .ensureAlpha()
-        .extractChannel(3)
-        .raw()
-        .toBuffer({ resolveWithObject: true });
+      const a = await raceAbort(
+        sharp(input, { failOn: 'none' })
+          .ensureAlpha()
+          .extractChannel(3)
+          .raw()
+          .toBuffer({ resolveWithObject: true }),
+        signal
+      );
       alpha = { data: a.data, info: { width: a.info.width, height: a.info.height } };
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
       alpha = null;
     }
   }
+  throwIfAborted(signal);
 
   const luma = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -446,52 +890,122 @@ export async function deblurBuffer(input, opts = {}) {
     luma[i] = (0.2126 * rgb[s] + 0.7152 * rgb[s + 1] + 0.0722 * rgb[s + 2]) / 255;
   }
 
-  // 盲 PSF：先在小块上试几个核，选「边缘最实且最不炸亮」的那个。
-  // 以前只用固定 sigma，估小了等于没去、估大了出振铃；多候选的成本只有 1~3 秒。
-  if (quality === 'high') {
-    opts.onProgress?.(0.03, { phase: 'psf' });
-    // 候选按估计的模糊强度给下限，但每个档位都往上多试一档：
-    // 拉普拉斯方差对高纹理 / 合成图会低估模糊，只给 3 个小核会让盲选一路滑到最小核（效果很弱）。
-    const base = plan.sigma;
-    const candidates = base <= 1.1 ? [0.9, 1.1, 1.3, 1.5] : base <= 1.4 ? [1.0, 1.2, 1.4, 1.6] : [1.2, 1.4, 1.6, 1.8];
-    // 16 次迭代才能把相邻候选的差距拉开：只跑 10 次时分数差 < 0.15，
-    // 「接近就选更小核」的保守规则会把最优核丢掉（实测 0.9 与 1.1 差 0.11）。
-    const pick = pickBlurSigma(luma, cw, chh, { candidates, iterations: 16 });
-    plan.sigma = pick.sigma;
-    plan.psfPick = pick;
+  // 逐图自适应：拿当前图最有结构的 1:1 补丁真实试跑候选参数，按无参考综合评分选最优。
+  // 这一步替代了旧的固定 sigma/固定迭代/固定二次精修/固定细节回注。
+  let tuned = null;
+  try {
+    opts.onProgress?.(0.05, { phase: 'tune' });
+    const patch = makeRepairPatch(luma, cw, chh, 192);
+    tuned = await tuneLocalRepair({ patch, algorithm: algo, kind, metrics, plan, signal });
+    plan.adaptive = true;
+    plan.tuned = tuned;
+    plan.score = tuned.score;
+    if (tuned.params) plan.params = tuned.params;
+    if (algo === 'usm' || algo === 'multiscale') {
+      // 兼容旧字段：记录等效强度/核心尺寸，供进度卡和日志展示
+      plan.sigma = algo === 'usm' ? tuned.params.sigma : tuned.params.sigmaBig;
+      plan.strength = round2(Math.min(1, tuned.params.amount / 2));
+    } else {
+      plan.sigma = tuned.sigma;
+      plan.iterations = tuned.iterations;
+      plan.strength = tuned.strength;
+      plan.polish = tuned.polish;
+      plan.refine = tuned.refine;
+      plan.tv = tuned.tv;
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
+    plan.adaptive = false;
+    console.warn('[deblur] 逐图自适应调参失败，退回度量先验：', err?.message || err);
+  }
+  throwIfAborted(signal);
+  try {
+    opts.onPlan?.(plan);
+  } catch {
+    /* 计划回传失败不影响处理 */
   }
 
-  const kernel = gaussianKernel(plan.sigma);
-  // 每个像素每次迭代要跑 4 遍一维卷积（前向 横+纵、反向 横+纵）
-  const perIter = Math.max(1, cw * chh * kernel.length * 4);
-  // 质量优先：预算只防「16MP 跑几十分钟」，正常图（≤8MP）都能跑满 18~32 次
-  const iterations = Math.max(6, Math.min(plan.iterations, Math.floor(RL_OP_BUDGET / perIter)));
-  plan.iterations = iterations;
-  plan.quality = quality;
-
-  const fixed = runLocalAlgorithm(luma, cw, chh, opts.algorithm, plan, kernel, iterations, opts.onProgress);
-
-  // 二次精修：极糊（或度量偏低）的图第一遍后仍有残余模糊，用小核再补一轮残差；
-  // 只混 60%，避免第二遍把噪点也迭代成「细节」。
-  const lap = Number(metrics.lapVar);
-  const stillSoft = plan.veryBlurry || (Number.isFinite(lap) && lap < 150);
-  if (quality === 'high' && stillSoft && w * h <= 8_000_000) {
-    const pass2 = richardsonLucy(fixed, cw, chh, {
-      sigma: Math.max(0.6, plan.sigma * 0.65),
-      iterations: 8,
-      strength: 0.55,
-      tv: 0.06,
+  let fixed;
+  if (algo === 'usm') {
+    const p = tuned?.params || {
+      sigma: 1.1,
+      amount: 0.9 + plan.strength * 0.9,
+      clamp: 0.22,
+    };
+    plan.params = p;
+    opts.onProgress?.(0.85, { phase: 'sharpen' });
+    fixed = unsharpDetail(luma, cw, chh, p);
+    await yieldNow();
+    throwIfAborted(signal);
+  } else if (algo === 'multiscale') {
+    const p = tuned?.params || {
+      amount: 0.9 + plan.strength * 0.9,
+      clamp: 0.2,
+      sigmaSmall: 0.9,
+      sigmaBig: 2.4,
+    };
+    plan.params = p;
+    opts.onProgress?.(0.85, { phase: 'sharpen' });
+    fixed = multiScaleDetail(luma, cw, chh, p);
+    await yieldNow();
+    throwIfAborted(signal);
+  } else {
+    const sigma = plan.sigma;
+    const strength = plan.strength;
+    const tv = algo === 'rl-tv' ? (tuned?.tv ?? 0.12) : 0;
+    const kernel = gaussianKernel(sigma);
+    // 每个像素每次迭代要跑 4 遍一维卷积（前向 横+纵、反向 横+纵）
+    const perIter = Math.max(1, cw * chh * kernel.length * 4);
+    // 质量优先：预算只防「16MP 跑几十分钟」，正常图（≤8MP）都能跑满 18~32 次
+    const budgetIters = Math.max(6, Math.floor(RL_OP_BUDGET / perIter));
+    const iterations = Math.max(4, Math.min(plan.iterations, budgetIters));
+    plan.iterations = iterations;
+    fixed = await richardsonLucyAsync(luma, cw, chh, {
+      sigma,
+      iterations,
+      strength,
+      kernel,
+      tv,
+      signal,
+      onStep: (done, total) =>
+        opts.onProgress?.(0.08 + 0.74 * (done / total), {
+          phase: 'deconvolve',
+          iteration: done,
+          iterations: total,
+        }),
     });
-    for (let i = 0; i < fixed.length; i++) fixed[i] = fixed[i] * 0.4 + pass2[i] * 0.6;
+    throwIfAborted(signal);
+    // 二次小核精修：是否执行、迭代次数、混合比例全部来自预览搜索（不再固定）
+    const refine = tuned?.refine;
+    const remaining = budgetIters - iterations;
+    if (refine && remaining >= 2) {
+      const it2 = Math.max(2, Math.min(refine.iterations, remaining));
+      const pass2 = await richardsonLucyAsync(fixed, cw, chh, {
+        sigma: Math.max(0.55, sigma * refine.sigmaFactor),
+        iterations: it2,
+        strength: refine.strength,
+        tv: tv * 0.5,
+        signal,
+      });
+      const mix = refine.mix;
+      for (let i = 0; i < fixed.length; i++) fixed[i] = fixed[i] * (1 - mix) + pass2[i] * mix;
+      await yieldNow();
+      throwIfAborted(signal);
+    }
+    // 后处理细节：是否开启/强度/限幅由预览评分决定
+    const polish = tuned ? tuned.polish : { amount: 0.35, clamp: 0.05 };
+    if (polish) {
+      throwIfAborted(signal);
+      await yieldNow();
+      throwIfAborted(signal);
+      const refined = multiScaleDetail(fixed, cw, chh, polish);
+      fixed.set(refined);
+      await yieldNow();
+      throwIfAborted(signal);
+    }
   }
-
-  // 低噪图再补一点点中频细节：反卷积把边缘找回来了，但肉眼对「清晰」的判断
-  // 还依赖中频对比度。限幅 0.05，避免把皮肤、天空做出颗粒感。
-  if (quality === 'high' && Number(metrics.noise) < 8) {
-    const refined = multiScaleDetail(fixed, cw, chh, { amount: 0.35, clamp: 0.05 });
-    fixed.set(refined);
-  }
-  opts.onProgress?.(0.95, { phase: 'encode' });
+  throwIfAborted(signal);
+  opts.onProgress?.(0.92, { phase: 'compose' });
 
   // 细节回注：只把亮度增量加回三个通道，色相/饱和度不变（避免彩色描边）
   const out = Buffer.alloc(n * 3);
@@ -504,6 +1018,7 @@ export async function deblurBuffer(input, opts = {}) {
       out[d + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
     }
   }
+  throwIfAborted(signal);
 
   let pipeline = sharp(out, { raw: { width: cw, height: chh, channels: 3 } });
   if (alpha) {
@@ -511,9 +1026,8 @@ export async function deblurBuffer(input, opts = {}) {
       raw: { width: alpha.info.width, height: alpha.info.height, channels: 1 },
     });
   }
-  const encoded = await encode(pipeline, format).toBuffer({
-    resolveWithObject: true,
-  });
+  const encoded = await raceAbort(encode(pipeline, format).toBuffer({ resolveWithObject: true }), signal);
+  throwIfAborted(signal);
   return { data: encoded.data, info: { width: cw, height: chh, channels: alpha ? 4 : 3 }, plan };
 }
 
@@ -546,38 +1060,6 @@ export const LOCAL_DEBLUR = {
 };
 
 export const LOCAL_DEBLUR_IDS = Object.keys(LOCAL_DEBLUR);
-
-/**
- * 本地算法调度：都在亮度通道上做，色度原样（避免彩色描边）。
- * @param {Float32Array} luma
- */
-function runLocalAlgorithm(luma, w, h, modelId, plan, kernel, iterations, onProgress) {
-  const algo = LOCAL_DEBLUR[modelId]?.algo || 'rl';
-  if (algo === 'usm') {
-    plan.algorithm = algo;
-    onProgress?.(0.9, { phase: 'sharpen' });
-    return unsharpDetail(luma, w, h, { sigma: 1.1, amount: 0.9 + plan.strength * 0.9, clamp: 0.22 });
-  }
-  if (algo === 'multiscale') {
-    plan.algorithm = algo;
-    onProgress?.(0.9, { phase: 'sharpen' });
-    return multiScaleDetail(luma, w, h, { amount: 0.9 + plan.strength * 0.9, clamp: 0.2 });
-  }
-  plan.algorithm = algo;
-  return richardsonLucy(luma, w, h, {
-    sigma: plan.sigma,
-    iterations,
-    strength: plan.strength,
-    kernel,
-    tv: algo === 'rl-tv' ? 0.12 : 0,
-    onStep: (done, total) =>
-      onProgress?.(0.05 + 0.85 * (done / total), {
-        phase: 'deconvolve',
-        iteration: done,
-        iterations: total,
-      }),
-  });
-}
 
 /* ------------------------------ NAFNet ------------------------------ */
 
@@ -782,14 +1264,22 @@ export function flipPlanesH(src, ch, w, h) {
  *
  * @param {string} id AI_DEBLUR 里的 id
  * @param {string|Buffer} inputPath
- * @param {{onProgress?:(p:number, info?:object)=>void, format?:string, tta?:number, polish?:boolean}} [opts]
+ * @param {{onProgress?:(p:number, info?:object)=>void, format?:string, tta?:number, polish?:boolean,
+ *   signal?:AbortSignal, kind?:string, metrics?:Record<string, any>, onPlan?:(plan:Record<string, any>)=>void}} [opts]
  * @returns {Promise<{data:Buffer, width:number, height:number, tiles:number}>}
  */
-export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg', tta, polish = true } = {}) {
+export async function aiDeblurBuffer(
+  id,
+  inputPath,
+  { onProgress, format = 'jpeg', tta, polish = true, signal, kind = 'other', metrics = {}, onPlan } = {}
+) {
+  throwIfAborted(signal);
   const cfg = AI_DEBLUR[id];
   if (!cfg) throw new Error(`未知的 AI 去模糊模型：${id}`);
-  const sess = await getAiSession(id);
-  const meta = await sharp(inputPath, { failOn: 'none' }).metadata();
+  const sess = await raceAbort(getAiSession(id), signal);
+  throwIfAborted(signal);
+  const meta = await raceAbort(sharp(inputPath, { failOn: 'none' }).metadata(), signal);
+  throwIfAborted(signal);
   const W = Number(meta.width) || 0;
   const H = Number(meta.height) || 0;
   if (!W || !H) throw new Error('无法读取图片尺寸');
@@ -809,6 +1299,7 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
   let step = 0;
 
   for (let i = 0; i < plan.tiles.length; i++) {
+    throwIfAborted(signal);
     const t = plan.tiles[i];
     const padW = Math.ceil(t.w / cfg.align) * cfg.align;
     const padH = Math.ceil(t.h / cfg.align) * cfg.align;
@@ -819,7 +1310,7 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
     if (padW > t.w || padH > t.h) {
       p = p.extend({ right: padW - t.w, bottom: padH - t.h, extendWith: 'copy' });
     }
-    const { data, info } = await p.raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await raceAbort(p.raw().toBuffer({ resolveWithObject: true }), signal);
     const ch = info.channels || 3;
     const cw = info.width;
     const chh = info.height;
@@ -832,12 +1323,25 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
       feed[plane * 2 + px] = data[s + 2] / 255;
     }
 
-    let tensor = (await sess.run({ [inputName]: new ort.Tensor('float32', feed, [1, 3, chh, cw]) }))[outputName];
+    throwIfAborted(signal);
+    let tensor = (
+      await raceAbort(
+        sess.run({ [inputName]: new ort.Tensor('float32', feed, [1, 3, chh, cw]) }),
+        signal
+      )
+    )[outputName];
+    throwIfAborted(signal);
     step++;
     if (runs > 1) {
       // 翻转 TTA：模型对左右方向并不完全等变，两个方向的平均能压掉单侧的伪影
       const flipped = flipPlanesH(feed, 3, cw, chh);
-      const res2 = (await sess.run({ [inputName]: new ort.Tensor('float32', flipped, [1, 3, chh, cw]) }))[outputName];
+      const res2 = (
+        await raceAbort(
+          sess.run({ [inputName]: new ort.Tensor('float32', flipped, [1, 3, chh, cw]) }),
+          signal
+        )
+      )[outputName];
+      throwIfAborted(signal);
       const back = flipPlanesH(res2.data, 3, res2.dims[3], res2.dims[2]);
       const avg = new Float32Array(tensor.data.length);
       for (let k = 0; k < avg.length; k++) avg[k] = (tensor.data[k] + back[k]) / 2;
@@ -887,48 +1391,84 @@ export async function aiDeblurBuffer(id, inputPath, { onProgress, format = 'jpeg
       tiles: plan.tiles.length,
       indeterminate: false,
     });
+    await yieldNow();
   }
+  throwIfAborted(signal);
 
   const rgb = Buffer.alloc(W * H * 3);
   for (let i = 0; i < W * H * 3; i++) rgb[i] = clampByte(out[i] * 255);
-  // AI 输出普遍偏软：亮度上补一点多尺度细节，色度不动（不会出现彩色描边）
-  if (polish) polishAiRgb(rgb, W, H);
+
+  // AI 输出后处理参数逐图自适应：在真实 AI 产物的 1:1 裁切上实测搜索锐化/去噪/局部对比，
+  // 取代旧的固定「多尺度细节 0.5 / 限幅 0.07」。
+  let finish = null;
+  if (polish) {
+    try {
+      onProgress?.(0.96, { phase: 'tune' });
+      const tuned = await tuneAdaptiveFinish({
+        input: { raw: rgb, width: W, height: H },
+        kind,
+        metrics,
+        mode: 'repair',
+        baseSharpen: 0.45,
+        preview: 'crop',
+        signal,
+      });
+      finish = {
+        sharpen: tuned.sharpen,
+        clahe: tuned.clahe,
+        denoise: tuned.denoise,
+        adaptive: Boolean(tuned.adaptive),
+        reason: tuned.reason,
+        score: tuned.score,
+      };
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
+      finish = {
+        sharpen: 0.45,
+        clahe: 0,
+        denoise: '',
+        adaptive: false,
+        reason: 'AI 输出后处理调参失败，使用保守参数',
+      };
+    }
+  }
+  onPlan?.({
+    kind: 'repair',
+    model: id,
+    adaptive: Boolean(finish?.adaptive),
+    finish: finish
+      ? { sharpen: finish.sharpen, clahe: finish.clahe, denoise: finish.denoise }
+      : null,
+    reason: finish?.reason || '',
+  });
+
   // 必须按原文件格式编码：PNG 字节写进 .jpg 路径会让后续所有解码/缓存都对不上
   let pipeline = sharp(rgb, { raw: { width: W, height: H, channels: 3 } });
+  if (finish) {
+    pipeline = withDetailFinish(pipeline, {
+      sharpen: Number(finish.sharpen) || 0,
+      clahe: Number(finish.clahe) || 0,
+      denoise: finish.denoise || '',
+    });
+  }
   if (meta.hasAlpha) {
     try {
+      throwIfAborted(signal);
       const a = await sharp(inputPath, { failOn: 'none' })
         .ensureAlpha()
         .extractChannel(3)
         .raw()
         .toBuffer({ resolveWithObject: true });
       pipeline = pipeline.joinChannel(a.data, { raw: { width: W, height: H, channels: 1 } });
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
       /* alpha 取不到就输出不带透明的结果 */
     }
   }
-  const data = await encode(pipeline, format).toBuffer();
+  const data = await raceAbort(encode(pipeline, format).toBuffer(), signal);
+  throwIfAborted(signal);
   onProgress?.(1);
   return { data, width: W, height: H, tiles: plan.tiles.length };
-}
-
-/** AI 输出后的轻度细节回注：只动亮度，限幅 0.07，避免把 AI 的平滑感做成塑料或光晕 */
-function polishAiRgb(rgb, w, h) {
-  const n = w * h;
-  const luma = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const s = i * 3;
-    luma[i] = (0.2126 * rgb[s] + 0.7152 * rgb[s + 1] + 0.0722 * rgb[s + 2]) / 255;
-  }
-  const sharpened = multiScaleDetail(luma, w, h, { amount: 0.5, clamp: 0.07 });
-  for (let i = 0; i < n; i++) {
-    const delta = (sharpened[i] - luma[i]) * 255;
-    if (!delta) continue;
-    const s = i * 3;
-    rgb[s] = clampByte(rgb[s] + delta);
-    rgb[s + 1] = clampByte(rgb[s + 1] + delta);
-    rgb[s + 2] = clampByte(rgb[s + 2] + delta);
-  }
 }
 
 /* ------------------------------ 状态与清单 ------------------------------ */

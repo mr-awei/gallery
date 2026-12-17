@@ -23,7 +23,7 @@ import {
 import { planFinish } from './enhance-plan.js';
 import { sharpenPasses, claheParams, denoiseKernel } from './detail-finish.js';
 
-const PROBE_SIZE = 256;
+const PROBE_SIZE = 224;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -143,20 +143,21 @@ export function buildCandidates({
         ? fallbackBase * 1.15
         : fallbackBase;
   const maxByKind = {
-    document: 0.5,
-    anime: 1.1,
-    person: 1.05,
-    landscape: 1.35,
-    product: 1.25,
-    food: 1.2,
-    animal: 1.2,
-    architecture: 1.3,
-    other: 1.3,
-  }[kind] ?? 1.25;
-  const flatFactor = Number(metrics.flat) > 0.7 ? 0.8 : 1;
-  const hi = Math.min(1.5, maxByKind * flatFactor);
-  const lo = kind === 'document' ? 0.12 : 0.2;
-  const rawSharpen = [prior * 0.55, prior * 0.8, prior, prior * 1.2];
+    document: 0.55,
+    anime: 1.25,
+    person: 1.2,
+    landscape: 1.6,
+    product: 1.45,
+    food: 1.35,
+    animal: 1.4,
+    architecture: 1.55,
+    other: 1.55,
+  }[kind] ?? 1.45;
+  const flatFactor = Number(metrics.flat) > 0.7 ? 0.85 : 1;
+  const hi = Math.min(1.75, maxByKind * flatFactor);
+  const lo = kind === 'document' ? 0.12 : 0.15;
+  // 扩大搜索范围：高倍放大产物/极软图需要更强锐化，清晰图则由评分自然淘汰高值
+  const rawSharpen = [prior * 0.45, prior * 0.7, prior * 0.95, prior * 1.2, prior * 1.5];
   const sharpens = [...new Set(
     rawSharpen.map((v) => round2(clamp(v, lo, hi)))
   )];
@@ -307,15 +308,41 @@ export async function pickAdaptiveFinish(gray, width, height, candidates, { base
  * 解码一张预览灰度图：支持文件路径、Buffer，以及 raw RGB（分块超分的 raw 产物）。
  * @param {string|Buffer|{raw:Buffer,width:number,height:number}} input
  */
-async function loadPreview(input, size = PROBE_SIZE) {
-  let p;
-  if (input && typeof input === 'object' && !Buffer.isBuffer(input) && input.raw) {
-    p = sharp(input.raw, { raw: { width: input.width, height: input.height, channels: 3 } });
-  } else {
-    const src = /** @type {string|Buffer} */ (input);
-    p = sharp(src, { failOn: 'none' }).rotate();
+async function loadPreview(input, size = PROBE_SIZE, preview = 'fit') {
+  const isRaw = input && typeof input === 'object' && !Buffer.isBuffer(input) && input.raw;
+  const make = () =>
+    isRaw
+      ? sharp(input.raw, { raw: { width: input.width, height: input.height, channels: 3 } })
+      : sharp(/** @type {string|Buffer} */ (input), { failOn: 'none' }).rotate();
+  if (preview === 'crop') {
+    // 后处理产物用 1:1 中央裁切：缩小整图会把放大插值/超分重建出来的软边和过冲一起抹掉，
+    // 测出来的锐度就失真了。裁切预览反映的是最终像素的真实锐度与振铃。
+    let mw = isRaw ? Number(input.width) : 0;
+    let mh = isRaw ? Number(input.height) : 0;
+    if (!mw || !mh) {
+      const m = await make().metadata().catch(() => null);
+      mw = Number(m?.width) || 0;
+      mh = Number(m?.height) || 0;
+      if (Number(m?.orientation) >= 5) {
+        const tmp = mw;
+        mw = mh;
+        mh = tmp;
+      }
+    }
+    const sw = Math.min(size, mw);
+    const sh = Math.min(size, mh);
+    if (sw >= 16 && sh >= 16) {
+      const left = Math.max(0, Math.floor((mw - sw) / 2));
+      const top = Math.max(0, Math.floor((mh - sh) / 2));
+      const { data, info } = await make()
+        .extract({ left, top, width: sw, height: sh })
+        .greyscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      return { gray: data, width: info.width, height: info.height };
+    }
   }
-  const { data, info } = await p
+  const { data, info } = await make()
     .greyscale()
     .resize(size, size, { fit: 'inside', withoutEnlargement: true })
     .raw()
@@ -331,9 +358,10 @@ async function loadPreview(input, size = PROBE_SIZE) {
  * @param {string|Buffer|{raw:Buffer,width:number,height:number}} [opts.input] 待评估图像（原图或 AI 超分产物）
  * @param {string} [opts.kind] 内容类型
  * @param {Record<string, any>} [opts.metrics] 退化指标（缺省时由预览实测）
- * @param {'resample'|'ai'|'transformer'} [opts.mode]
+ * @param {'resample'|'ai'|'transformer'|'repair'} [opts.mode]
  * @param {number} [opts.baseSharpen] 模型风格先验
  * @param {number} [opts.shrink] 超分后被缩小的比例（>1 需要更强锐化补偿）
+ * @param {'fit'|'crop'} [opts.preview] fit=整图缩放预览（原图评估）；crop=1:1 裁切（产物后处理评估）
  * @param {AbortSignal} [opts.signal]
  */
 export async function tuneAdaptiveFinish({
@@ -343,6 +371,7 @@ export async function tuneAdaptiveFinish({
   mode = 'resample',
   baseSharpen = 0,
   shrink = 1,
+  preview = 'fit',
   signal,
 } = {}) {
   if (!input) {
@@ -357,7 +386,8 @@ export async function tuneAdaptiveFinish({
     reason: '调参预览失败，按内容类型与退化度量兜底',
   };
   try {
-    const { gray, width, height } = await loadPreview(input);
+    signal?.throwIfAborted?.();
+    const { gray, width, height } = await loadPreview(input, PROBE_SIZE, preview);
     if (width < 16 || height < 16) return fallback;
     const stats = analyzeGray(gray, width, height);
     // 预览实测指标优先于调用方传入的粗略度量，保证参数跟着当前这张（或这一步产物）走
@@ -386,6 +416,7 @@ export async function tuneAdaptiveFinish({
       reason: parts.join('；'),
     };
   } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[enhance] 逐图调参失败，使用兜底参数：', err?.message || err);
     return fallback;
   }

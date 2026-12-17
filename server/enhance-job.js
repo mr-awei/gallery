@@ -1,5 +1,5 @@
-import { enhanceImage, getImage } from './library.js';
-import { getLibraryGeneration } from './db.js';
+import { enhanceImage, enhanceImageRemote, getImage } from './library.js';
+import { getLibraryGeneration, getSettings } from './db.js';
 import { createJob, finishJob, jobProgress } from './jobs.js';
 
 /**
@@ -113,35 +113,53 @@ async function run(ids, model, standard, allowConvert = false) {
       state.currentTitle = `图片 ${id}`;
     }
     try {
-      const result = await enhanceImage(id, model, {
-        standard,
-        // 用户已在确认框里同意「格式装不下就转 JPEG」
-        allowConvert,
-        signal,
-        onProgress: (p, info) => {
-          if (state.currentId !== id) return;
-          state.currentProgress = p;
-          state.currentIndeterminate = !!info?.indeterminate;
-        },
-        onPlan: (plan) => {
-          if (state.currentId !== id) return;
-          state.currentPlan = {
-            kind: plan.kind || '',
-            model: plan.model || '',
-            detail: plan.detail ?? 0,
-            twoStage: !!plan.twoStage,
-            reason: plan.reason || '',
-            adaptive: !!plan.adaptive,
-            finish: plan.finish
-              ? {
-                  sharpen: Number(plan.finish.sharpen) || 0,
-                  clahe: Number(plan.finish.clahe) || 0,
-                  denoise: String(plan.finish.denoise || ''),
-                }
-              : null,
-          };
-        },
-      });
+      const onJobPlan = (plan) => {
+        if (state.currentId !== id) return;
+        state.currentPlan = {
+          kind: plan.kind || '',
+          model: plan.model || '',
+          detail: plan.detail ?? 0,
+          twoStage: !!plan.twoStage,
+          reason: plan.reason || '',
+          adaptive: !!plan.adaptive,
+          repair: String(plan.repair || ''),
+          finish: plan.finish
+            ? {
+                sharpen: Number(plan.finish.sharpen) || 0,
+                clahe: Number(plan.finish.clahe) || 0,
+                denoise: String(plan.finish.denoise || ''),
+              }
+            : null,
+        };
+      };
+      let result;
+      if (String(model || '').startsWith('remote:')) {
+        const cfg = getSettings().enhance || {};
+        const svc = (cfg.remoteServices || []).find((s) => `remote:${s.id}` === model);
+        if (!svc) throw new Error('指定的线上服务不存在');
+        result = await enhanceImageRemote(id, svc, {
+          signal,
+          onProgress: (p, info) => {
+            if (state.currentId !== id) return;
+            state.currentProgress = p;
+            state.currentIndeterminate = !!info?.indeterminate;
+          },
+          onPlan: onJobPlan,
+        });
+      } else {
+        result = await enhanceImage(id, model, {
+          standard,
+          // 用户已在确认框里同意「格式装不下就转 JPEG」
+          allowConvert,
+          signal,
+          onProgress: (p, info) => {
+            if (state.currentId !== id) return;
+            state.currentProgress = p;
+            state.currentIndeterminate = !!info?.indeterminate;
+          },
+          onPlan: onJobPlan,
+        });
+      }
       // 已达标（底层 noop）：不算「增强成功」，单独计数，否则完成提示与画面都不符
       if (result && result.noop) {
         state.skipped++;

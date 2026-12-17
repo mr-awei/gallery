@@ -505,6 +505,11 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
             {plan?.twoStage && (
               <span className="enh-plan-chip warn">{i18n.t('k54d8ff9b')}</span>
             )}
+            {plan?.adaptive && plan?.repair && (
+              <span className="enh-plan-chip ok" title={plan.reason || undefined}>
+                {plan.repair}
+              </span>
+            )}
             {plan?.adaptive && plan?.finish && (
               <span
                 className="enh-plan-chip ok"

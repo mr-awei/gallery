@@ -1167,6 +1167,8 @@ export interface EnhanceJobStatus {
     /** 是否由逐图预览搜索得到参数 */
     adaptive?: boolean;
     finish?: { sharpen: number; clahe: number; denoise: string } | null;
+    /** 锐化/去模糊等本地算法逐图选出的参数摘要 */
+    repair?: string;
   } | null;
   startedAt: string | null;
   finishedAt: string | null;

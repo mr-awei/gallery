@@ -174,15 +174,36 @@ export function useEnhance({ patchItem, refreshStats, showToast, reload }: Optio
     [startEnhance]
   );
 
-  /** 取消：后台会把取消信号传进 AI 子进程，8K 大图也能立刻停 */
+  /** 取消：后台会把取消信号传进所有增强/去模糊路径；这里立刻进入「正在取消…」并高频确认收尾 */
   const cancelEnhance = useCallback(async () => {
+    const track = trackRef.current;
+    if (!track) return;
     try {
       const snap = await api.enhanceJobCancel();
       setEnhanceJob(snap);
+      if (!snap.running) {
+        void settle(snap);
+        return;
+      }
+      // 取消接口先返回 running=true，真正收尾在后台 run() 的下一拍；快速轮询避免用户等 5~10 秒
+      for (let i = 0; i < 80; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        if (!trackRef.current) return;
+        try {
+          const s = await api.enhanceJob();
+          setEnhanceJob(s);
+          if (!s.running) {
+            void settle(s);
+            return;
+          }
+        } catch {
+          return;
+        }
+      }
     } catch (err) {
       showToast(`取消失败：${(err as Error).message}`, 'error');
     }
-  }, [showToast]);
+  }, [settle, showToast]);
 
   /** 关掉失败卡片（下次增强时也会自动清除） */
   const dismissEnhanceError = useCallback(() => {

@@ -300,7 +300,17 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   };
   if (typeof opts.onPlan === 'function') opts.onPlan(planBase);
   if (isOnnx) {
-    return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, finish, !!opts.allowConvert);
+    return enhanceImageTransformer(
+      id,
+      row,
+      target,
+      modelId,
+      opts.onProgress,
+      finish,
+      !!opts.allowConvert,
+      opts.signal,
+      { kind, metrics, baseSharpen, planBase, onPlan: opts.onPlan }
+    );
   }
   if (isAiUpscale) {
     return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal, !!opts.allowConvert, {
@@ -355,31 +365,72 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     stages.push({ width: newW, height: newH, scale: needed });
   }
   for (let i = 0; i < stages.length; i += 1) {
+    opts.signal?.throwIfAborted?.();
     const s = stages[i];
     const last = i === stages.length - 1;
-    let pipeline = sharp(source, { failOn: 'none' }).resize(s.width, s.height, { kernel });
-    if (last) {
-      if (model.blur) pipeline = pipeline.blur(model.blur);
-      // 锐化统一走「补细节」管线：亮度通道锐化 + 可选局部对比，
-      // 比直接 sharpen 更不容易在平坦区放大噪点；模型 sharpen 只作为自适应候选先验
-      pipeline = withDetailFinish(pipeline, {
-        sharpen: Number(finish?.sharpen) || 0,
-        clahe: Number(finish?.clahe) || 0,
-        denoise: finish?.denoise || '',
-      });
-      pipeline = encode(pipeline, outFormat);
-    } else {
+    if (!last) {
       // 中间产物用无损 PNG，避免一轮 JPEG 压缩把下一轮的素材先弄脏
-      pipeline = pipeline.png();
+      const out = await sharp(source, { failOn: 'none' })
+        .resize(s.width, s.height, { kernel })
+        .png()
+        .toBuffer({ resolveWithObject: true });
+      data = out.data;
+      info = out.info;
+      source = data; // 下一轮直接吃上一轮的像素
+      if (typeof opts.onProgress === 'function') {
+        opts.onProgress(Math.min(0.95, ((i + 1) / stages.length) * 0.9), { indeterminate: false });
+      }
+      continue;
     }
-    const out = await pipeline.toBuffer({ resolveWithObject: true });
+    // 最后一轮：先只做放大（及模型风格模糊），再在这张「目标画质的真实像素」上逐图调参，
+    // 这样 2K/4K/8K 不同目标尺寸、不同倍率带来的软硬差异都会被实测进参数里。
+    let prePipe = sharp(source, { failOn: 'none' }).resize(s.width, s.height, { kernel });
+    if (model.blur) prePipe = prePipe.blur(model.blur);
+    const pre = await prePipe.png().toBuffer({ resolveWithObject: true });
+    opts.signal?.throwIfAborted?.();
+    let finalFinish = finish;
+    try {
+      const tuned = await tuneAdaptiveFinish({
+        input: pre.data,
+        kind,
+        metrics,
+        mode: 'resample',
+        baseSharpen,
+        preview: 'crop',
+        signal: opts.signal,
+      });
+      finalFinish = tuned;
+      if (typeof opts.onPlan === 'function') {
+        opts.onPlan({
+          ...planBase,
+          model: modelId,
+          finish: { sharpen: tuned.sharpen, clahe: tuned.clahe, denoise: tuned.denoise },
+          adaptive: Boolean(tuned.adaptive),
+          reason: tuned.adaptive
+            ? `${tuned.reason}（基于放大后成片实测）`
+            : planBase.reason,
+        });
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || opts.signal?.aborted) throw err;
+      console.warn('[enhance] 成片逐图调参失败，沿用原图参数：', err?.message || err);
+    }
+    const finalPipe = encode(
+      withDetailFinish(sharp(pre.data, { failOn: 'none' }), {
+        sharpen: Number(finalFinish?.sharpen) || 0,
+        clahe: Number(finalFinish?.clahe) || 0,
+        denoise: finalFinish?.denoise || '',
+      }),
+      outFormat
+    );
+    const out = await finalPipe.toBuffer({ resolveWithObject: true });
     data = out.data;
     info = out.info;
-    source = data; // 下一轮直接吃上一轮的像素
     if (typeof opts.onProgress === 'function') {
-      opts.onProgress(Math.min(0.95, ((i + 1) / stages.length) * 0.9), { indeterminate: false });
+      opts.onProgress(0.95, { indeterminate: false });
     }
   }
+  opts.signal?.throwIfAborted?.();
   return await writeEnhancedBuffer(id, row, data, info, outFormat);
 }
 
@@ -387,7 +438,18 @@ async function enhanceImageInner(id, modelId, opts = {}) {
  * Transformer 系超分（Swin2SR）：重建更自然、伪影更少，但比 ESRGAN/CUGAN 慢一个量级。
  * 流程：Swin2SR 放大 → sharp 精确贴合到「刚好达到标准」→ 覆盖原文件。
  */
-async function enhanceImageTransformer(id, row, target, modelId, onProgress, finish = {}, allowConvert = false) {
+async function enhanceImageTransformer(
+  id,
+  row,
+  target,
+  modelId,
+  onProgress,
+  finish = {},
+  allowConvert = false,
+  signal,
+  adaptiveCtx = null
+) {
+  signal?.throwIfAborted?.();
   const model = srModelOf(modelId);
   if (!model) throw new Error('未指定 Transformer 超分模型');
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
@@ -411,22 +473,69 @@ async function enhanceImageTransformer(id, row, target, modelId, onProgress, fin
 
   const tmpOut = `${row.abs_path}.sr-out.png`;
   try {
-    const { width, height } = await runSr({ repo: model.repo, inputPath: row.abs_path, outputPath: tmpOut, onProgress });
+    const { width, height } = await runSr({
+      repo: model.repo,
+      inputPath: row.abs_path,
+      outputPath: tmpOut,
+      onProgress,
+      signal,
+    });
+    signal?.throwIfAborted?.();
     const f = Math.max(target.width / width, target.height / height);
-    let pipeline = sharp(tmpOut, { failOn: 'none' });
+    const finalW = Math.max(1, Math.round(width * f));
+    const finalH = Math.max(1, Math.round(height * f));
+    let resizedBuf = null;
+    /** @type {string|Buffer} */
+    let tunedInput = tmpOut;
     if (Math.abs(f - 1) > 0.01) {
-      pipeline = pipeline.resize(Math.max(1, Math.round(width * f)), Math.max(1, Math.round(height * f)), {
-        kernel: 'lanczos3',
-      });
+      resizedBuf = await sharp(tmpOut, { failOn: 'none' })
+        .resize(finalW, finalH, { kernel: 'lanczos3' })
+        .png()
+        .toBuffer();
+      tunedInput = resizedBuf;
     }
+    // 在真实超分产物（贴合目标尺寸之后）的 1:1 裁切上重调参数，取代原图先验
+    let finalFinish = finish;
+    if (adaptiveCtx) {
+      try {
+        const tuned = await tuneAdaptiveFinish({
+          input: tunedInput,
+          kind: adaptiveCtx.kind,
+          metrics: adaptiveCtx.metrics,
+          mode: 'transformer',
+          baseSharpen: adaptiveCtx.baseSharpen,
+          shrink: f < 1 ? 1 / f : 1,
+          preview: 'crop',
+          signal,
+        });
+        finalFinish = tuned;
+        if (typeof adaptiveCtx.onPlan === 'function') {
+          adaptiveCtx.onPlan({
+            ...(adaptiveCtx.planBase || {}),
+            model: modelId,
+            finish: { sharpen: tuned.sharpen, clahe: tuned.clahe, denoise: tuned.denoise },
+            adaptive: Boolean(tuned.adaptive),
+            reason: tuned.adaptive
+              ? `${tuned.reason}（基于 Transformer 超分产物实测）`
+              : adaptiveCtx.planBase?.reason || '',
+          });
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) throw err;
+        console.warn('[enhance] Transformer 产物逐图调参失败，沿用原图参数：', err?.message || err);
+      }
+    }
+    signal?.throwIfAborted?.();
+    let pipeline = sharp(resizedBuf || tmpOut, { failOn: 'none' });
     pipeline = withDetailFinish(pipeline, {
-      sharpen: Number(finish.sharpen) || 0,
-      clahe: Number(finish.clahe) || 0,
-      denoise: finish.denoise || '',
+      sharpen: Number(finalFinish.sharpen) || 0,
+      clahe: Number(finalFinish.clahe) || 0,
+      denoise: finalFinish.denoise || '',
       // 超分倍率高于目标时会缩回去，缩小本身会把细节抹平，锐化要按比例补回来
       shrink: f < 1 ? 1 / f : 1,
     });
     const { data, info } = await encode(pipeline, outFormat).toBuffer({ resolveWithObject: true });
+    signal?.throwIfAborted?.();
     return await writeEnhancedBuffer(id, row, data, info, outFormat);
   } finally {
     // 清理失败只记日志：掩盖掉真正的超分错误会让问题完全没法排查
@@ -471,9 +580,38 @@ export function isDeblurModel(modelId) {
  * - deblur:nafnet / restormer → 指定 AI 分块推理
  * - deblur-detail / deblur-tv → 高质量 Richardson–Lucy（盲选 PSF、迭代 18~32 次）
  */
+function repairPlanText(p) {
+  if (!p) return '';
+  const algo = p.algorithm || p.params?.algorithm || '';
+  if (p.params) {
+    const q = p.params;
+    if (q.sigma != null && q.amount != null && q.sigmaSmall == null) {
+      return `USM σ${q.sigma} 量${q.amount} 限幅${q.clamp}`;
+    }
+    if (q.amount != null && q.sigmaSmall != null) {
+      return `多尺度 量${q.amount} 细σ${q.sigmaSmall}/粗σ${q.sigmaBig} 限幅${q.clamp}`;
+    }
+    if (algo === 'usm' || q.clamp != null) {
+      return `锐化 量${q.amount ?? '-'} 限幅${q.clamp ?? '-'}`;
+    }
+  }
+  const bits = [];
+  if (p.sigma != null) bits.push(`σ${p.sigma}`);
+  if (p.iterations != null) bits.push(`×${p.iterations}`);
+  if (p.strength != null) bits.push(`强度${p.strength}`);
+  if (p.tv) bits.push(`TV${p.tv}`);
+  if (p.refine) bits.push(`二次精修×${p.refine.iterations}(混${p.refine.mix})`);
+  if (p.polish) bits.push(`细节${p.polish.amount}/限幅${p.polish.clamp}`);
+  if (p.score != null) bits.push(`评分${p.score}`);
+  return bits.join(' ');
+}
+
 async function enhanceImageDeblur(id, row, modelId, opts = {}) {
+  const signal = opts.signal;
+  signal?.throwIfAborted?.();
   opts.onProgress?.(0, { indeterminate: true });
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
+  signal?.throwIfAborted?.();
   const format = meta.format || 'jpeg';
   // 内容类型只影响参数（文档收着做、人像偏保守），缓存里有就直接用，没有按通用处理
   let kind = 'other';
@@ -483,17 +621,36 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
   } catch {
     /* 缓存读取失败按通用处理 */
   }
+  let preMetrics;
+  try {
+    preMetrics = await measureDegradation(row.abs_path);
+  } catch {
+    preMetrics = {};
+  }
+  signal?.throwIfAborted?.();
+  const emitLocal = (usedModel, plan) => {
+    try {
+      if (typeof opts.onPlan !== 'function') return;
+      const text = repairPlanText(plan);
+      opts.onPlan({
+        kind: 'repair',
+        model: usedModel,
+        adaptive: Boolean(plan?.adaptive),
+        finish: null,
+        repair: text,
+        detail: 0,
+        reason: plan?.adaptive
+          ? `逐图实测自适应调参：${text}`
+          : `按内容类型与退化度量调参：${text}`,
+      });
+    } catch {
+      /* 计划回传失败不影响增强 */
+    }
+  };
 
   // 自动档：先决定「用哪个 AI」，没有 AI 就用高质量本地反卷积。
-  // 这不是为了显得慢：TTA、盲选 PSF、二次精修都是实打实的计算，且都只提升质量。
   if (modelId === deblur.DEBLUR_AUTO) {
-    let metrics = {};
-    try {
-      metrics = await measureDegradation(row.abs_path);
-    } catch {
-      /* 度量失败按「糊」处理 */
-    }
-    const pick = deblur.chooseDeblurModel(kind, metrics, {
+    const pick = deblur.chooseDeblurModel(kind, preMetrics, {
       nafnet: deblur.aiDeblurDownloaded('deblur:nafnet'),
       restormer: deblur.aiDeblurDownloaded('deblur:restormer'),
     });
@@ -502,7 +659,12 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
         onProgress: opts.onProgress,
         format,
         tta: 2,
+        signal,
+        kind,
+        metrics: preMetrics,
+        onPlan: opts.onPlan,
       });
+      signal?.throwIfAborted?.();
       return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
     }
     const r = await deblur.deblurBuffer(row.abs_path, {
@@ -510,10 +672,14 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
       height: meta.height,
       format,
       kind,
+      metrics: preMetrics,
       algorithm: 'deblur-detail',
       quality: 'high',
       onProgress: opts.onProgress,
+      signal,
+      onPlan: (p) => emitLocal('deblur-detail', p),
     });
+    signal?.throwIfAborted?.();
     return writeEnhancedBuffer(id, row, r.data, r.info);
   }
 
@@ -522,7 +688,12 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
       onProgress: opts.onProgress,
       format,
       tta: 2,
+      signal,
+      kind,
+      metrics: preMetrics,
+      onPlan: opts.onPlan,
     });
+    signal?.throwIfAborted?.();
     return writeEnhancedBuffer(id, row, r.data, { width: r.width, height: r.height });
   }
 
@@ -531,11 +702,15 @@ async function enhanceImageDeblur(id, row, modelId, opts = {}) {
     height: meta.height,
     format,
     kind,
+    metrics: preMetrics,
     algorithm: modelId,
-    // 本地档一律质量优先：盲选 PSF + 高迭代 + 极糊二次精修（快档由 usm 承担）
+    // 本地档一律质量优先：逐图预览搜索 + 高迭代 + 可选中途取消
     quality: 'high',
     onProgress: opts.onProgress,
+    signal,
+    onPlan: (p) => emitLocal(modelId, p),
   });
+  signal?.throwIfAborted?.();
   return writeEnhancedBuffer(id, row, r.data, r.info);
 }
 
@@ -830,6 +1005,7 @@ async function enhanceImageAi(
         mode: 'ai',
         baseSharpen: adaptiveCtx.baseSharpen,
         shrink: fit.shrink,
+        preview: 'crop',
         signal,
       });
       if (tuned.adaptive) finalFinish = tuned;
@@ -984,8 +1160,16 @@ function buildMultipart(parts, file) {
  * 调用线上增强服务：上传 → （可选）取回结果地址 → 下载结果。
  * 走 httpFetch（桌面端用 Electron 网络栈，自动跟随应用内代理设置）。
  */
-async function callRemoteService(service, buf, mime) {
+/**
+ * @param {any} service
+ * @param {Buffer} buf
+ * @param {string} mime
+ * @param {{signal?:AbortSignal}} [opts]
+ */
+async function callRemoteService(service, buf, mime, opts = {}) {
+  const { signal } = opts;
   if (!service?.uploadUrl) throw new Error('未配置上传地址');
+  signal?.throwIfAborted?.();
 
   /** @type {Record<string,string>} */
   const headers = {};
@@ -998,7 +1182,7 @@ async function callRemoteService(service, buf, mime) {
   let body;
   if (service.bodyMode === 'binary') {
     headers['Content-Type'] = mime;
-    body = buf;
+    body = /** @type {any} */ (buf);
   } else {
     const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
     const mp = buildMultipart(service.params || [], {
@@ -1008,12 +1192,13 @@ async function callRemoteService(service, buf, mime) {
       buffer: buf,
     });
     headers['Content-Type'] = mp.contentType;
-    body = mp.body;
+    body = /** @type {any} */ (mp.body);
   }
 
   // 线上增强服务常是用户自建的（本机 / 局域网），这条通道显式允许私网地址；
   // 其余出站请求仍然默认拒绝，避免把「用户可控 URL」变成内网探测器。
-  const up = await httpFetch(service.uploadUrl, { method, headers, body }, { allowPrivate: true });
+  const up = await httpFetch(service.uploadUrl, { method, headers, body, signal }, { allowPrivate: true });
+  signal?.throwIfAborted?.();
   const status = up.status;
   if (!up.ok) {
     const text = await up.text().catch(() => '');
@@ -1037,11 +1222,12 @@ async function callRemoteService(service, buf, mime) {
     if (!url) throw new Error(`未找到结果地址（可在服务配置里指定字段路径）：${text.slice(0, 240)}`);
     const dl = await httpFetch(
       String(url),
-      { headers: service.apiKey ? { Authorization: `Bearer ${service.apiKey}` } : {} },
+      { headers: service.apiKey ? { Authorization: `Bearer ${service.apiKey}` } : {}, signal },
       { allowPrivate: true }
     );
     if (!dl.ok) throw new Error(`下载结果失败（HTTP ${dl.status}）`);
     resultBuf = Buffer.from(await dl.arrayBuffer());
+    signal?.throwIfAborted?.();
   }
 
   if (!resultBuf?.length) throw new Error('服务返回内容为空');
@@ -1054,28 +1240,78 @@ async function callRemoteService(service, buf, mime) {
  * 线上增强：软件负责「上传图片 → 设置参数 → 下载结果 → 覆盖原文件」全流程。
  * service 配置见 web 端「设置 → 画质增强 → 线上增强服务」。
  */
-export async function enhanceImageRemote(id, service) {
+/** @param {{signal?:AbortSignal, onProgress?:(p:number,info?:any)=>void, onPlan?:(plan:any)=>void}} [opts] */
+export async function enhanceImageRemote(id, service, opts = {}) {
   const row = getImage(id);
   if (!row || !row.abs_path) throw new Error('图片不存在');
   try {
-    return await enhanceImageRemoteInner(id, service);
+    return await enhanceImageRemoteInner(id, service, opts);
   } catch (err) {
     throw translateError(err, row.abs_path);
   }
 }
 
-async function enhanceImageRemoteInner(id, service) {
+/** @param {{signal?:AbortSignal, onProgress?:(p:number,info?:any)=>void, onPlan?:(plan:any)=>void}} [opts] */
+async function enhanceImageRemoteInner(id, service, opts = {}) {
+  const signal = opts.signal;
+  signal?.throwIfAborted?.();
   const row = getImage(id);
   if (!row || !row.abs_path) throw new Error('图片不存在');
   if (!fs.existsSync(row.abs_path)) throw new Error('本地文件不存在（可能已被移动或删除）');
 
+  opts.onProgress?.(0.05, { phase: 'upload' });
   const buf = await fsp.readFile(row.abs_path);
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const mime = meta.format === 'png' ? 'image/png' : meta.format === 'webp' ? 'image/webp' : 'image/jpeg';
 
-  const { resultBuf, info } = await callRemoteService(service, buf, mime);
+  const { resultBuf, info } = await callRemoteService(service, buf, mime, { signal });
+  signal?.throwIfAborted?.();
+  opts.onProgress?.(0.75, { phase: 'tune' });
+  // 线上服务返回后同样做一次本地逐图自适应收尾（真实产物 1:1 裁切实测），
+  // 覆盖「无论选什么模型」——即使模型在云端，最终补细节参数也按这张图决定。
+  let finalBuf = resultBuf;
+  try {
+    let kind = 'other';
+    try {
+      const cached = cachedContent(id);
+      if (cached?.kind) kind = cached.kind;
+    } catch {
+      /* 按通用处理 */
+    }
+    const tuned = await tuneAdaptiveFinish({
+      input: finalBuf,
+      kind,
+      metrics: {},
+      mode: 'resample',
+      preview: 'crop',
+      signal,
+    });
+    if (tuned && Number.isFinite(Number(tuned.sharpen))) {
+      const outFormat = info.format || meta.format || 'jpeg';
+      finalBuf = await encode(
+        withDetailFinish(sharp(finalBuf, { failOn: 'none' }), {
+          sharpen: Number(tuned.sharpen) || 0,
+          clahe: Number(tuned.clahe) || 0,
+          denoise: tuned.denoise || '',
+        }),
+        outFormat
+      ).toBuffer();
+      opts.onPlan?.({
+        kind: 'resample',
+        model: `remote:${service.id || ''}`,
+        adaptive: Boolean(tuned.adaptive),
+        finish: { sharpen: tuned.sharpen, clahe: tuned.clahe, denoise: tuned.denoise },
+        reason: tuned.adaptive ? `${tuned.reason}（基于线上服务产物实测）` : '',
+      });
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
+    console.warn('[enhance] 线上增强结果自适应收尾失败，保留服务原图：', err?.message || err);
+  }
+  signal?.throwIfAborted?.();
+  opts.onProgress?.(0.95, { phase: 'write' });
   // 写入统一交给 writeEnhancedBuffer（避免重复写同一文件、加大被占用概率）
-  return writeEnhancedBuffer(id, row, resultBuf, {
+  return writeEnhancedBuffer(id, row, finalBuf, {
     width: info.width || row.width,
     height: info.height || row.height,
   });

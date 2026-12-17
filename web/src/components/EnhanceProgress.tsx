@@ -60,9 +60,15 @@ export default function EnhanceProgress({ job, error, onCancel, onDismiss }: Pro
         <span className="ep-title">{failed ? '增强失败' : running ? '正在增强' : '增强完成'}</span>
         <span className="ep-sub">{job?.currentTitle || ''}</span>
         {running ? (
-          <button className="ep-btn" onClick={onCancel}>
-            取消
-          </button>
+          job?.cancelled ? (
+            <span className="ep-hint" role="status">
+              正在取消…
+            </span>
+          ) : (
+            <button className="ep-btn" onClick={onCancel}>
+              取消
+            </button>
+          )
         ) : (
           <button className="ep-btn" onClick={onDismiss} aria-label="关闭">
             ✕
@@ -78,9 +84,10 @@ export default function EnhanceProgress({ job, error, onCancel, onDismiss }: Pro
             <div className="ep-fill" style={{ width: indeterminate ? '35%' : `${pct}%` }} />
           </div>
           <div className="ep-meta">
-            <span>
+            <span title={plan?.reason || undefined}>
               {phase}
               {plan?.detail ? ` · 补细节 ${plan.detail}` : ''}
+              {plan?.adaptive && plan?.repair ? ` · ${plan.repair}` : ''}
             </span>
             <span>
               {total > 1 ? `第 ${Math.min(finished + 1, total)}/${total} 张 · ` : ''}
@@ -88,6 +95,19 @@ export default function EnhanceProgress({ job, error, onCancel, onDismiss }: Pro
               {elapsed ? ` · 已用 ${elapsed}` : ''}
             </span>
           </div>
+          {plan?.adaptive && plan?.finish && (
+            <div className="ep-hint" title={plan.reason || undefined}>
+              逐图参数：锐化 {plan.finish.sharpen} · 去噪{' '}
+              {plan.finish.denoise === 'strong'
+                ? '强'
+                : plan.finish.denoise === 'normal'
+                  ? '标准'
+                  : plan.finish.denoise === 'mild'
+                    ? '轻'
+                    : '关'}{' '}
+              · 局部对比 {plan.finish.clahe}
+            </div>
+          )}
           {running && (
             <div className="ep-hint">
               大图（尤其 8K）耗时较长，可随时取消；关掉灯箱不影响后台继续处理

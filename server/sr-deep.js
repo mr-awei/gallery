@@ -11,6 +11,33 @@ import sharp from 'sharp';
 import { MODEL_CACHE_DIR } from './config.js';
 import { withDevicePreference } from './lib/onnx-device.js';
 
+function abortError() {
+  const e = new Error('已取消');
+  e.name = 'AbortError';
+  return e;
+}
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError();
+}
+function raceAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      }
+    );
+  });
+}
+
 /**
  * 懒加载 @huggingface/transformers。
  *
@@ -295,11 +322,13 @@ export function planSrTiles(w, h, scale, { tile = TILE, overlap = TILE_OVERLAP }
  * onProgress(p, info)：分块后每块结束都能报真实进度；
  * 单块大图仍报 indeterminate，不给假百分比。
  */
-export async function runSr({ repo, inputPath, outputPath, onProgress }) {
+export async function runSr({ repo, inputPath, outputPath, onProgress, signal }) {
+  throwIfAborted(signal);
   let pipe = pipes.get(repo);
   const model = SR_MODELS.find((m) => m.repo === repo);
   if (!pipe) {
-    await loadSrModel(model ? model.id : SR_MODELS[0].id);
+    await raceAbort(loadSrModel(model ? model.id : SR_MODELS[0].id), signal);
+    throwIfAborted(signal);
     pipe = pipes.get(repo);
   }
   const scale = Math.max(1, Number(model?.scale) || 4);
@@ -334,6 +363,7 @@ export async function runSr({ repo, inputPath, outputPath, onProgress }) {
     const ov = Math.max(1, TILE_OVERLAP * scale);
 
     for (let i = 0; i < plan.tiles.length; i++) {
+      throwIfAborted(signal);
       const t = plan.tiles[i];
       const twP = Math.ceil(t.w / 64) * 64;
       const thP = Math.ceil(t.h / 64) * 64;
@@ -342,7 +372,9 @@ export async function runSr({ repo, inputPath, outputPath, onProgress }) {
         p = p.extend({ right: twP - t.w, bottom: thP - t.h, extendWith: 'copy' });
       }
       const buf = await p.png().toBuffer();
-      const res = await pipe(new Blob([buf]));
+      throwIfAborted(signal);
+      const res = await raceAbort(pipe(new Blob([buf])), signal);
+      throwIfAborted(signal);
       const ch = res.channels || 3;
       const data = res.data;
       const tw = Math.min(t.w * scale, res.width);
@@ -387,9 +419,11 @@ export async function runSr({ repo, inputPath, outputPath, onProgress }) {
       });
     }
     onProgress?.(0.99, { phase: 'encode' });
+    throwIfAborted(signal);
     await sharp(out, { raw: { width: plan.outW, height: plan.outH, channels: 3 } })
       .png()
       .toFile(outputPath);
+    throwIfAborted(signal);
     onProgress?.(1);
     return { width: plan.outW, height: plan.outH, tiles: plan.tiles.length };
   } finally {
