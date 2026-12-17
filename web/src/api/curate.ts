@@ -48,6 +48,15 @@ export const curateAPI = {
       applied: number;
       failures: { rawId: number; jpegId: number; error: string }[];
     }>('/api/pairs/raw/auto', { method: 'POST', body: JSON.stringify({ apply }) }),
+  /** 批量平移 EXIF 拍摄时间（时区错乱）：原地改字节不重编码；syncFileTime 同步文件 mtime */
+  exifTimeShift: (ids: number[], deltaMinutes: number, opts: { offset?: string; syncFileTime?: boolean } = {}) =>
+    request<{ ok: boolean; shifted: number; skipped: number; failed: { id: number; error: string }[] }>(
+      '/api/images/exif-time-shift',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids, deltaMinutes, offset: opts.offset || '', syncFileTime: opts.syncFileTime !== false }),
+      }
+    ),
   /** 选片结果一键写 XMP sidecar（评分/色标/标签/备注），Lightroom / Capture One 直接读 */
   writeXmp: (ids: number[]) =>
     request<{ ok: boolean; written: number; failed: { id: number; error: string }[] }>('/api/selection/xmp', {

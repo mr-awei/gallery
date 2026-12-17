@@ -5143,5 +5143,18 @@
   "kRoEmpty": "还没有只读挂载目录。",
   "kRoAdd": "添加只读目录",
   "kRoRemove": "移除",
-  "kRoMounted": "已保存只读挂载设置"
+  "kRoMounted": "已保存只读挂载设置",
+  "kExifShiftEntry": "修正拍摄时间（时区）",
+  "kExifShiftEntryHint": "批量平移 EXIF 拍摄时间，可同步修改文件时间（Finder/资源管理器）",
+  "kExifShiftTitle": "批量修正拍摄时间",
+  "kExifShiftUnit": "张",
+  "kExifShiftHours": "时间平移",
+  "kExifShiftHoursSuffix": "小时（+ 往后退，- 往前调）",
+  "kExifShiftHint": "相机时区设错时用：例如相机停在 UTC 拍的照片，填 +8 或按你所在时区换算。原地修改 EXIF 字节，不重编码、不损画质；仅支持 JPEG。",
+  "kExifShiftSync": "同时把文件时间（Finder / 资源管理器）改成新的拍摄时间",
+  "kExifShiftApply": "开始平移",
+  "kExifShiftBusy": "正在处理…",
+  "kExifShiftDone": "已平移 {{p0}} 张",
+  "kExifShiftSkipped": "跳过 {{p0}} 张（非 JPEG 或无 EXIF 时间）",
+  "kExifShiftFailed": "失败 {{p0}} 张（{{p1}}）"
 }

@@ -108,10 +108,16 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   };
 
   return (
-    <div className="modal-mask" style={{ zIndex: 80 }}>
+    <div className="modal-backdrop" style={{ zIndex: 120 }}>
       <div
-        className="modal"
-        style={{ width: 'min(960px, 94vw)', height: 'min(760px, 92vh)', display: 'flex', flexDirection: 'column' }}
+        className="modal-card"
+        style={{
+          width: 'min(960px, 94vw)',
+          height: 'min(760px, 92vh)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
       >
         <div className="modal-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <strong>{i18n.t('kCullTitle')}</strong>

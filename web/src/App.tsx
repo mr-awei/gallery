@@ -502,6 +502,7 @@ export default function App() {
               setStackViewId={dialogs.setStackViewId}
               setQuickClassifyIds={dialogs.setQuickClassifyIds}
               setCullIds={dialogs.setCullIds}
+              setExifShiftIds={dialogs.setExifShiftIds}
               reloadTags={reloadTags}
               openItem={openItem}
               onFiltersChange={onFiltersChange}

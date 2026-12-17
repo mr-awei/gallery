@@ -2,6 +2,7 @@
 // 整理类路由：标签体系（分组/颜色/层级）、待整理视图、完全重复（MD5）、批量重命名、音视频元数据回写
 // 行为对齐 Eagle：标签可分群组上色挂父子，「未分类/无标签」是固定入口，「重复文件」按字节完全相同分组。
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { db } from '../db.js';
 import * as lib from '../library.js';
@@ -9,6 +10,8 @@ import { md5File } from '../lib/hash.js';
 import { logOp } from '../oplog.js';
 import { splitRawProtection } from '../lib/raw-pairs.js';
 import { writeSidecar } from '../lib/xmp.js';
+import { isJpegFile, patchExifTimeBuffer } from '../lib/exif-tz.js';
+import { localStamp } from '../lib/taken-at.js';
 
 /**
  * 批量重命名模板：{name} {keyword} {source} {date} {index} {width} {height} {ext}
@@ -289,6 +292,73 @@ export function register(app, ctx) {
     }
     res.json({ ok: failed.length === 0, written, failed });
   });
+
+  /* ------------------------ 批量修正 EXIF 拍摄时间（时区） ------------------------ */
+  /**
+   * 相机时区设错（在中东拍却记成北京时间、相机停在 UTC…）时，批量把 EXIF 里的
+   * DateTime / DateTimeOriginal / DateTimeDigitized 平移 N 分钟；原地改字节，不重编码。
+   * syncFileTime=true 时把文件 mtime/atime 也改成新的拍摄时间（Finder / 资源管理器一致）。
+   * 只读挂载目录会被 assertWritable 拦下；非 JPEG 与没有 EXIF 时间的文件计入 skipped。
+   */
+  app.post(
+    '/api/images/exif-time-shift',
+    asyncRoute(async (req, res) => {
+      const ids = (Array.isArray(req.body?.ids) ? req.body.ids : [])
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const deltaMinutes = Math.round(Number(req.body?.deltaMinutes) || 0);
+      const offset = String(req.body?.offset || '').trim();
+      const syncFileTime = req.body?.syncFileTime !== false;
+      if (!ids.length) return res.status(400).json({ error: '没有选中任何素材' });
+      if (!deltaMinutes && !offset) return res.status(400).json({ error: '请输入要平移的时间或时区' });
+      if (!/^[+-]\d{2}:?\d{2}$/.test(offset) && offset) return res.status(400).json({ error: '时区格式应为 +08:00' });
+
+      let shifted = 0;
+      let skipped = 0;
+      const failed = [];
+      for (const id of ids) {
+        const row = lib.getImage(id);
+        if (!row || !row.abs_path) {
+          failed.push({ id, error: '素材不存在' });
+          continue;
+        }
+        try {
+          if (!isJpegFile(row.abs_path)) {
+            skipped++;
+            continue;
+          }
+          const buf = await fsp.readFile(row.abs_path);
+          const r = patchExifTimeBuffer(buf, deltaMinutes, offset);
+          if (r.changed === 0 && r.offsets === 0) {
+            skipped++;
+            continue;
+          }
+          await lib.writeFileAtomic(row.abs_path, buf);
+          let newTakenAt = '';
+          if (!Number.isNaN(r.firstDateMs)) {
+            // EXIF 日期是相机本地墙上时间：用 Date.UTC 字段还原成本地 Date 再做文件时间/时间线
+            const u = new Date(r.firstDateMs);
+            const local = new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+            newTakenAt = localStamp(local);
+            if (syncFileTime) {
+              await fsp.utimes(row.abs_path, local, local).catch((err) => {
+                console.warn('[exif-tz] 同步文件时间失败：', row.abs_path, err?.message || err);
+              });
+            }
+            db.prepare('UPDATE images SET taken_at = ?, fs_mtime = ? WHERE id = ?').run(
+              newTakenAt,
+              Math.floor(local.getTime() / 1000),
+              id
+            );
+          }
+          shifted++;
+        } catch (err) {
+          failed.push({ id, error: String(err?.message || err) });
+        }
+      }
+      res.json({ ok: failed.length === 0, shifted, skipped, failed });
+    })
+  );
 
   /* ------------------------------- 批量重命名 ------------------------------- */
 

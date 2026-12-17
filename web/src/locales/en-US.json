@@ -5143,5 +5143,18 @@
   "kRoEmpty": "No read-only mount yet.",
   "kRoAdd": "Add read-only folder",
   "kRoRemove": "Remove",
-  "kRoMounted": "Read-only mounts saved"
+  "kRoMounted": "Read-only mounts saved",
+  "kExifShiftEntry": "Fix capture time (timezone)",
+  "kExifShiftEntryHint": "Batch-shift EXIF capture time, optionally also updating file times",
+  "kExifShiftTitle": "Batch fix capture time",
+  "kExifShiftUnit": "files",
+  "kExifShiftHours": "Shift",
+  "kExifShiftHoursSuffix": "hours (+ later, - earlier)",
+  "kExifShiftHint": "Use when the camera timezone was wrong: e.g. camera left on UTC, enter +8. Edits EXIF bytes in place, no re-encoding, lossless; JPEG only.",
+  "kExifShiftSync": "Also update file time (Finder / Explorer) to the new capture time",
+  "kExifShiftApply": "Apply shift",
+  "kExifShiftBusy": "Working…",
+  "kExifShiftDone": "Shifted {{p0}}",
+  "kExifShiftSkipped": "{{p0}} skipped (not JPEG or no EXIF time)",
+  "kExifShiftFailed": "{{p0}} failed ({{p1}})"
 }

@@ -6,6 +6,7 @@ import BookmarkDialog from '../components/BookmarkDialog';
 import CommandPalette, { type PaletteCommand } from '../components/CommandPalette';
 import CreateLibraryDialog from '../components/CreateLibraryDialog';
 import CullDeck from '../components/CullDeck';
+import ExifShiftDialog from '../components/ExifShiftDialog';
 import DeleteReasonDialog from '../components/DeleteReasonDialog';
 import DialogHost from '../components/Dialogs';
 import EnhanceProgress from '../components/EnhanceProgress';
@@ -134,7 +135,7 @@ export default function AppDialogs(props: Props) {
   const {
     shareOpen, setShareOpen, tagEdit, setTagEdit, appearanceFolderId, setAppearanceFolderId,
     batchCreate, setBatchCreate, quickClassifyIds, setQuickClassifyIds, stackViewId, setStackViewId,
-    helpOpen, setHelpOpen, cullIds, setCullIds,
+    helpOpen, setHelpOpen, cullIds, setCullIds, exifShiftIds, setExifShiftIds,
   } = dialogs;
 
   return (
@@ -456,6 +457,19 @@ export default function AppDialogs(props: Props) {
           onTags={(r) => {
             setTags(r.tags);
             setTagGroups(r.groups);
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {exifShiftIds && exifShiftIds.length > 0 && (
+        <ExifShiftDialog
+          ids={exifShiftIds}
+          onClose={() => setExifShiftIds(null)}
+          onDone={() => {
+            pageRef.current = 1;
+            load(1, true);
+            refreshStats();
           }}
           onToast={showToast}
         />

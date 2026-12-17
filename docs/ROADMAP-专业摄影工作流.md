@@ -17,7 +17,7 @@
 | 9 | 足迹地图拖放 + 徒步回放（倍速） | `Places.tsx` 离线世界图、EXIF GPS 解析 | 高 | P2 | ⬜ |
 | 10 | 行程档案（每日路线/游记/无GPS补点） | GPS 解析、本地 AI（`ai.js`）、地点三级数据 | 高 | P2 | ⬜ |
 | 11 | 3D 回忆地图（地球 ↔ 街道级） | 离线瓦片或矢量球体渲染 | 很高 | P3 | ⬜ |
-| 12 | 批量改 EXIF 时区 + 同步文件时间 | `exif.js` 解析、写回需新增（sharp 不改 EXIF，用 piexif 或自写） | 中 | P2 | ⬜ |
+| 12 | 批量改 EXIF 时区 + 同步文件时间 | `exif.js` 解析、原字节改写（不重编码） | 中 | P2 | ✅ 本轮 |
 | 13 | 外接硬盘/SD 只读挂载，XMP 可被 LR/C1 识别 | 库根目录白名单、`xmp.js` | 中 | P1 | ✅ 本轮 |
 
 ## 各项要点
@@ -67,8 +67,11 @@
 - 行程档案：按天聚合路线 + 照片书 + 本地 AI 生成游记；无 GPS 照片按前后拍摄时间插值 + 景点库推荐点位，用户确认后保存。
 - 3D 回忆地图：WebGL 球体（地球级）→ 街道级瓦片渐进加载，年度回顾模式。
 
-### 12. EXIF 时区批量修改
-- 批量偏移 DateTimeOriginal（±N 小时或指定时区），同时 `fs.utimes` 同步文件 mtime（Finder/资源管理器时间一致）。
+### 12. EXIF 时区批量修改（✅ 已完成）
+- `lib/exif-tz.js`：原地改 JPEG 的 APP1/Exif 段里 `DateTime`(0x0132) / `DateTimeOriginal`(0x9003) / `DateTimeDigitized`(0x9004) 共 19 字节 ASCII，像素数据不动、不重编码；有 `OffsetTime*` 标签时也可改写。
+- 图库多选 →「修正拍摄时间（时区）」：填平移小时数（±0.5h，常用预设），可选同步把文件 mtime/atime 改成新拍摄时间（Finder/资源管理器一致）。
+- 同时更新库内 `taken_at` 与 `fs_mtime`，时间线立刻到位；只读挂载目录会被 `assertWritable` 拦下；非 JPEG / 无 EXIF 时间计入 skipped。
+- 接口：`POST /api/images/exif-time-shift`。
 
 ### 13. 外接盘只读（✅ 已完成）
 - 设置 → 只读挂载（外接硬盘 / SD 卡）：选目录即加入 `settings.readonlyDirs`，并触发一次扫描入库。

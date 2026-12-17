@@ -114,6 +114,8 @@ interface Props {
   onQuickClassify?: () => void;
   /** 去留滑卡：逐张决策（留=精选 / 去=回收站） */
   onCull?: () => void;
+  /** 批量平移 EXIF 拍摄时间（时区错乱修正） */
+  onExifShift?: () => void;
   /** 把拖来的图叠到某张上（目标是组主则并入该组，否则两张成组） */
   onStackDrop?: (dragIds: number[], target: ImageItem) => void;
   /** 文件夹收纳视图需要的当前层级文件夹树 */
@@ -733,6 +735,13 @@ function Gallery(props: Props) {
       title: i18n.t('kCullEntryHint'),
       show: !!props.onCull,
       run: () => props.onCull?.(),
+    },
+    {
+      key: 'exif-shift',
+      label: i18n.t('kExifShiftEntry'),
+      title: i18n.t('kExifShiftEntryHint'),
+      show: !!props.onExifShift && selected.size > 0,
+      run: () => props.onExifShift?.(),
     },
     {
       key: 'stack',
