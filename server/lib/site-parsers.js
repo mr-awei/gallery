@@ -58,6 +58,36 @@ export function extractDoubanImages(html, limit = 60) {
   return out;
 }
 
+/** 豆瓣移动端 rexxar 图片搜索：contents.items[].target.photos[] 里是实拍/原图 */
+export function parseDoubanApiSearch(json, limit = 60) {
+  const items = Array.isArray(json?.contents?.items) ? json.contents.items : [];
+  const out = [];
+  const seen = new Set();
+  for (const it of items) {
+    const t = it?.target;
+    if (!t || typeof t !== 'object') continue;
+    for (const p of Array.isArray(t.photos) ? t.photos : []) {
+      const raw = p?.raw && typeof p.raw.url === 'string' ? p.raw.url : '';
+      const large = p?.large && typeof p.large.url === 'string' ? p.large.url : '';
+      const normal = p?.normal && typeof p.normal.url === 'string' ? p.normal.url : '';
+      let u = raw || large || normal;
+      if (!u || !/^https?:\/\//i.test(u)) continue;
+      u = u.replace(/^http:\/\//i, 'https://');
+      if (/\/icon\/|favicon|avatar/i.test(u)) continue;
+      if (seen.has(u)) continue;
+      seen.add(u);
+      out.push({
+        url: u,
+        width: Number(p?.raw?.width || p?.large?.width || p?.normal?.width) || 0,
+        height: Number(p?.raw?.height || p?.large?.height || p?.normal?.height) || 0,
+        title: String(t.abstract || t.card_subtitle || ''),
+      });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
 /** 贴吧搜索结果页里的帖子 id */
 export function extractTiebaThreads(html, limit = 6) {
   const text = String(html || '');

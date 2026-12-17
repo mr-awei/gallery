@@ -32,8 +32,100 @@ import {
 
 const geoSearchCache = new Map();
 
+const PLACE_TYPE_SCORE = {
+  country: 140, state: 125, province: 120, municipality: 115, city: 112, town: 95,
+  county: 90, state_district: 85, village: 70, hamlet: 55, suburb: 50, district: 50,
+  locality: 45, tourism: 92, attraction: 92, trn: 90, tower: 88, landmark: 88,
+  viewpoint: 80, aerodrome: 60, station: 35, university: 45,
+};
+
+function scorePlace(p, query, translated) {
+  const type = String(p.osm_value || p.type || '').toLowerCase();
+  let score = PLACE_TYPE_SCORE[type] ?? 10;
+  const name = String(p.name || '').toLowerCase();
+  const q = String(query || '').toLowerCase();
+  const en = String(translated || '').toLowerCase();
+  if (name && (name === q || (en && name === en))) score += 50;
+  else if (name && q && name.includes(q)) score += 20;
+  if (Number.isFinite(Number(p.population))) score += Math.min(25, Math.log10(Math.max(1, Number(p.population))) * 4);
+  return score;
+}
+
+function labelPlace(p, query) {
+  return [...new Set([p.name, p.state, p.city, p.district, p.street].filter(Boolean))].join(' ') || query;
+}
+
+async function photonSearch(query) {
+  const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10`, {
+    signal: AbortSignal.timeout(6500),
+    headers: { 'User-Agent': 'TuKuGallery/1.2.47', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+  });
+  if (!r.ok) throw new Error(`photon ${r.status}`);
+  const j = await r.json();
+  return (j.features || [])
+    .map((f) => {
+      const p = f.properties || {};
+      const [lon, lat] = f.geometry?.coordinates || [];
+      if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
+      return {
+        label: labelPlace(p, query),
+        lat: Number(lat),
+        lon: Number(lon),
+        score: scorePlace(p, query, ''),
+        _query: query,
+      };
+    })
+    .filter(Boolean);
+}
+
+/** 中文地名转英文，避免 “巴黎/纽约/东京” 只匹配到国内同名街道 */
+async function translatePlaceName(query) {
+  if (!/[\u4e00-\u9fff]/.test(query)) return '';
+  try {
+    const r = await fetch(`https://dict.youdao.com/suggest?q=${encodeURIComponent(query)}&num=1&doctype=json`, {
+      signal: AbortSignal.timeout(4500),
+      headers: { 'User-Agent': 'TuKuGallery/1.2.47' },
+    });
+    if (!r.ok) return '';
+    const j = await r.json();
+    const explain = String(j?.data?.entries?.[0]?.explain || '').split(';')[0].trim();
+    // 只接受纯英文对照，丢掉长解释/中文释义
+    return /^[A-Za-z][A-Za-z0-9 .,'’()-]{1,60}$/.test(explain) ? explain : '';
+  } catch {
+    return '';
+  }
+}
+
 // 地点搜索走服务端：Photon 优先（国内可访问、中文结果好），失败再试 Nominatim。
 async function searchPlaceOnline(query) {
+  const translated = await translatePlaceName(query);
+  const [zhRes, enRes] = await Promise.allSettled([
+    photonSearch(query),
+    translated && translated.toLowerCase() !== query.toLowerCase() ? photonSearch(translated) : Promise.resolve([]),
+  ]);
+  if (zhRes.status === 'rejected' && enRes.status === 'rejected') {
+    return { rows: [], offline: true };
+  }
+  const candidates = [
+    ...(zhRes.status === 'fulfilled' ? zhRes.value : []),
+    ...(enRes.status === 'fulfilled' ? enRes.value : []).map((x) => {
+      const typeHint = x.label.toLowerCase().includes(translated.toLowerCase()) ? 35 : 0;
+      return { ...x, score: x.score + typeHint };
+    }),
+  ];
+  if (candidates.length) {
+    const seen = new Set();
+    const rows = candidates
+      .sort((a, b) => b.score - a.score)
+      .filter((x) => {
+        const key = `${x.label}|${x.lat.toFixed(4)}|${x.lon.toFixed(4)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map(({ score, _query, ...rest }) => rest);
+    return { rows, offline: false };
+  }
   const providers = [
     async () => {
       const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5`, {

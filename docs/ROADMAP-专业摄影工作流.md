@@ -14,9 +14,9 @@
 | 6 | 专业选片（参考图并排/眼神对焦/过爆标出） | `CompareView`、人脸库 `faces`、SCRFD 5 点、canvas 像素 | 中 | P1 | ✅ 真实眼点（旧数据可补算） |
 | 7 | 选片台（星级色标 + AI 评估 + 一键写 XMP） | `xmp.js`（已支持 sidecar 读写）、`image_scores` | 中 | P1 | ✅ 本轮 |
 | 8 | 去留（探探式滑卡：右留左去） | 回收站 `trash.js`、精选收藏 | 中 | P1 | ✅ 本轮近全屏跟手滑卡 |
-| 9 | 足迹地图拖放 + 徒步回放（倍速） | 高德卫星/路网瓦片、GPS 解析、rAF 插值 | 中 | P2 | ✅ 本轮 |
+| 9 | 足迹地图拖放 + 徒步回放（倍速） | Esri 全球卫星/路网瓦片、GPS 解析、rAF 插值 | 中 | P2 | ✅ 本轮 |
 | 10 | 行程档案（每日路线/游记/无GPS补点） | GPS 解析、AI 接口 + 本地模板、`trips` 表 | 高 | P2 | ⚠️ 无真实 POI/本地大模型保证 |
-| 11 | 3D 回忆地图（地球 ↔ 街道级） | Three.js Blue Marble 卫星地球、高德卫星/路网瓦片（GCJ-02） | 很高 | P3 | ✅ 本轮 |
+| 11 | 3D 回忆地图（地球 ↔ 街道级） | Three.js Blue Marble 卫星地球、Esri 全球卫星/路网瓦片（WGS84） | 很高 | P3 | ✅ 本轮 |
 | 12 | 批量改 EXIF 时区 + 同步文件时间 | `exif.js` 解析、原字节改写（不重编码） | 中 | P2 | ⚠️ JPEG/已有偏移字段 |
 | 13 | 外接硬盘/SD 只读挂载，XMP 可被 LR/C1 识别 | 库根目录白名单、`xmp.js` | 中 | P1 | ⚠️ 严格只读与直读需用户选模式 |
 
@@ -75,7 +75,7 @@
 - 结束后「选片结果写入 XMP」：调 `POST /api/selection/xmp`，把评分/色标/标签/备注写进 sidecar（色标写 Lightroom 认的 `xmp:Label`，首字母大写）。
 
 ### 9. 足迹地图拖放 + 徒步回放（✅ 已完成）
-- **地图随便拖放**（`pages/Places.tsx` 嵌入 `MemoryGlobe embedded`）：直接显示高德卫星/路网真实瓦片，无 GPS 时不再是白板；滚轮以光标为锚点缩放（2.6–19 级）、按住拖动平移、双击放大，支持「卫星 / 路网 / 中国」复位和地点/经纬度搜索。
+- **地图随便拖放**（`pages/Places.tsx` 嵌入 `MemoryGlobe embedded`）：直接显示 Esri 全球卫星/路网真实瓦片，无 GPS 时不再是白板；滚轮以光标为锚点缩放（2.6–19 级）、按住拖动平移、双击放大，支持「卫星 / 路网 / 中国」复位和地点/经纬度搜索。
 - **照片拖到地图落点**：右侧「待定位照片」（库里没有 GPS 的图，`GET /api/images/no-geo`）可直接拖到地图上，松手按指针位置换算经纬度，`POST /api/images/geo { ids, lat, lon }` 写库内 `gps_lat/gps_lon`（`gps_checked=1`），地图/回放/行程立刻生效；只改库内坐标，不改写原图 EXIF 字节（避免破坏只读卡/RAW）。嵌入地图读取 `GET /api/geo/memory?year=all` 全量点位。
 - **徒步回放**（`components/TrackPlayer.tsx`）：`GET /api/geo/track/days` 列出有 GPS 的日期，`GET /api/geo/track?day=` 返回当天按拍摄时间升序的轨迹点；SVG 自适应边界画真实路线（绿点起点/红点终点 + 航点），小人 🚶 沿路线在相邻点之间按**真实时间戳线性插值**行走；播放/暂停/重播/进度条拖动，倍速按钮 0.5× / 1× / 2× / 4× / 8× / 16×（1× = 60 倍实时；照片缺拍摄时间时退化为每点 1 秒）；同时显示当前经过照片的缩略图、标题、时刻、经纬度与里程/时长。
 
@@ -101,12 +101,12 @@
 
 ### 11. 3D 回忆地图（✅ 已完成，卫星地球 + 真实瓦片）
 - **入口**：地图页（`pages/Places.tsx`）标题栏「3D 回忆地图」按钮 → 全屏浮层 `components/MemoryGlobe.tsx`；主地点页也以嵌入模式直接显示地图底图，不再是无 GPS 白板。
-- **地球视图**：`components/SatelliteGlobe.ts` 动态加载 Three.js，用本地打包的 Blue Marble 卫星纹理（`web/public/textures/earth-blue-marble.jpg`）渲染 WebGL 球体，海洋蓝绿、陆地真实着色；初始固定以中国为中心（经度 105°、纬度 25°），不再自动对焦照片重心或整球自转。纹理未就绪或无 WebGL 时回退 `MemoryGlobe` 的 2D 蓝绿球，不白屏。
-- **主地图底图与配准**：高德在线瓦片，`style=6` 卫星 / `style=8` 路网，默认中国中心（经度 105°、纬度 34°、z=4.2、卫星模式），提供「卫星 / 路网 / 中国」按钮；照片 EXIF 的 WGS84 在绘制点位与换算地图中心时统一经 `wgs84ToGcj02` 转换，保证落点与高德瓦片对齐。**离线 / 瓦片失败**退化为经纬网格 + 照片点位并提示，不白屏。
+- **地球视图**：`components/SatelliteGlobe.ts` 动态加载 Three.js，用本地打包的 Blue Marble 卫星纹理（`web/public/textures/earth-blue-marble.jpg`）渲染 WebGL 球体，海洋蓝绿、陆地真实着色；每天首次打开以中国为中心（经度 105°、纬度 25°），同一天再次打开恢复上次位置，并沿地球自转方向每 1 分钟自动转一圈（详见下文晚间改动）。纹理未就绪或无 WebGL 时回退 `MemoryGlobe` 的 2D 蓝绿球，不白屏。
+- **主地图底图与配准**：Esri 全球瓦片（`World_Imagery` 卫星 / `World_Street_Map` 路网，WGS84），默认中国中心（经度 105°、纬度 34°、z=4.2、卫星模式），提供「卫星 / 路网 / 中国」按钮；照片 EXIF 的 WGS84 直接与瓦片对齐，全球任意地区都有底图。**离线 / 瓦片失败**退化为经纬网格 + 照片点位并提示，不白屏。
 - **地点与经纬度搜索**：本地 `parseLatLon` 支持「纬度,经度」（中英文逗号/空格、范围校验）；地名通过 `GET /api/geo/search` 服务端代理，优先 Photon（中文结果好、当前网络可通），失败回退 Nominatim，带缓存和 6.5 秒超时；前端不再直连外网，避免跨域和单点超时。搜索命中后地图跳转到目标；断网时仍可直接输入经纬度。
 - **放大到街道级**：地球视图沿用到平面瓦片地图的连续衔接（`globeToMapZ`），双击任意地点直接落到街道级；地图 2.6–19 级连续缩放，`z=19` 为街道/门牌级，缩到世界级自动回到地球。点簇放大、点单张出卡片（缩略图 / 时间 / 经纬度；「放大」定位到 z=15.5；「在图库看这一带」按 ±0.004° 框选跳图库）。
 - **年度筛选**：`GET /api/geo/memory?year=` 返回有 GPS 照片的年份列表（含无拍摄时间的 `undated` 档）与当年最多 5000 个点位（WGS84）；`year=all` 供主地点页取全量。
-- **纯数学与测试**：`lib/globe-map.ts`（正交投影/反投影、可见半球裁剪、Web Mercator、WGS84↔GCJ-02、屏幕空间聚类、球面→平面级别衔接、`parseLatLon`）；`test/globe-map.test.mjs` 与 `test/face-landmarks.test.mjs` 共 10 项通过。生产 CSP 的 `img-src` 放行 `https:`。
+- **纯数学与测试**：`lib/globe-map.ts`（正交投影/反投影、可见半球裁剪、Web Mercator、WGS84↔GCJ-02 备用、屏幕空间聚类、球面→平面级别衔接、`rotateLonByTime`、`parseLatLon`）；`test/globe-map.test.mjs`、`test/face-landmarks.test.mjs` 与 `test/site-parsers.test.mjs` 共 16 项通过。生产 CSP 的 `img-src` 放行 `https:`。
 
 ## 2026-12-17 评分系统与眼位方案调研（GitHub 公开资料）
 
@@ -129,6 +129,27 @@
 - **3D 地球**：中国居中、蓝绿彩色 Blue Marble 卫星球体，球体半径 `GLOBE_BASE_R=0.34`，实机截图确认大小与色泽正常；无照片年份显示空点位提示而不白屏。
 - **自动化**：`npm run typecheck`（契约一致 47/55 字段）、`npm run lint`（318 文件 0 错误 0 告警）、`npm run build` 通过；`test/globe-map.test.mjs` + `test/face-landmarks.test.mjs` 共 10 项通过。
 - **边界**：地名搜索依赖联网代理（Photon 优先，失败回退 Nominatim；离线时仍可用经纬度）；SCRFD 眼点不是对焦传感器读数，旧照片需点「补算眼位」；闭眼/微笑分类、MUSIQ 美学模型与眼部局部清晰度评分尚未接入。
+
+## 2026-12-17 晚：地球自转、全球底图与采集接口复核
+
+### 3D 回忆地球与全球地图
+- **自动旋转恢复**：地球视图沿地球自转方向持续旋转，速度固定为 1 分钟一圈（经度每秒 +6°，`rotateLonByTime`），拖动或打开照片卡片时暂停，松开继续。
+- **每日首次打开**：每天首次打开地球以中国为中心（经度 105°、纬度 25°）开始；关闭时把当天视图写入 `localStorage`，同一天再次打开恢复上次位置，跨天自动重置为中国中心。
+- **全球地图数据**：主地图与地球落到街道后的瓦片全部改用 Esri 全球卫星（World_Imagery）与路网（World_Street_Map）瓦片，WGS84 直接对齐，不再只覆盖中国境内；修复跨出高德覆盖区变空白的问题，也移除了不再需要的 GCJ-02 换算。实测默认中国视角、搜索巴黎后均正常显示法国卫星底图（30 张 Esri 瓦片 200）。
+- **地名搜索修正**：中文查询先经有道词典联想转英文，再与 Photon 中文结果合并按地物类型/人口/精确名称排序；实测「巴黎」返回 `Paris Île-de-France`（法国），不再误命中高雄同名街道；「广州塔」仍命中本地地标；经纬度直输与离线仍可用。
+
+### 采集接口复核（实测关键词「壁纸」，无微博 Cookie）
+| 源 | 结果 | 路线 | 实测 |
+|---|---|---|---|
+| 必应 / 百度 / 搜狗 / 360 | 22 / 30 / 48 / 140 | 原接口 | 首图下载 200 图片 |
+| 堆糖 | 24（第 2 页 24） | `napi/blog/list/by_search` 原接口稳定，`photo.path` 即原图 | 首图 5.6MB 下载 200 |
+| 微博 | 92 | 新增访客身份：POST `genvisitor2` 换 `SUB/SUBP` 后调 `m.weibo.cn` 搜索；设置里的登录 Cookie 优先；访客仅第一页，后续页静默收尾 | 首图 3.0MB 下载 200 |
+| 豆瓣 | 29（第 2 页 57） | 旧 `/search?cat=1025` 已 404，切换 `m.douban.com/rexxar/api/v2/search?type=photo`，解析 `target.photos` | 首图下载 200 |
+| 贴吧 | 30 | 直连 403 时用百度图片索引 `tieba 关键词` 兜底 | 首图下载 200（via=fallback） |
+| Wallhaven | 30 | 直连超时（当前网络阻断）时用公开图片索引兜底 | 首图下载 200（via=fallback） |
+| Wikimedia Commons | 30 | 直连超时（当前网络阻断）时用公开图片索引兜底 | 首图下载 200（via=fallback） |
+
+- 备注：Wallhaven / Commons / 贴吧兜底结果来自公开索引而非原站，界面提示已写明；若配置了可用网络代理，会优先走原站接口。新增 `parseDoubanApiSearch` 单测，`typecheck`、`lint`（318 文件 0 错 0 警）、`build` 通过；定向单测 16 项通过。
 
 ## 排期建议
 

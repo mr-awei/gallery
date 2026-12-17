@@ -2,7 +2,7 @@
  * 3D 回忆地图（#11）：类「高德白底年底回忆」的年度照片地图，全屏浮层。
  * - 地球视图（Canvas 2D 正交球面投影，无 WebGL / 无第三方依赖）：白底陆地 + 浅蓝海洋 + 经纬网 + 照片点位聚类；
  *   拖动旋转、滚轮拉近，滚轮放大到底自动进入街道地图，双击地球上任意点直接落到街道级。
- * - 街道地图：在线高德白底瓦片（style=8，GCJ-02，落点前把 EXIF 的 WGS84 换算成 GCJ-02），
+ * - 街道地图：Esri 全球卫星/路网瓦片（WGS84，全球均有数据），
  *   连续缩放 2.6×（≈ 世界）到 19×（街道/门牌级），拖动平移、滚轮以光标为锚点缩放、双击放大；
  *   瓦片加载失败（离线）自动退化为经纬网格 + 照片点位，不白屏。
  * - 点位聚类：屏幕空间网格聚类（大簇白底橙圈数字，单张显示圆形缩略图），点簇放大、点单张出卡片（可跳图库看这一带）。
@@ -16,7 +16,6 @@ import { LANDMASSES } from '../lib/landmass';
 import {
   clamp,
   clusterPoints,
-  gcj02ToWgs84,
   globeToMapZ,
   GLOBE_BASE_R,
   latToWorldY,
@@ -26,8 +25,8 @@ import {
   parseLatLon,
   projectGlobe,
   projectRing,
+  rotateLonByTime,
   unprojectGlobe,
-  wgs84ToGcj02,
   worldXToLon,
   worldYToLat,
   type Cluster,
@@ -80,7 +79,42 @@ const MAP_MAX_Z = 19;
 const GLOBE_MAX_GZ = 8;
 
 const tileUrl = (x: number, y: number, z: number, layer: MapLayer) =>
-  `https://wprd0${1 + ((x + y) % 4)}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=${layer === 'sat' ? 6 : 8}&x=${x}&y=${y}&z=${z}`;
+  layer === 'sat'
+    ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
+    : `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`;
+
+const GLOBE_VIEW_KEY = 'tuku.globe.view.v1';
+
+function localDayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 每天首次打开从中国中心开始；同一天内再次打开恢复上次位置。 */
+function loadDailyGlobeStart(): { lon: number; lat: number; gz: number } {
+  const today = localDayKey();
+  try {
+    const raw = localStorage.getItem(GLOBE_VIEW_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as { day?: string; lon?: number; lat?: number; gz?: number };
+      if (
+        saved?.day === today &&
+        Number.isFinite(saved.lon) &&
+        Number.isFinite(saved.lat) &&
+        Number.isFinite(saved.gz)
+      ) {
+        return {
+          lon: normalizeLon(Number(saved.lon)),
+          lat: clamp(Number(saved.lat), -78, 78),
+          gz: clamp(Number(saved.gz), 1, GLOBE_MAX_GZ),
+        };
+      }
+    }
+    localStorage.setItem(GLOBE_VIEW_KEY, JSON.stringify({ day: today, lon: 105, lat: 25, gz: 1 }));
+  } catch {
+    /* 隐私模式/存储不可用时退回默认中国中心 */
+  }
+  return { lon: 105, lat: 25, gz: 1 };
+}
 
 /* --------------------------------- 地球视图绘制 --------------------------------- */
 
@@ -224,10 +258,9 @@ function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
   const { ctx, w, h, hits } = env;
   hits.length = 0;
   const z = v.mz;
-  // 高德瓦片是 GCJ-02：中心点先换算成 GCJ-02 再求世界像素
-  const cg = wgs84ToGcj02(v.lat, v.lon);
-  const wx = lonToWorldX(cg.lon, z);
-  const wy = latToWorldY(cg.lat, z);
+  // Esri 全球瓦片为 WGS84，中心点直接求世界像素
+  const wx = lonToWorldX(v.lon, z);
+  const wy = latToWorldY(v.lat, z);
   const halfW = w / 2;
   const halfH = h / 2;
 
@@ -294,9 +327,8 @@ function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
   const clusters = clusterPoints(
     pts,
     (p) => {
-      const g = wgs84ToGcj02(p.lat, p.lon);
-      const sx = halfW + (lonToWorldX(g.lon, z) - wx);
-      const sy = halfH + (latToWorldY(g.lat, z) - wy);
+      const sx = halfW + (lonToWorldX(p.lon, z) - wx);
+      const sy = halfH + (latToWorldY(p.lat, z) - wy);
       if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) return null;
       return { x: sx, y: sy };
     },
@@ -389,7 +421,18 @@ export default function MemoryGlobe({
   const [searchNote, setSearchNote] = useState('');
   const [dropActive, setDropActive] = useState(false);
 
-  const viewRef = useRef<ViewState>({ mode: initialMode, lon: 105, lat: initialMode === 'map' ? 34 : 25, gz: 1, mz: 4.2, layer: 'sat' });
+  const dailyStartRef = useRef<{ lon: number; lat: number; gz: number } | null>(null);
+  if (!dailyStartRef.current) {
+    dailyStartRef.current = !embedded && initialMode === 'globe' ? loadDailyGlobeStart() : { lon: 105, lat: initialMode === 'map' ? 34 : 25, gz: 1 };
+  }
+  const viewRef = useRef<ViewState>({
+    mode: initialMode,
+    lon: dailyStartRef.current.lon,
+    lat: dailyStartRef.current.lat,
+    gz: dailyStartRef.current.gz,
+    mz: 4.2,
+    layer: 'sat',
+  });
   const ptsRef = useRef<PhotoPoint[]>([]);
   const hitsRef = useRef<Hit[]>([]);
   const sizeRef = useRef({ w: 0, h: 0, dpr: 1 });
@@ -455,20 +498,16 @@ export default function MemoryGlobe({
         return;
       }
       const z = v.mz;
-      const cg = wgs84ToGcj02(v.lat, v.lon);
-      const wx = lonToWorldX(cg.lon, z);
-      const wy = latToWorldY(cg.lat, z);
+      const wx = lonToWorldX(v.lon, z);
+      const wy = latToWorldY(v.lat, z);
       const gx = worldXToLon(wx + (sx - w / 2), z);
       const gy = worldYToLat(wy + (sy - h / 2), z);
       const z2 = clamp(nz, MAP_MIN_Z, MAP_MAX_Z);
       const nx = lonToWorldX(gx, z2);
       const ny = latToWorldY(gy, z2);
-      const cLonG = worldXToLon(nx - (sx - w / 2), z2);
-      const cLatG = worldYToLat(ny - (sy - h / 2), z2);
-      const cw = gcj02ToWgs84(cLatG, cLonG);
       v.mz = z2;
-      v.lat = clamp(cw.lat, -MAX_LAT, MAX_LAT);
-      v.lon = normalizeLon(cw.lon);
+      v.lon = normalizeLon(worldXToLon(nx - (sx - w / 2), z2));
+      v.lat = clamp(worldYToLat(ny - (sy - h / 2), z2), -MAX_LAT, MAX_LAT);
       dirtyRef.current = true;
     },
     []
@@ -586,10 +625,18 @@ export default function MemoryGlobe({
 
   useEffect(() => {
     let raf = 0;
-    const tick = () => {
+    let lastTs = 0;
+    const tick = (ts: number) => {
+      const dt = lastTs ? Math.min(100, Math.max(0, ts - lastTs)) : 0;
+      lastTs = ts;
+      const v = viewRef.current;
+      if (!embedded && v.mode === 'globe' && !dragRef.current && !popupRef.current && dt > 0) {
+        // 沿地球自转方向自动旋转（1 分钟一圈）；拖动或打开照片卡片时暂停
+        v.lon = rotateLonByTime(v.lon, dt);
+        dirtyRef.current = true;
+      }
       if (dirtyRef.current) {
         dirtyRef.current = false;
-        const v = viewRef.current;
         const { w, h } = sizeRef.current;
         if (v.mode === 'globe' && satellite.ready) satellite.render(v, w, h);
         drawRef.current();
@@ -598,7 +645,23 @@ export default function MemoryGlobe({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [satellite.ready, satellite.render]);
+  }, [embedded, satellite.ready, satellite.render]);
+
+  // 关闭浮层时记住当天视图；第二天首次打开自动回到中国中心
+  useEffect(() => {
+    if (embedded) return;
+    return () => {
+      const v = viewRef.current;
+      try {
+        localStorage.setItem(
+          GLOBE_VIEW_KEY,
+          JSON.stringify({ day: localDayKey(), lon: v.lon, lat: v.lat, gz: v.gz })
+        );
+      } catch {
+        /* 存储不可用时忽略 */
+      }
+    };
+  }, [embedded]);
 
   // 滚轮：必须 non-passive 才能 preventDefault
   useEffect(() => {
@@ -648,9 +711,8 @@ export default function MemoryGlobe({
     let wx = 0;
     let wy = 0;
     if (v.mode === 'map') {
-      const cg = wgs84ToGcj02(v.lat, v.lon);
-      wx = lonToWorldX(cg.lon, v.mz);
-      wy = latToWorldY(cg.lat, v.mz);
+      wx = lonToWorldX(v.lon, v.mz);
+      wy = latToWorldY(v.lat, v.mz);
     }
     dragRef.current = { x, y, moved: false, lon: v.lon, lat: v.lat, wx, wy };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -674,11 +736,8 @@ export default function MemoryGlobe({
     } else {
       const wx = d.wx - dx;
       const wy = d.wy - dy;
-      const gLon = worldXToLon(wx, v.mz);
-      const gLat = worldYToLat(wy, v.mz);
-      const wgs = gcj02ToWgs84(gLat, gLon);
-      v.lon = normalizeLon(wgs.lon);
-      v.lat = clamp(wgs.lat, -MAX_LAT, MAX_LAT);
+      v.lon = normalizeLon(worldXToLon(wx, v.mz));
+      v.lat = clamp(worldYToLat(wy, v.mz), -MAX_LAT, MAX_LAT);
     }
     dirtyRef.current = true;
   };
@@ -797,10 +856,9 @@ export default function MemoryGlobe({
       return unprojectGlobe(x, y, { lon0: v.lon, lat0: v.lat, cx: w / 2, cy: h / 2, R: Math.min(w, h) * GLOBE_BASE_R * v.gz });
     }
     const z = v.mz;
-    const center = wgs84ToGcj02(v.lat, v.lon);
-    const gx = worldXToLon(lonToWorldX(center.lon, z) + x - sizeRef.current.w / 2, z);
-    const gy = worldYToLat(latToWorldY(center.lat, z) + y - sizeRef.current.h / 2, z);
-    return gcj02ToWgs84(gy, gx);
+    const gx = worldXToLon(lonToWorldX(v.lon, z) + x - sizeRef.current.w / 2, z);
+    const gy = worldYToLat(latToWorldY(v.lat, z) + y - sizeRef.current.h / 2, z);
+    return { lat: clamp(gy, -MAX_LAT, MAX_LAT), lon: normalizeLon(gx) };
   };
 
   const zoomToPhoto = (p: PhotoPoint) => {

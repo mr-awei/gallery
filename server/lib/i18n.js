@@ -245,6 +245,7 @@ const EN = {
   "微博 Cookie 无效或已过期，请重新获取": "Weibo Cookie is invalid or expired; please get a new one",
   "微博返回异常：${json?.msg || ": "Weibo returned an error: ${json?.msg || ",
   "微博需要登录 Cookie：请到「设置 → 采集」填入微博 Cookie 后再采集": "Weibo requires a login Cookie: go to Settings → Capture, enter your Weibo Cookie, then capture again",
+  "微博拦截了本次搜索（ok=-100）：已尝试访客身份仍失败，请稍后重试或在设置里更新 Cookie": "Weibo blocked this search (ok=-100), even as a guest. Try again later or update the cookie in Settings",
   "快照文件 ${f.name} 校验和不匹配，可能只传了一半，请重新同步": "Checksum mismatch for snapshot file ${f.name}; the transfer may be incomplete, please sync again",
   "快照文件 ${f.name} 还没同步到本机，请等网盘传完再拉取": "Snapshot file ${f.name} has not synced to this machine yet; wait for the cloud drive to finish, then pull again",
   "快照文件缺失（可能已被清理）": "Snapshot file is missing (it may have been cleaned up)",

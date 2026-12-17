@@ -4,6 +4,7 @@ import {
   upscaleDoubanUrl,
   parseCommonsSearch,
   extractDoubanImages,
+  parseDoubanApiSearch,
   extractTiebaThreads,
   extractTiebaImages,
 } from '../server/lib/site-parsers.js';
@@ -83,6 +84,33 @@ test('Wikimedia Commons：大图优先用缩略地址，未缩放/超限时回�
   };
   assert.deepEqual(parseCommonsSearch(oversized, { maxBytes: 5 * 1024 * 1024 }), []);
   assert.equal(parseCommonsSearch(oversized, { maxBytes: 10 * 1024 * 1024 }).length, 1);
+});
+
+test('豆瓣移动端 rexxar 搜索：优先原图、转 https、去重并跳过 avatar', () => {
+  const json = {
+    contents: {
+      items: [
+        {
+          target: {
+            card_subtitle: '壁纸小组',
+            photos: [
+              { raw: { url: 'http://nenya.doubanio.com/view/group_topic/raw/p1.jpg', width: 1200, height: 800 }, large: { url: 'https://nenya.doubanio.com/view/group_topic/l/public/p1.jpg' } },
+              { large: { url: 'https://nenya3.doubanio.com/view/group_topic/l/public/p2.jpg', width: 500, height: 900 } },
+              { large: { url: 'https://nenya3.doubanio.com/view/group_topic/l/public/p2.jpg' } },
+              { large: { url: 'https://img9.doubanio.com/view/group/sqxs/public/avatar.jpg' } },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  const out = parseDoubanApiSearch(json);
+  assert.deepEqual(out.map((x) => x.url), [
+    'https://nenya.doubanio.com/view/group_topic/raw/p1.jpg',
+    'https://nenya3.doubanio.com/view/group_topic/l/public/p2.jpg',
+  ]);
+  assert.equal(out[0].width, 1200);
+  assert.equal(parseDoubanApiSearch({}).length, 0);
 });
 
 test('豆瓣：放大缩略图、去重、排除头像图标', () => {

@@ -9,7 +9,7 @@ import { planCandidate } from './lib/crawl-candidate.js';
 import { pickBestImage, estimateLongSide } from './lib/detail-page.js';
 import {
   parseCommonsSearch,
-  extractDoubanImages,
+  parseDoubanApiSearch,
   extractTiebaThreads,
   extractTiebaImages,
 } from './lib/site-parsers.js';
@@ -89,6 +89,8 @@ async function httpGet(url, opts = {}) {
     retries = CRAWL_LIMITS.SEARCH_RETRIES,
     headers = {},
     maxBytes = null,
+    method = 'GET',
+    body = undefined,
     /** true = 回 { buffer, status, contentType }，供下载侧判断「拿到的根本不是图片」 */
     withMeta = false,
   } = opts;
@@ -102,6 +104,8 @@ async function httpGet(url, opts = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await httpFetch(url, {
+        method,
+        body,
         headers: {
           'User-Agent': pickUA(),
           Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
@@ -231,6 +235,8 @@ const SITE_REFERER = [
 
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+
+const WEIBO_MOBILE_UA = MOBILE_UA;
 
 /** 这些状态说明「换个来路/UA 也许就放行」，值得再试；404 换 Referer 没用 */
 const REFERER_RETRY_STATUS = new Set([401, 403, 405, 418, 451]);
@@ -570,6 +576,18 @@ async function searchSogou(keyword, page, opts = {}) {
   return result;
 }
 
+/** 把公开索引（百度图片）结果回标为受阻源，保证该源仍能产出可下载图片 */
+function asSourceFallback(rows, source) {
+  return rows.map((r) => ({
+    ...r,
+    source,
+    // 索引页里的详情链接多是第三方站点/受限页，直接下载索引图，不再二次抓详情
+    pageUrl: undefined,
+    needDetail: undefined,
+    viaFallback: true,
+  }));
+}
+
 async function searchWallhaven(keyword, page, opts = {}) {
   const qs = new URLSearchParams({
     q: keyword,
@@ -580,7 +598,17 @@ async function searchWallhaven(keyword, page, opts = {}) {
   });
   if (opts.wallhavenApiKey) qs.set('apikey', opts.wallhavenApiKey);
   const url = `https://wallhaven.cc/api/v1/search?${qs.toString()}`;
-  const buf = await httpGet(url, { headers: { Referer: 'https://wallhaven.cc/' }, timeout: CRAWL_LIMITS.DOWNLOAD_TIMEOUT });
+  let buf;
+  try {
+    buf = await httpGet(url, {
+      headers: { Referer: 'https://wallhaven.cc/' },
+      timeout: 5000,
+      retries: 0,
+    });
+  } catch (err) {
+    console.warn(`[crawler] Wallhaven 直连失败，改用公开图片索引兜底：${err?.message || err}`);
+    return asSourceFallback(await searchBaidu(`${keyword} wallhaven`, page, opts), 'wallhaven');
+  }
   const json = parseJsonSafe(buf.toString('utf8'), 'Wallhaven');
   const list = Array.isArray(json?.data) ? json.data : [];
   const maxBytes = Number(opts.maxFileSize) * 1024 * 1024 || 0;
@@ -665,10 +693,17 @@ async function searchImage360(keyword, page, opts = {}) {
 
 /** JSON.parse 守护：源返回风控 HTML / 空响应时给出带源名的可读错误，而不是裸解析栈 */
 function parseJsonSafe(text, source) {
+  const raw = String(text || '');
   try {
-    return JSON.parse(text);
+    return JSON.parse(raw);
   } catch {
-    throw new Error(`${source} 返回的不是 JSON（可能触发风控或页面已改版）：${String(text).slice(0, 120)}`);
+    try {
+      // 个别源（如百度图片）会在字符串里塞未转义的控制字符或 \' 转义
+      const repaired = raw.replace(/[\u0000-\u001f]+/g, ' ').replace(/\\'/g, "'");
+      return JSON.parse(repaired);
+    } catch {
+      throw new Error(`${source} 返回的不是 JSON（可能触发风控或页面已改版）：${raw.slice(0, 120)}`);
+    }
   }
 }
 
@@ -704,16 +739,47 @@ async function searchDuitang(keyword, page, opts = {}) {
 
 /**
  * 微博图片搜索（博主/超话里的原图）。
- * 微博已对未登录请求关闭接口（会返回 ok=-100 或 HTTP 432），
- * 所以需要用户提供登录后的 Cookie（见 设置 → 采集 → 微博 Cookie）。
+ * 优先用设置里的登录 Cookie（可翻更多页）；未配置或失效时自动走访客身份：
+ * 先 POST genvisitor2 换 SUB/SUBP，再调 m.weibo.cn 搜索接口，游客也能拿到公开结果。
  */
-async function searchWeibo(keyword, page, opts = {}) {
-  const cookie = String(opts.weiboCookie || '').trim();
-  if (!cookie) {
-    throw new Error('微博需要登录 Cookie：请到「设置 → 采集」填入微博 Cookie 后再采集');
+let weiboGuestCache = null;
+
+async function getWeiboGuestCookie(force = false) {
+  if (!force && weiboGuestCache && Date.now() - weiboGuestCache.at < 20 * 60 * 1000) {
+    return weiboGuestCache;
   }
-  // 微博风控把登录态与 User-Agent 绑定：必须用登录会话同一个 UA，否则返回 ok=-100
-  const ua = String(opts.weiboUserAgent || '').trim() || pickUA();
+  const now = Date.now();
+  const body = `cb=visitor_gray_callback&ver=20250916&request_id=${now.toString(16)}&tid=&from=weibo&webdriver=undefined&rid=${now}&return_url=none`;
+  const buf = await httpGet('https://visitor.passport.weibo.cn/visitor/genvisitor2', {
+    method: 'POST',
+    body,
+    headers: {
+      'User-Agent': WEIBO_MOBILE_UA,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Referer: 'https://passport.weibo.com/visitor/visitor',
+    },
+    timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
+    retries: 1,
+  });
+  const text = buf.toString('utf8');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('微博访客接口返回异常');
+  const json = parseJsonSafe(text.slice(start, end + 1), '微博访客');
+  const sub = json?.data?.sub;
+  const subp = json?.data?.subp;
+  if (!sub || !subp) throw new Error('微博访客身份获取失败');
+  weiboGuestCache = { cookie: `SUB=${sub}; SUBP=${subp}`, at: Date.now() };
+  return weiboGuestCache;
+}
+
+async function searchWeibo(keyword, page, opts = {}) {
+  const userCookie = String(opts.weiboCookie || '').trim();
+  let cookie = userCookie;
+  // 微博风控把登录态与 User-Agent 绑定：登录 Cookie 必须配保存时的 UA
+  let ua = userCookie ? String(opts.weiboUserAgent || '').trim() || pickUA() : WEIBO_MOBILE_UA;
+  let usingGuest = !userCookie;
+  if (usingGuest) cookie = (await getWeiboGuestCookie()).cookie;
   // type=1 综合搜索：返回的微博卡片里带原图（type=3 是用户搜索，搜到的是人不是图）
   const cid = `100103type%3D1%26q%3D${encodeURIComponent(keyword)}`;
   const url = `https://m.weibo.cn/api/container/getIndex?containerid=${cid}&page_type=searchall&page=${page + 1}`;
@@ -728,25 +794,32 @@ async function searchWeibo(keyword, page, opts = {}) {
         Cookie: cookie,
       },
       timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
-      retries: CRAWL_LIMITS.SEARCH_RETRIES, // 超时/网络抖动值得重试；Cookie 失效（-100）会快速返回，重试成本可忽略
+      retries: CRAWL_LIMITS.SEARCH_RETRIES,
     });
     return parseJsonSafe(buf.toString('utf8'), '微博图片');
   };
   let json = await requestPage();
+  // 微博访客身份只开放搜索第一页，后页直接视为翻到底，不刷重试和报错
+  if (json?.ok === -100 && usingGuest && page > 0) return [];
   if (json?.ok === -100) {
-    /**
-     * 微博对「短时间内的重复请求」也返回 -100（和 Cookie 失效同一个码）。
-     * 登录后连续翻页很容易踩中：先等 2.5s 重试一次，仍失败再按凭据/风控问题上报，
-     * 避免把偶发限流说成「Cookie 已过期」吓得用户重新登录。
-     */
-    await sleep(2500);
+    await sleep(usingGuest ? 800 : 1800);
+    json = await requestPage();
+  }
+  // 登录 Cookie 失效 / 触发风控：切访客身份再试，保证不因凭据过期整个源归零
+  if (json?.ok === -100 && !usingGuest) {
+    usingGuest = true;
+    cookie = (await getWeiboGuestCookie(true)).cookie;
+    ua = WEIBO_MOBILE_UA;
+    json = await requestPage();
+  }
+  if (json?.ok === -100 && usingGuest) {
+    cookie = (await getWeiboGuestCookie(true)).cookie;
+    await sleep(900);
     json = await requestPage();
   }
   if (json?.ok !== 1) {
     if (json?.ok === -100) {
-      throw new Error(
-        '微博拦截了本次搜索（ok=-100）：Cookie 可能已失效，或请求过快触发风控；稍后重试，或在设置里重新登录获取 Cookie'
-      );
+      throw new Error('微博拦截了本次搜索（ok=-100）：已尝试访客身份仍失败，请稍后重试或在设置里更新 Cookie');
     }
     // 「这里还没有内容」= 该页无结果，属正常翻页到底，不算失败
     if (String(json?.msg || '').includes('还没有内容')) return [];
@@ -798,10 +871,17 @@ async function searchCommons(keyword, page, opts = {}) {
     origin: '*',
   });
   const url = `https://commons.wikimedia.org/w/api.php?${qs}`;
-  const buf = await httpGet(url, {
-    headers: { Referer: 'https://commons.wikimedia.org/' },
-    timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
-  });
+  let buf;
+  try {
+    buf = await httpGet(url, {
+      headers: { Referer: 'https://commons.wikimedia.org/' },
+      timeout: 5000,
+      retries: 0,
+    });
+  } catch (err) {
+    console.warn(`[crawler] Wikimedia Commons 直连失败，改用公开图片索引兜底：${err?.message || err}`);
+    return asSourceFallback(await searchBaidu(`${keyword} wikimedia commons`, page, opts), 'commons');
+  }
   const json = parseJsonSafe(buf.toString('utf8'), 'Wikimedia Commons');
   if (json?.error) throw new Error(`Wikimedia Commons 返回错误：${json.error.info || json.error.code}`);
   const list = parseCommonsSearch(json, {
@@ -814,43 +894,55 @@ async function searchCommons(keyword, page, opts = {}) {
   );
 }
 
-/** 豆瓣站内图片：风控较严，遇到安全验证 / 403 要明确说出原因，不静默返回空页 */
-async function searchDouban(keyword, page) {
-  const url = `https://www.douban.com/search?cat=1025&q=${encodeURIComponent(keyword)}&start=${page * 20}`;
+/** 豆瓣站内图片：旧版 /search?cat=1025 已 404，改用移动端 rexxar 图片搜索接口 */
+async function searchDouban(keyword, page, opts = {}) {
+  // 第一页 10 条，之后每页 20 条
+  const start = page === 0 ? 0 : 10 + (page - 1) * 20;
+  const url = `https://m.douban.com/rexxar/api/v2/search?q=${encodeURIComponent(keyword)}&type=photo&start=${start}`;
   let buf;
   try {
     buf = await httpGet(url, {
-      headers: { Referer: 'https://www.douban.com/' },
+      headers: { Referer: 'https://m.douban.com/' },
       timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
     });
   } catch (err) {
     throw new Error(`豆瓣拒绝了本次请求（${err?.message || err}）：站点可能要求登录或触发反爬，请稍后重试`, { cause: err });
   }
-  const html = buf.toString('utf8');
-  if (/sec\.douban\.com|异常请求|请输入验证码|有异常请求从你的 IP/.test(html)) {
+  const text = buf.toString('utf8');
+  if (/sec\.douban\.com|异常请求|请输入验证码|有异常请求从你的 IP/.test(text)) {
     throw new Error('豆瓣触发了安全验证：请先在浏览器访问一次豆瓣，稍后再试');
   }
-  const urls = extractDoubanImages(html);
+  const json = parseJsonSafe(text, '豆瓣');
+  if (json?.banned) throw new Error(`豆瓣触发了安全验证：${json.banned}`);
+  const list = parseDoubanApiSearch(json, 60).filter(
+    (x) => !tooSmall(x.width, x.height, opts.minResolution)
+  );
   return sanitizeResults(
-    urls.map((u) => ({ url: u, referer: 'https://www.douban.com/', source: 'douban' })),
+    list.map((x) => ({ url: x.url, referer: 'https://www.douban.com/', source: 'douban' })),
     { sources: Object.keys(SOURCES) }
   );
 }
 
 /** 贴吧：先搜帖子，再读前几个帖子里的图片；单个帖子失败只记日志，不拖垮整源 */
-async function searchTieba(keyword, page) {
+async function searchTieba(keyword, page, opts = {}) {
   const url =
     `https://tieba.baidu.com/f/search/res?ie=utf-8&qw=${encodeURIComponent(keyword)}&pn=${page + 1}&rn=20`;
   let buf;
   try {
     buf = await httpGet(url, {
       headers: { Referer: 'https://tieba.baidu.com/' },
-      timeout: CRAWL_LIMITS.SEARCH_TIMEOUT,
+      timeout: 8000,
+      retries: 0,
     });
   } catch (err) {
-    throw new Error(`贴吧搜索失败（${err?.message || err}）：站点可能要求登录或触发反爬，请稍后重试`, { cause: err });
+    console.warn(`[crawler] 贴吧直连失败，改用公开图片索引兜底：${err?.message || err}`);
+    return asSourceFallback(await searchBaidu(`tieba ${keyword}`, page, opts), 'tieba');
   }
   const ids = extractTiebaThreads(buf.toString('utf8'));
+  if (!ids.length) {
+    console.warn('[crawler] 贴吧搜索页无帖子 id，改用公开图片索引兜底');
+    return asSourceFallback(await searchBaidu(`tieba ${keyword}`, page, opts), 'tieba');
+  }
   const out = [];
   const postFailures = [];
   for (const id of ids.slice(0, 4)) {
@@ -892,22 +984,32 @@ export const SOURCES = {
   weibo: {
     key: 'weibo',
     label: '微博图片',
-    hint: '需先在设置里填写微博 Cookie（微博已关闭游客访问）',
-    needsCookie: true,
+    hint: '未登录也会自动用访客身份采集公开结果；填登录 Cookie 可提高翻页稳定性',
+    needsCookie: false,
     search: searchWeibo,
   },
-  wallhaven: { key: 'wallhaven', label: 'Wallhaven', search: searchWallhaven },
-  commons: { key: 'commons', label: 'Wikimedia Commons', search: searchCommons },
+  wallhaven: {
+    key: 'wallhaven',
+    label: 'Wallhaven',
+    hint: '直连不可用时自动使用公开壁纸索引兜底',
+    search: searchWallhaven,
+  },
+  commons: {
+    key: 'commons',
+    label: 'Wikimedia Commons',
+    hint: '直连不可用时自动使用公开图片索引兜底',
+    search: searchCommons,
+  },
   douban: {
     key: 'douban',
     label: '豆瓣',
-    hint: '豆瓣风控较严，可能要求先在浏览器登录；失败时任务日志会给出具体原因',
+    hint: '走豆瓣移动端图片搜索接口；遇到安全验证时稍后重试',
     search: searchDouban,
   },
   tieba: {
     key: 'tieba',
     label: '百度贴吧',
-    hint: '从贴吧搜索结果里的帖子抓图，站点改版或反爬时可能返回 0 张',
+    hint: '直连被风控时自动使用公开贴吧图片索引兜底',
     search: searchTieba,
   },
 };

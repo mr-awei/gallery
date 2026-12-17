@@ -10,6 +10,7 @@ import {
   parseLatLon,
   projectGlobe,
   projectRing,
+  rotateLonByTime,
   unprojectGlobe,
   wgs84ToGcj02,
   worldXToLon,
@@ -115,6 +116,13 @@ test('globeToMapZ：地球放大到上限切街道地图时，Mercator 级别落
   assert.ok(z6 < z8, '球面放大越多，切过去的级别越高');
   assert.ok(globeToMapZ(800, 500, 8, 23) >= 2.6);
   assert.ok(globeToMapZ(1920, 1080, 8, 0) <= 8);
+});
+
+test('rotateLonByTime：地球自转方向经度递增，1 分钟正好一圈并跨 180° 归一化', () => {
+  assert.ok(Math.abs(rotateLonByTime(105, 60000) - 105) < 1e-9);
+  assert.ok(Math.abs(rotateLonByTime(105, 15000) - 195) < 1e-9 || Math.abs(rotateLonByTime(105, 15000) + 165) < 1e-9);
+  assert.ok(Math.abs(rotateLonByTime(170, 5000) + 160) < 1e-9);
+  assert.equal(rotateLonByTime(105, -1000), 105);
 });
 
 test('parseLatLon：支持逗号/中文逗号/空格，拒绝地名与越界坐标', () => {

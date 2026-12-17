@@ -178,6 +178,13 @@ export function gcj02ToWgs84(lat: number, lon: number): { lat: number; lon: numb
 /** 地球视图球面半径系数（与 MemoryGlobe 一致） */
 export const GLOBE_BASE_R = 0.34;
 
+/** 地球自转速度：1 分钟一圈（经度每秒 +6°，视角中心向东移动）。 */
+export const GLOBE_ROTATION_DEG_PER_MS = 360 / 60000;
+
+export function rotateLonByTime(lon: number, dtMs: number): number {
+  return normalizeLon(lon + GLOBE_ROTATION_DEG_PER_MS * Math.max(0, dtMs));
+}
+
 /**
  * 地球视图放大到 gz 倍准备切街道地图时，取一个视觉尺度连续的 Mercator 级别：
  * 让屏幕水平方向覆盖的经度范围与球面视图一致，避免切换瞬间「跳一下」。
