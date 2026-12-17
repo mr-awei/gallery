@@ -23,6 +23,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   const [queue, setQueue] = useState<ImageItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
   const [index, setIndex] = useState(0);
   const [kept, setKept] = useState(0);
   const [dropped, setDropped] = useState(0);
@@ -40,9 +42,16 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
     api
       .imagesByIds(ids)
       .then((r) => {
-        if (alive) setQueue(r.items);
+        if (!alive) return;
+        setQueue(r.items);
+        setLoaded(true);
       })
-      .catch((err: Error) => onToast(err.message, 'error'));
+      .catch((err: Error) => {
+        if (!alive) return;
+        setLoaded(true);
+        setLoadErr(err.message);
+        onToast(err.message, 'error');
+      });
     return () => {
       alive = false;
     };
@@ -144,7 +153,13 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
         </div>
 
         <div className="cull-stage">
-          {!queue.length && <span className="cull-muted">{i18n.t('kCullLoading')}</span>}
+          {!loaded && !queue.length && <span className="cull-muted">{i18n.t('kCullLoading')}</span>}
+          {loaded && !queue.length && (
+            <div className="cull-finished">
+              <div style={{ fontSize: 15 }}>{loadErr || i18n.t('kCullingEmpty')}</div>
+              <button className="btn" onClick={close}>{i18n.t('kCullClose')}</button>
+            </div>
+          )}
           {finished && (
             <div className="cull-finished">
               <div style={{ fontSize: 18 }}>{i18n.t('kCullFinished', { p0: kept, p1: dropped })}</div>

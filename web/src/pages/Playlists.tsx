@@ -123,7 +123,9 @@ export default function Playlists({
   };
 
   const removeItem = async (imageId: number) => {
-    if (!activeId) return;
+    if (!activeId || busy) return;
+    if (!(await confirmDialog(i18n.t('kPlaylistRemoveConfirm')))) return;
+    setBusy(true);
     try {
       // 服务端确认成功后再动本地列表：失败时界面不能先「假装已移除」
       const res = await api.removeFromPlaylist(activeId, imageId);
@@ -131,6 +133,8 @@ export default function Playlists({
       setItems((prev) => prev.filter((i) => i.id !== imageId));
     } catch (err) {
       onToast(i18n.t('kca479a51', { p0: (err as Error).message }), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 

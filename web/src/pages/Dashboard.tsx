@@ -122,18 +122,30 @@ export default function Dashboard({ stats, error, onOpen, onNavigate }: Props) {
       </div>
 
       <div className="stat-grid">
-        <div className="card stat-card">
+        <button
+          type="button"
+          className="card stat-card"
+          style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }}
+          onClick={() => onNavigate('gallery')}
+          title={i18n.t('k19726aee')}
+        >
           <div className="label">{i18n.t('k19726aee')}</div>
           <div className="value">{stats.total}</div>
           <div className="hint">{i18n.t('k98405dd1')}</div>
-        </div>
-        <div className="card stat-card">
+        </button>
+        <button
+          type="button"
+          className="card stat-card"
+          style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }}
+          onClick={() => onNavigate('favorites')}
+          title={i18n.t('k35337eb4')}
+        >
           <div className="label">{i18n.t('k35337eb4')}</div>
           <div className="value">{stats.favorite}</div>
           <div className="hint">
             占比 {stats.total ? Math.round((stats.favorite / stats.total) * 100) : 0}%
           </div>
-        </div>
+        </button>
         <div className="card stat-card">
           <div className="label">{i18n.t('k21691f6d')}</div>
           <div className="value">{formatSize(stats.totalSize)}</div>
@@ -141,7 +153,13 @@ export default function Dashboard({ stats, error, onOpen, onNavigate }: Props) {
             平均 {stats.total ? formatSize(Math.round(stats.totalSize / stats.total)) : '0 B'} / 张
           </div>
         </div>
-        <div className="card stat-card">
+        <button
+          type="button"
+          className="card stat-card"
+          style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }}
+          onClick={() => onNavigate('crawl')}
+          title={i18n.t('kd9e813ce')}
+        >
           <div className="label">{i18n.t('kd9e813ce')}</div>
           <div className="value" style={{ fontSize: 20 }}>
             {stats.crawling ? i18n.t('k595892a3') : i18n.t('k87bb5bbc')}
@@ -149,7 +167,7 @@ export default function Dashboard({ stats, error, onOpen, onNavigate }: Props) {
           <div className="hint">
             {stats.trend.length ? i18n.t('k9b676227', { p0: stats.trend[stats.trend.length - 1].date }) : i18n.t('k9cdba42a')}
           </div>
-        </div>
+        </button>
       </div>
 
       <div className="chart-grid">

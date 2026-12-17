@@ -16,6 +16,7 @@ import MasonryGrid from '../components/MasonryGrid';
 import VirtualGrid from '../components/VirtualGrid';
 import ReverseSearchDialog, { type ReverseTarget } from '../components/ReverseSearchDialog';
 import Select from '../components/Select';
+import { confirmDialog } from '../components/Dialogs';
 import { ensureHardware } from '../lib/hardware';
 import i18n from '../i18n';
 import { previewHoverProps } from '../lib/preview-prefetch';
@@ -175,7 +176,7 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
     guard(async () => {
       // 扫全库是逐张跑 SCRFD + ArcFace 两套 ONNX：先把内存/核心说清楚，别让用户等一次 OOM
       if (!(await ensureHardware('face'))) return;
-      if (force && !window.confirm(i18n.t('k851ac3e0'))) return;
+      if (force && !(await confirmDialog(i18n.t('k851ac3e0')))) return;
       const r = await api.faceScan({ force, minCos: cos });
       setSt(r);
       if (active != null) setActive(null);
@@ -208,9 +209,7 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
   // 全局重建：只用库里已有的特征重新聚类，能一次性清掉「一堆后脑勺凑成一个人」这类历史误分
   const rebuild = () =>
     guard(async () => {
-      const ok = window.confirm(
-        i18n.t('ka6b9cb43')
-      );
+      const ok = await confirmDialog(i18n.t('ka6b9cb43'));
       if (!ok) return;
       const r = await api.faceRebuild();
       setSt(r);
@@ -229,21 +228,29 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
    * 没有 snapshot 时先去取人物本身 —— 从灯箱跳进来只有 id，
    * 名字/封面/张数都得靠这次请求，否则详情页会把「126 张」显示成 0。
    */
+  const openSeq = useRef(0);
   const openPersonById = (id: number, snapshot?: FacePerson) =>
     guard(async () => {
+      // 连点 A、B 两个人时只认最后一次请求，避免 B 的界面被晚到的 A 响应覆盖
+      const seq = ++openSeq.current;
       setActive(id);
-      if (snapshot) setActivePerson(snapshot);
+      setActivePerson(snapshot ?? null);
       setItems(null);
       setItemsLimit(500);
       setItemsTotal(0);
       setLoadingItems(true);
       try {
-        if (!snapshot) setActivePerson(await api.facePerson(id).catch(() => null));
+        if (!snapshot) {
+          const p = await api.facePerson(id).catch(() => null);
+          if (seq !== openSeq.current) return;
+          setActivePerson(p);
+        }
         const r = await api.facePersonItems(id, { limit: 500 });
+        if (seq !== openSeq.current) return;
         setItems(r.items);
         setItemsTotal(r.total ?? r.items.length);
       } finally {
-        setLoadingItems(false);
+        if (seq === openSeq.current) setLoadingItems(false);
       }
     });
 
@@ -286,8 +293,8 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
       setMergeTo('');
       setActive(Number(mergeTo));
       await refresh();
-      const t = persons.find((p) => p.id === Number(mergeTo));
-      if (t) await openPerson(t);
+      // 目标人物可能被「只看清晰封面」或 limit 过滤掉，旧闭包里查不到就不打开详情；直接按 id 打开
+      await openPersonById(Number(mergeTo));
     });
 
   const removePerson = () => {
@@ -328,7 +335,7 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
   /** 去掉人物的全部人脸记录（图片本身不动） */
   const removePersonById = (id: number) =>
     guard(async () => {
-      if (!window.confirm(i18n.t('kd9103a35'))) return;
+      if (!(await confirmDialog(i18n.t('kd9103a35')))) return;
       await api.faceDeletePerson(id);
       if (active === id) {
         setActive(null);
@@ -615,7 +622,7 @@ export default function People({ onToast, onOpen, focusPersonId, focusNonce }: P
                   className="btn sm"
                   onClick={() =>
                     void guard(async () => {
-                      if (!window.confirm(i18n.t('k6135b5df'))) return;
+                      if (!(await confirmDialog(i18n.t('k6135b5df')))) return;
                       await api.faceReset();
                       setActive(null);
                       setItems(null);

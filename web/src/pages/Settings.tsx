@@ -23,6 +23,7 @@ import {
   } from '../components/Icons';
 import Card from './settings/Card';
 import Select from '../components/Select';
+import { confirmDialog } from '../components/Dialogs';
 import ApiPlaygroundCard from './settings/ApiPlaygroundCard';
 import AliasCard from './settings/AliasCard';
 import ShortcutSection from './settings/ShortcutSection';
@@ -314,8 +315,18 @@ export default function Settings({
                 <select
                   className="input"
                   value={currentLocale().startsWith('en') ? 'en-US' : 'zh-CN'}
-                  onChange={(e) => {
-                    changeLocale(e.target.value === 'en-US' ? 'en-US' : 'zh-CN');
+                  onChange={async (e) => {
+                    const next = e.target.value === 'en-US' ? 'en-US' : 'zh-CN';
+                    const prev = currentLocale().startsWith('en') ? 'en-US' : 'zh-CN';
+                    if (next === prev) return;
+                    if (dirty) {
+                      const go = await confirmDialog(i18n.t('kLangSwitchDirty'));
+                      if (!go) {
+                        e.target.value = prev;
+                        return;
+                      }
+                    }
+                    changeLocale(next);
                     window.location.reload();
                   }}
                 >

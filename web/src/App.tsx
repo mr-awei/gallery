@@ -288,6 +288,28 @@ export default function App() {
     [showToast]
   );
 
+  // 工具箱「锐化 / 去模糊」：全选可能跨页，当前页 items 只是其中一部分，缺的必须按 id 补拉
+  const openDeblurSelected = useCallback(async () => {
+    const ids = [...selected];
+    if (!ids.length) {
+      openDeblur([]);
+      return;
+    }
+    const byId = new Map<number, ImageItem>();
+    for (const it of items) byId.set(it.id, it);
+    const missing = ids.filter((id) => !byId.has(id));
+    try {
+      for (let i = 0; i < missing.length; i += 200) {
+        const r = await api.imagesByIds(missing.slice(i, i + 200));
+        for (const it of r.items) byId.set(it.id, it);
+      }
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+      return;
+    }
+    openDeblur(ids.map((id) => byId.get(id)).filter((x): x is ImageItem => !!x));
+  }, [selected, items, openDeblur, showToast]);
+
   // 卡片/灯箱用自定义事件桥过来：省得把回调穿过 Gallery → 网格 → Card 三层
   useEffect(() => {
     const onAsk = (e: Event) => {
@@ -392,7 +414,7 @@ export default function App() {
         onBookmark={() => setBookmarkOpen(true)}
         onExportGallery={() => setExportOpen(true)}
         onShareLink={() => dialogs.setShareOpen(true)}
-        onDeblur={() => openDeblur(items.filter((x) => selected.has(x.id)))}
+        onDeblur={() => void openDeblurSelected()}
         onConvert={
           view === 'gallery'
             ? () => {

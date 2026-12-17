@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { AiProviderInfo } from '../../types';
 import Card from './Card';
+import { confirmDialog, promptDialog } from '../../components/Dialogs';
 import Select from '../../components/Select';
 import type { SettingsForm } from './useSettingsForm';
 import i18n from '../../i18n';
@@ -32,7 +33,8 @@ function ProviderKit({ settings, onToast }: { settings: SettingsForm['settings']
 
   const saveCurrent = async () => {
     if (!settings?.ai) return;
-    const name = window.prompt(i18n.t('k7c93ec7c'), settings.ai.model || i18n.t('k772e7fb7'));
+    // Electron 不支持 window.prompt；必须走应用内输入对话框
+    const name = (await promptDialog(i18n.t('k7c93ec7c'), settings.ai.model || i18n.t('k772e7fb7')))?.trim();
     if (!name) return;
     setBusy('save');
     setErr('');
@@ -68,7 +70,7 @@ function ProviderKit({ settings, onToast }: { settings: SettingsForm['settings']
   };
 
   const remove = async (id: string) => {
-    if (!window.confirm(i18n.t('ka414058f'))) return;
+    if (!(await confirmDialog(i18n.t('ka414058f')))) return;
     setBusy(id);
     try {
       await api.removeAiProvider(id);

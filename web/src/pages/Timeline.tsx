@@ -463,7 +463,17 @@ export function Timeline({ onToast, onOpen }: Props) {
     });
   }, []);
 
+  const daysRef = useRef(days);
+  daysRef.current = days;
+
   const dropDayItem = useCallback((id: number) => {
+    let hitDay = '';
+    for (const [day, st] of Object.entries(daysRef.current)) {
+      if (st.items.some((it) => it.id === id)) {
+        hitDay = day;
+        break;
+      }
+    }
     setDays((prev) => {
       const next: Record<string, DayState> = {};
       for (const [day, st] of Object.entries(prev)) {
@@ -479,6 +489,35 @@ export function Timeline({ onToast, onOpen }: Props) {
       }
       return next;
     });
+    // 左栏月份/天计数、顶部总数与 days 快照是分开的，删图后要同步减，不然数字一直对不上
+    if (!hitDay) return;
+    const month = hitDay.slice(0, 7);
+    setMonths((prev) =>
+      prev[month]
+        ? {
+            ...prev,
+            [month]: {
+              ...prev[month],
+              total: Math.max(0, prev[month].total - 1),
+              days: prev[month].days.map((d) =>
+                d.day === hitDay ? { ...d, count: Math.max(0, Number(d.count || 0) - 1) } : d
+              ),
+            },
+          }
+        : prev
+    );
+    setSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            total: Math.max(0, prev.total - 1),
+            placed: Math.max(0, prev.placed - 1),
+            months: prev.months.map((m) =>
+              m.month === month ? { ...m, count: Math.max(0, Number(m.count || 0) - 1) } : m
+            ),
+          }
+        : prev
+    );
   }, []);
 
   /** 时间线卡片右键：完整对齐图库卡片的菜单 */

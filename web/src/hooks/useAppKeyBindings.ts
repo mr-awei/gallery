@@ -113,8 +113,11 @@ export function useAppKeyBindings({
         setHelpOpen(false);
         return;
       }
-      // 搜索框：Ctrl+F（可自定义），另外保留「/」这个手顺的备用入口
-      if (matchesBinding(e, keymap.search) || (e.key === '/' && !mod)) {
+      // 输入框内不抢键：以前「/」「Ctrl+F」放在 typing 判断之前，在备注/描述里打个斜杠焦点就被搜索框抢走
+      if (typing) return;
+      if (lb) return; // 大图内自己的快捷键优先，别在这里抢
+      // 搜索框：Ctrl+F（可自定义），另外保留「/」这个手顺的备用入口（只读浏览、非输入态）
+      if (matchesBinding(e, keymap.search) || (e.key === '/' && !mod && !e.altKey)) {
         const el = document.querySelector<HTMLInputElement>(i18n.t('k1192b08f'));
         if (el) {
           e.preventDefault();
@@ -123,8 +126,6 @@ export function useAppKeyBindings({
         }
         return;
       }
-      if (typing) return;
-      if (lb) return; // 大图内自己的快捷键优先，别在这里抢
       // 全屏工作台（批量裁切 / 调色台）里按键归它自己：否则 Delete 会把背后的选中项删掉
       if (document.querySelector('.crop-studio, .cr-room')) return;
       /**

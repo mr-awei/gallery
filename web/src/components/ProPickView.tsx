@@ -255,6 +255,8 @@ function Pane({ item, role, view, setView, faces, showFaces, showClip, badge }: 
 
 export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
   const [queue, setQueue] = useState<ImageItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
   const [refIdx, setRefIdx] = useState(0);
   const [candIdx, setCandIdx] = useState(1);
   const [facesMap, setFacesMap] = useState<Record<number, Face[]>>({});
@@ -274,8 +276,14 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
         setQueue(r.items);
         setRefIdx(0);
         setCandIdx(r.items.length > 1 ? 1 : 0);
+        setLoaded(true);
       })
-      .catch((err: Error) => onToast(err.message, 'error'));
+      .catch((err: Error) => {
+        if (!alive) return;
+        setLoaded(true);
+        setLoadErr(err.message);
+        onToast(err.message, 'error');
+      });
     return () => {
       alive = false;
     };
@@ -439,7 +447,9 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
       <div className="cmp-overlay">
         <div className="cmp-head">
           <b>{i18n.t('kProTitle')}</b>
-          <span className="cmp-hint">{i18n.t('kProLoading')}</span>
+          <span className="cmp-hint">
+            {loaded ? loadErr || i18n.t('kCullingEmpty') : i18n.t('kProLoading')}
+          </span>
           <div className="cmp-actions">
             <button className="btn sm" onClick={close}>
               {i18n.t('kProClose')}

@@ -66,6 +66,8 @@ function ScoreBar({ label, v }: { label: string; v: number }) {
 
 export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }: Props) {
   const [queue, setQueue] = useState<ImageItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
   const [cur, setCur] = useState(0);
   /** 胶片条多选范围 [a, b]（含端点）；null = 只选当前一张 */
   const [range, setRange] = useState<[number, number] | null>(null);
@@ -100,9 +102,16 @@ export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }
     api
       .imagesByIds(ids)
       .then((r) => {
-        if (alive) setQueue(r.items);
+        if (!alive) return;
+        setQueue(r.items);
+        setLoaded(true);
       })
-      .catch((err: Error) => onToast(err.message, 'error'));
+      .catch((err: Error) => {
+        if (!alive) return;
+        setLoaded(true);
+        setLoadErr(err.message);
+        onToast(err.message, 'error');
+      });
     return () => {
       alive = false;
     };
@@ -382,7 +391,11 @@ export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }
       <div className="cmp-head">
         <b>{i18n.t('kCtTitle')}</b>
         <span className="cmp-hint">
-          {queue.length ? `${cur + 1} / ${queue.length}` : i18n.t('kCtLoading')}
+          {queue.length
+            ? `${cur + 1} / ${queue.length}`
+            : loaded
+              ? loadErr || i18n.t('kCullingEmpty')
+              : i18n.t('kCtLoading')}
           {selCount > 1 ? ` · ${i18n.t('kCtMulti', { p0: selCount })}` : ''}
           {xmpNote ? ` · ${xmpNote}` : ''}
         </span>
@@ -408,7 +421,9 @@ export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }
           {item ? (
             <img src={imgSrc(item)} alt={item.title} draggable={false} />
           ) : (
-            <span className="ct-loading">{i18n.t('kCtLoading')}</span>
+            <span className="ct-loading">
+              {loaded ? loadErr || i18n.t('kCullingEmpty') : i18n.t('kCtLoading')}
+            </span>
           )}
           {item?.pick?.recommend && <span className="pp-badge ct-rec-badge">{i18n.t('kPickBadge')}</span>}
         </div>

@@ -5370,5 +5370,11 @@
   "kCullPickModeHint": "Click checkboxes or hold and drag across cards to select/deselect continuously (dragging from a selected card deselects, from an unselected card selects); then return to Culling on the right",
   "kCullPickModeCount": "{{p0}} selected",
   "kCullPickModeBack": "Back to Culling",
-  "kCullPickModeExit": "Exit picking mode"
+  "kCullPickModeExit": "Exit picking mode",
+  "kSmartApplyTagsConfirm": "Add auto tags in bulk to all photos matched by “{{p0}}”?",
+  "kLangSwitchDirty": "Switching language reloads the page and discards unsaved settings. Switch anyway?",
+  "kRemoveRuleConfirm": "Delete rule “{{p0}}”? It will no longer affect scoring.",
+  "kDeleteFeedbackConfirm": "Delete this feedback record?",
+  "kCrawlDelKwConfirm": "Delete keyword “{{p0}}”?",
+  "kPlaylistRemoveConfirm": "Remove this photo from the current playlist?"
 }

@@ -4,6 +4,7 @@ import type { CrawlConfig, JobItem } from '../api';
 import { subscribeEvents } from '../events';
 import type { CrawlFailure, CrawlStatus, Keyword, LogEntry } from '../types';
 import { IconPlay, IconStop, IconTrash } from '../components/Icons';
+import { confirmDialog } from '../components/Dialogs';
 import i18n from '../i18n';
 import { useDragPaint } from '../hooks/useDragPaint';
 
@@ -293,6 +294,8 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
   };
 
   const removeKeyword = async (id: number) => {
+    const kw = keywords.find((k) => k.id === id);
+    if (!(await confirmDialog(i18n.t('kCrawlDelKwConfirm', { p0: kw?.text || '' })))) return;
     try {
       const res = await api.deleteKeyword(id);
       setKeywords(res.keywords);
@@ -378,6 +381,7 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
                 await api.retryJob(resumable.id);
                 onToast(i18n.t('k4c767e26'));
                 setResumable(null);
+                refresh();
               } catch (err) {
                 onToast((err as Error).message, 'error');
               }

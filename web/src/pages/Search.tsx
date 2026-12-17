@@ -23,6 +23,8 @@ export default function Search({ onToast, onOpenItem }: Props) {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<ImageItem[]>([]);
   const [total, setTotal] = useState(0);
+  // 每次换一批结果都清空选择，否则「已选 N 张」里会残留上一轮搜索已经看不见的图片，批量下载还会把旧图带上
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [queryPreview, setQueryPreview] = useState(''); // 以图搜图的查询图预览
   /** 本次结果到底走的哪条通道（LLM 抽词 / 纯关键词 / CLIP / pHash）——
@@ -72,6 +74,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
         if (searchSeq.current !== my) return; // 已有更新的搜索，丢弃过期响应
         setItems(r.items);
         setTotal(r.total);
+        setSelected(new Set());
       } catch (err) {
         if (searchSeq.current === my) onToast((err as Error).message, 'error');
       } finally {
@@ -100,6 +103,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
       if (!isCurrent()) return;
       setItems(r.items);
       setTotal(r.total);
+      setSelected(new Set());
       const cov = r.covered?.total ? i18n.t('k5a0db73a', { p0: r.covered.indexed, p1: r.covered.total }) : '';
       setEngineNote(
         r.engine === 'hybrid'
@@ -127,6 +131,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
       if (!isCurrent()) return;
       setItems(r.items);
       setTotal(r.total);
+      setSelected(new Set());
       setEngineNote(
         r.engine === 'clip'
           ? i18n.t('k58c51cf8')
@@ -159,6 +164,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
       setQueryPreview(dataUrl);
       setItems(r.items);
       setTotal(r.total);
+      setSelected(new Set());
       setEngineNote(i18n.t('kf8f6d0cd', { p0: r.colors.join(' · ') }));
       if (!r.items.length) onToast(i18n.t('kc40cd633'));
     });
@@ -170,8 +176,17 @@ export default function Search({ onToast, onOpenItem }: Props) {
   };
 
   const toggleFavorite = async (item: ImageItem) => {
-    const updated = await api.patch(item.id, { favorite: !item.favorite });
-    setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+    try {
+      const updated = await api.patch(item.id, { favorite: !item.favorite });
+      setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    }
+  };
+
+  const switchMode = (m: Mode) => {
+    if (m !== mode) setSelected(new Set());
+    setMode(m);
   };
 
   /** 汉明距离越小越像：64bit pHash，≤2 几乎同一张，≤6 高度相似，其余为构图相近 */
@@ -182,8 +197,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
     return i18n.t('k94ec0635');
   };
 
-  /* 结果网格的选择态：以前勾选框是空函数，点了没反应；现在支持多选后批量收藏/打包下载 */
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  /* 结果网格的选择态：支持多选后批量收藏/打包下载 */
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const { rootRef: paintRootRef, onPointerDownCapture: onPaintPointerDown } = useDragPaint<HTMLDivElement>({
@@ -248,13 +262,13 @@ export default function Search({ onToast, onOpenItem }: Props) {
       </div>
 
       <div className="seg">
-        <button className={mode === 'ai' ? 'on' : ''} onClick={() => setMode('ai')}>
+        <button className={mode === 'ai' ? 'on' : ''} onClick={() => switchMode('ai')}>
           {i18n.t('kef5aae49')}
         </button>
-        <button className={mode === 'color' ? 'on' : ''} onClick={() => setMode('color')}>
+        <button className={mode === 'color' ? 'on' : ''} onClick={() => switchMode('color')}>
           {i18n.t('k6b36c6f7')}
         </button>
-        <button className={mode === 'image' ? 'on' : ''} onClick={() => setMode('image')}>
+        <button className={mode === 'image' ? 'on' : ''} onClick={() => switchMode('image')}>
           {i18n.t('kc30d6c94')}
         </button>
       </div>

@@ -18,7 +18,8 @@ interface Props {
 
 export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
-  const [tagOffset, setTagOffset] = useState(0);
+  // 用 ref 记偏移，避免 loadTags 依赖 tagOffset → load 变化 → useEffect 重拉第一页，把「加载更多」冲掉
+  const tagOffsetRef = useRef(0);
   const [tagTotal, setTagTotal] = useState(0);
   const [tagLoading, setTagLoading] = useState(false);
   const [folders, setFolders] = useState<SmartFolder[]>([]);
@@ -56,14 +57,14 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
     async (reset: boolean) => {
       setTagLoading(true);
       try {
-        const offset = reset ? 0 : tagOffset;
+        const offset = reset ? 0 : tagOffsetRef.current;
         const r = await api.tags({ limit: TAG_PAGE, offset });
         if (reset) {
           setTags(r.tags);
-          setTagOffset(r.tags.length);
+          tagOffsetRef.current = r.tags.length;
         } else {
           setTags((prev) => [...prev, ...r.tags]);
-          setTagOffset((o) => o + r.tags.length);
+          tagOffsetRef.current += r.tags.length;
         }
         setTagTotal(r.total ?? 0);
       } catch (err) {
@@ -72,7 +73,7 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
         setTagLoading(false);
       }
     },
-    [tagOffset, onToast]
+    [onToast]
   );
 
   const load = useCallback(async () => {
@@ -151,6 +152,7 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
   };
 
   const applyTags = async (id: number, fname: string) => {
+    if (!(await confirmDialog(i18n.t('kSmartApplyTagsConfirm', { p0: fname })))) return;
     try {
       const r = await api.applySmartFolderTags(id);
       refreshTags();
@@ -167,19 +169,35 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
    */
   const previewSeq = useRef(0);
 
+  const closePreview = () => {
+    previewSeq.current += 1; // 关掉后晚到的预览响应必须作废，不能把弹窗自己重新弹开
+    setPreviewItems(null);
+    setPreviewSel(new Set());
+    setPreviewFolder(null);
+    setPreviewTotal(0);
+    setPreviewName('');
+    setPreviewLoading(false);
+  };
+
   const preview = async (f: SmartFolder) => {
     const seq = ++previewSeq.current;
+    // 立刻打开弹窗并显示加载态：慢查询时点「预览」不会像没反应
     setPreviewLoading(true);
+    setPreviewFolder(f);
+    setPreviewName(f.name);
+    setPreviewTotal(0);
+    setPreviewSel(new Set());
+    setPreviewItems([]);
     try {
       const r = await api.previewSmartFolder(f.id, { limit: 200 });
       if (seq !== previewSeq.current) return; // 已经切到别的文件夹
       setPreviewItems(r.items);
-      setPreviewSel(new Set());
-      setPreviewFolder(f);
       setPreviewTotal(r.total);
-      setPreviewName(f.name);
     } catch (err) {
-      if (seq === previewSeq.current) onToast((err as Error).message, 'error');
+      if (seq === previewSeq.current) {
+        setPreviewItems(null);
+        onToast((err as Error).message, 'error');
+      }
     } finally {
       if (seq === previewSeq.current) setPreviewLoading(false);
     }
@@ -225,14 +243,7 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
       setFolders(r.folders);
       // 删掉的正是预览中的那个夹子：必须把预览一起关掉，否则"还没有智能文件夹"
       // 与 7541 张旧结果同屏显示，用户会以为删不掉
-      if (previewFolder?.id === id) {
-        previewSeq.current++;
-        setPreviewItems(null);
-        setPreviewFolder(null);
-        setPreviewName('');
-        setPreviewTotal(0);
-        setPreviewSel(new Set());
-      }
+      if (previewFolder?.id === id) closePreview();
       onToast(i18n.t('k78cd2a13'));
     } catch (err) {
       onToast(i18n.t('k94229cac', { p0: (err as Error).message }), 'error');
@@ -311,18 +322,24 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
       </div>
 
       {previewItems && (
-        <div className="lb-overlay" onClick={() => setPreviewItems(null)}>
+        <div className="lb-overlay" onClick={closePreview}>
           <div className="lb-box wide" onClick={(e) => e.stopPropagation()}>
             <div className="lb-head">
               <b>
-                {previewName}（{previewTotal} 张）
+                {previewName}（{previewLoading && previewItems.length === 0 ? '…' : previewTotal} 张）
               </b>
-              <button className="btn sm ghost" onClick={() => setPreviewItems(null)}>
+              <button className="btn sm ghost" onClick={closePreview}>
                 {i18n.t('kb15d9127')}
               </button>
             </div>
             {/* 内容区自己滚（.lb-body），MasonryGrid 探测这个滚动容器做虚拟化 */}
             <div className="lb-body" ref={previewPaintRef} onPointerDownCapture={onPreviewPaintDown} style={{ padding: 16 }}>
+              {previewLoading && previewItems.length === 0 ? (
+                <div className="empty">
+                  <span className="spinner" />
+                  <p style={{ marginTop: 14 }}>{i18n.t('kfb4ca1cf')}</p>
+                </div>
+              ) : (
               <MasonryGrid
                 items={previewItems}
                 renderItem={(it) => (
@@ -343,6 +360,7 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
                   />
                 )}
               />
+              )}
               <div className="sf-preview-foot">
                 <span className="muted small">
                   已显示 {previewItems.length} / {previewTotal} 张

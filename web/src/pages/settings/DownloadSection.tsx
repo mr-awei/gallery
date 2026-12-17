@@ -6,6 +6,7 @@ import { subscribeEvents } from '../../events';
 import type { ModelItem, ModelsPayload, RuntimeComponent, RuntimeProbe } from '../../types';
 import type { FaceStatus } from '../../api/models';
 import i18n from '../../i18n';
+import { confirmDialog } from '../../components/Dialogs';
 
 /**
  * 下载中心：全软件所有模型的统一入口（超分 / 抠图 / 人脸 / 语义）。
@@ -197,7 +198,7 @@ export default function DownloadSection({
         void load();
       } else if (kind === 'remove') {
         const warn = item.required ? i18n.t('k99d45ef2', { p0: item.name }) : i18n.t('k01baa048', { p0: item.name });
-        if (!window.confirm(warn)) return;
+        if (!(await confirmDialog(warn))) return;
         const r = await api.removeModel(item.id);
         if (!r.ok) onToast(r.error || i18n.t('kacf0664a'));
         else {

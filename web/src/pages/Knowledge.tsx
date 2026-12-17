@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, quiet } from '../api';
 import type { AiPreset, AiStatus, FeedbackItem, KbRule, KbStats } from '../types';
 import { IconGear, IconTrash } from '../components/Icons';
+import { confirmDialog } from '../components/Dialogs';
 import { IconWarning } from '../components/Icons';
 import { formatDate } from '../api';
 import { reasonLabel } from '../components/DeleteReasonDialog';
@@ -36,6 +37,7 @@ export default function Knowledge({
   const [presets, setPresets] = useState<Record<string, AiPreset>>({});
   const [suggestion, setSuggestion] = useState('');
   const [busy, setBusy] = useState('');
+  const [ruleBusy, setRuleBusy] = useState<number | null>(null);
   /** 「AI 描述词」规则靠 ai_desc 匹配，库里没有 AI 看图数据时永远是死规则，默认折叠 */
   const [showDormant, setShowDormant] = useState(false);
 
@@ -55,6 +57,8 @@ export default function Knowledge({
         const seen = new Set(prev.map((r) => r.id));
         return [...prev, ...page.items.filter((r) => !seen.has(r.id))];
       });
+    } catch (err) {
+      onToast((err as Error).message, 'error');
     } finally {
       setLoadingMore(false);
     }
@@ -116,20 +120,46 @@ export default function Knowledge({
   };
 
   const toggleRule = async (rule: KbRule) => {
-    await api.kbUpdateRule(rule.id, { enabled: rule.enabled ? 0 : 1 });
-    await refreshRules();
-    onLibraryChanged();
+    if (ruleBusy === rule.id) return;
+    setRuleBusy(rule.id);
+    try {
+      await api.kbUpdateRule(rule.id, { enabled: rule.enabled ? 0 : 1 });
+      await refreshRules();
+      onLibraryChanged();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setRuleBusy(null);
+    }
   };
 
   const changeWeight = async (rule: KbRule, delta: number) => {
-    await api.kbUpdateRule(rule.id, { weight: Math.max(0, Math.min(45, rule.weight + delta)) });
-    await refreshRules();
+    // 连点两次 + 会基于同一个旧 weight 提交同一个值：请求期间锁住这行，避免「点了没加」
+    if (ruleBusy === rule.id) return;
+    setRuleBusy(rule.id);
+    try {
+      await api.kbUpdateRule(rule.id, { weight: Math.max(0, Math.min(45, rule.weight + delta)) });
+      await refreshRules();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setRuleBusy(null);
+    }
   };
 
-  const removeRule = async (id: number) => {
-    await api.kbDeleteRule(id);
-    await refreshRules();
-    onLibraryChanged();
+  const removeRule = async (rule: KbRule) => {
+    if (ruleBusy === rule.id) return;
+    if (!(await confirmDialog(i18n.t('kRemoveRuleConfirm', { p0: rule.label || rule.value })))) return;
+    setRuleBusy(rule.id);
+    try {
+      await api.kbDeleteRule(rule.id);
+      await refreshRules();
+      onLibraryChanged();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setRuleBusy(null);
+    }
   };
 
   const dormantRules = rules.filter((r) => r.dormant);
@@ -220,20 +250,26 @@ export default function Knowledge({
                     </span>
                   </div>
                   <span className="rule-weight" title={i18n.t('k528ee1fb')}>
-                    <button className="w-btn" onClick={() => changeWeight(rule, -2)}>
+                    <button className="w-btn" disabled={ruleBusy === rule.id} onClick={() => changeWeight(rule, -2)}>
                       −
                     </button>
                     <b>{rule.weight}</b>
-                    <button className="w-btn" onClick={() => changeWeight(rule, 2)}>
+                    <button className="w-btn" disabled={ruleBusy === rule.id} onClick={() => changeWeight(rule, 2)}>
                       +
                     </button>
                   </span>
                   <button
                     className={`rule-switch${rule.enabled ? ' on' : ''}`}
                     title={rule.enabled ? i18n.t('k3620a2a6') : i18n.t('kf952b319')}
+                    disabled={ruleBusy === rule.id}
                     onClick={() => toggleRule(rule)}
                   />
-                  <button className="rule-del" title={i18n.t('kf5a93db7')} onClick={() => removeRule(rule.id)}>
+                  <button
+                    className="rule-del"
+                    title={i18n.t('kf5a93db7')}
+                    disabled={ruleBusy === rule.id}
+                    onClick={() => removeRule(rule)}
+                  >
                     <IconTrash />
                   </button>
                 </div>
@@ -317,8 +353,13 @@ export default function Knowledge({
               className="del"
               aria-label={i18n.t('k1b00c0e0')}
               onClick={async () => {
-                await api.kbDeleteFeedback(f.id);
-                refresh();
+                if (!(await confirmDialog(i18n.t('kDeleteFeedbackConfirm')))) return;
+                try {
+                  await api.kbDeleteFeedback(f.id);
+                  refresh();
+                } catch (err) {
+                  onToast((err as Error).message, 'error');
+                }
               }}
             >
               <IconTrash />

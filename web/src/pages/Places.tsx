@@ -124,7 +124,7 @@ export default function Places({ onToast, onOpenPlace }: Props) {
           {total ? i18n.t('k81813f9e', { p0: total, p1: points.length }) : '还没有 GPS 照片 · 可直接搜索地点，或拖放右侧照片补点'}
         </span>
         <button className="btn sm primary" title={i18n.t('kMgOpenHint')} onClick={() => setGlobeOpen(true)}>{i18n.t('kMgOpen')}</button>
-        <button className="btn sm" disabled={busy} onClick={() => void load()}>{loading ? i18n.t('kbfb2e454') : i18n.t('k694fc5ef')}</button>
+        <button className="btn sm" disabled={busy || loading} onClick={() => void refreshGeo()}>{loading ? i18n.t('kbfb2e454') : i18n.t('k694fc5ef')}</button>
         <button className="btn sm ghost" disabled={busy} title={i18n.t('k24acd5d6')} onClick={() => void backfill()}>
           {busy ? i18n.t('k961476db') : i18n.t('kcf95fe8f')}
         </button>

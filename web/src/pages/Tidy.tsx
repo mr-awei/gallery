@@ -28,11 +28,13 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
   const [scope, setScope] = useState<'all' | 'filter' | 'selected'>('all');
   const [scopeNote, setScopeNote] = useState('');
 
-  const resolveScopeIds = useCallback(async (): Promise<number[] | undefined> => {
+  /** undefined=全库；null=用户选了筛选/已选但拿不到范围，已提示并应中止，不能悄悄回退成全库扫描 */
+  const resolveScopeIds = useCallback(async (): Promise<number[] | undefined | null> => {
+    if (scope !== 'filter') setScopeNote('');
     if (scope === 'selected') {
       if (!selectedIds?.length) {
         onToast(i18n.t('k067f99c5'));
-        return undefined;
+        return null;
       }
       return selectedIds;
     }
@@ -40,14 +42,16 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       try {
         const r = await api.imageIds(filters as Filters, { folderId: folderId ?? null });
         if (!r.ids.length) {
+          setScopeNote('');
           onToast(i18n.t('k7c8bfecd'));
-          return undefined;
+          return null;
         }
         setScopeNote(r.truncated ? i18n.t('kb9763ab9') : '');
         return r.ids;
       } catch (e) {
-        onToast((e as Error).message);
-        return undefined;
+        setScopeNote('');
+        onToast((e as Error).message, 'error');
+        return null;
       }
     }
     return undefined;
@@ -134,6 +138,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       setScanLabel(i18n.t('k730b62b6'));
       try {
         const ids = await resolveScopeIds();
+        if (ids === null) return;
         const res = await api.similar(th, ids);
         setMode('phash');
         setGroups(res.groups);
@@ -160,6 +165,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       // 先登记磁盘上新增/手动拷入的文件，否则只有 png 在库里、jpg 配不成对
       const scanned = await api.scanFolder();
       const ids = await resolveScopeIds();
+      if (ids === null) return;
       const res = await api.formatDupes(ids);
       setMode('format');
       setGroups(res.groups);
@@ -182,6 +188,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     setScanLabel(i18n.t('k6460338e'));
     try {
       const ids = await resolveScopeIds();
+      if (ids === null) return;
       const res = await api.similarClip(0.92, ids);
       setMode('clip');
       setGroups(res.groups);
@@ -209,6 +216,8 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     setScanning(true);
     setScanLabel(i18n.t('k7110bf1f'));
     try {
+      const ids = await resolveScopeIds();
+      if (ids === null) return;
       let remaining = 1;
       let done = 0;
       for (let i = 0; i < 400 && remaining > 0; i++) {
@@ -219,15 +228,34 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
         if (!b.done) break;
       }
       const res = await api.md5Dupes();
+      // MD5 分组是全局算的；选了「只查已选中/当前筛选」时按白名单收窄，不能无视范围把全库重复都摆上来
+      let groups = res.groups;
+      if (ids) {
+        const allow = new Set(ids);
+        groups = groups
+          .map((g) => {
+            const items = g.items.filter((it) => allow.has(it.id));
+            return { ...g, items, count: items.length };
+          })
+          .filter((g) => g.items.length > 1);
+      }
+      const reclaim = ids
+        ? groups.reduce((s, g) => s + g.size * (g.items.length - 1), 0)
+        : res.reclaim || 0;
       setMode('md5');
       setGroups([]);
-      setMd5Groups(res.groups);
-      setMd5Reclaim(res.reclaim || 0);
+      setMd5Groups(groups);
+      setMd5Reclaim(reclaim);
       setMd5Missing(res.missing || 0);
       const next: Record<string, number> = {};
-      for (const g of res.groups) next[g.md5] = g.items[0]?.id;
+      for (const g of groups) next[g.md5] = g.items[0]?.id;
       setMd5Keep(next);
-      onToast(res.groups.length ? i18n.t('k661d684a', { p0: res.groups.length, p1: formatSize(res.reclaim || 0) }) : i18n.t('k4c4224de'));
+      const range = ids?.length ? i18n.t('k77b258c5', { p0: ids.length }) : '';
+      onToast(
+        groups.length
+          ? i18n.t('k661d684a', { p0: groups.length, p1: formatSize(reclaim) }) + range
+          : i18n.t('k4c4224de') + range
+      );
     } catch (err) {
       onToast((err as Error).message, 'error');
     } finally {
@@ -235,7 +263,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       setScanLabel('');
       setJobProgress('');
     }
-  }, [onToast]);
+  }, [onToast, resolveScopeIds]);
 
   /** 处理单组：保留选中项，其余移入回收站 */
   const resolveMd5 = async (g: DupeGroup) => {
@@ -353,11 +381,16 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     try {
       const res = await api.resolveSimilar(keep, removeIds);
       const prot = res.protected?.length || 0;
-      onToast(
-        (res.removed ? i18n.t('k4e6ca751', { p0: res.removed }) : i18n.t('kc8b30d2b')) +
-          (prot ? i18n.t('kRawProtected', { p0: prot }) : '')
-      );
-      setGroups((prev) => prev.filter((x) => x.key !== g.key));
+      const failed = res.failures?.length || 0;
+      if (failed) {
+        onToast(i18n.t('k5eafc6fa', { p0: res.removed, p1: failed, p2: res.failures?.[0]?.error || '' }), 'error');
+      } else {
+        onToast(
+          (res.removed ? i18n.t('k4e6ca751', { p0: res.removed }) : i18n.t('kc8b30d2b')) +
+            (prot ? i18n.t('kRawProtected', { p0: prot }) : '')
+        );
+        setGroups((prev) => prev.filter((x) => x.key !== g.key));
+      }
       loadStats();
       onLibraryChanged();
     } catch (err) {
@@ -385,23 +418,38 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     setBusy('__all__');
     let removed = 0;
     let protTotal = 0;
+    let failedGroups = 0;
     const doneKeys = new Set<string>();
     try {
       for (const g of list) {
         const keep = picked[g.key] || g.recommendId;
-        const res = await api.resolveSimilar(
-          keep,
-          g.items.filter((it) => it.id !== keep).map((it) => it.id)
-        );
-        removed += res.removed;
-        protTotal += res.protected?.length || 0;
-        doneKeys.add(g.key);
+        try {
+          const res = await api.resolveSimilar(
+            keep,
+            g.items.filter((it) => it.id !== keep).map((it) => it.id)
+          );
+          removed += res.removed;
+          protTotal += res.protected?.length || 0;
+          // 单组失败只留下这一组，别掐断整批，也别把已成功的组又写回列表
+          if (!(res.failures?.length)) doneKeys.add(g.key);
+          else failedGroups++;
+        } catch {
+          failedGroups++;
+        }
       }
-      onToast(
-        i18n.t('k97df5de1', { p0: removed, p1: seriesCount ? i18n.t('kefed2f7c', { p0: seriesCount }) : '' }) +
-          (protTotal ? i18n.t('kRawProtected', { p0: protTotal }) : '')
-      );
       setGroups((prev) => prev.filter((g) => !doneKeys.has(g.key)));
+      if (failedGroups) {
+        onToast(
+          i18n.t('k3644067d', { p0: removed, p1: failedGroups }) +
+            (protTotal ? i18n.t('kRawProtected', { p0: protTotal }) : ''),
+          'error'
+        );
+      } else {
+        onToast(
+          i18n.t('k97df5de1', { p0: removed, p1: seriesCount ? i18n.t('kefed2f7c', { p0: seriesCount }) : '' }) +
+            (protTotal ? i18n.t('kRawProtected', { p0: protTotal }) : '')
+        );
+      }
       loadStats();
       onLibraryChanged();
     } catch (err) {
@@ -578,6 +626,22 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
       {mode === 'md5' ? (
         <div className="toolbar">
           <span style={{ color: 'var(--muted)', fontSize: 12 }}>{i18n.t('k70ab30cb')}</span>
+          <select
+            className="input"
+            style={{ padding: '4px 8px', fontSize: 12.5 }}
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value as 'all' | 'filter' | 'selected');
+              setScopeNote('');
+            }}
+            title={i18n.t('kd9c52931')}
+          >
+            <option value="all">{i18n.t('kd5190d5f')}</option>
+            <option value="filter">{i18n.t('k35134b52')}</option>
+            <option value="selected" disabled={!selectedIds?.length}>
+              已选中 {selectedIds?.length || 0} 张
+            </option>
+          </select>
           <span className="hint" style={{ marginLeft: 4 }}>
             {i18n.t('kbe37efc3')}
           </span>
@@ -598,7 +662,10 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
             className="input"
             style={{ padding: '4px 8px', fontSize: 12.5 }}
             value={scope}
-            onChange={(e) => setScope(e.target.value as 'all' | 'filter' | 'selected')}
+            onChange={(e) => {
+              setScope(e.target.value as 'all' | 'filter' | 'selected');
+              setScopeNote('');
+            }}
             title={i18n.t('kd9c52931')}
           >
             <option value="all">{i18n.t('kd5190d5f')}</option>

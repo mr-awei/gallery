@@ -5370,5 +5370,11 @@
   "kCullPickModeHint": "点勾选框或按住鼠标拖拽划过卡片可连续选中/取消（从已选卡片开始拖=取消，从未选开始拖=选中）；选完点右侧返回选片台",
   "kCullPickModeCount": "已选 {{p0}} 张",
   "kCullPickModeBack": "返回选片台",
-  "kCullPickModeExit": "退出选片模式"
+  "kCullPickModeExit": "退出选片模式",
+  "kSmartApplyTagsConfirm": "给「{{p0}}」匹配到的图片批量追加自动标签？",
+  "kLangSwitchDirty": "切换语言会刷新页面，尚未保存的设置将丢失。仍要切换吗？",
+  "kRemoveRuleConfirm": "删除规则「{{p0}}」？删除后不再参与评分。",
+  "kDeleteFeedbackConfirm": "删除这条反馈记录？",
+  "kCrawlDelKwConfirm": "删除关键词「{{p0}}」？",
+  "kPlaylistRemoveConfirm": "把这张图片从当前清单移除？"
 }
