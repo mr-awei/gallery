@@ -4620,7 +4620,7 @@
   "kbc1969eb": "Detection failed: {{p0}}",
   "kbc73fbdc": "Action complete: {{p0}} / {{p1}}{{p2}}",
   "kbdb32f86": "Time: {{p0}}",
-  "kbe584330": "Download recommended ({{p0}} items · ~{{p1}})",
+  "kbe584330": "Download all ({{p0}} items · ~{{p1}})",
   "kbe711113": "Eagle migration failed: {{p0}}",
   "kbe7c24f4": "Tables not backfilled: {{p0}}",
   "kbf0222c1": "Generated, but {{p0}}",

@@ -307,15 +307,14 @@ const CATALOG = [
   {
     id: 'face:expression-poster-var',
     group: 'face',
-    name: 'POSTER-Var · 增强表情模型（手动导入）',
-    desc: 'AffectNet-8 64.27% / 7 类 67.91% / RAF-DB 92.76%，比默认模型高约 1.1~1.4 个点；增强模型槽位，装上并切换到「增强」后启用',
-    sizeHint: 238_000_000,
-    source: 'lg2578/poster-var（官方权重仅发布在作者百度网盘，无公开直链；POSTER++ 43.7M 参数/8.4G FLOPs，需 68 点关键点双流）',
+    name: 'POSTER-Var · 增强表情模型',
+    desc: 'AffectNet-8 64.27% / 7 类 67.91% / RAF-DB 92.76%，比默认模型更强的 8 类表情识别；约 45.9MB INT8 ONNX，可一键下载，装上并切为「增强」后启用',
+    sizeHint: 45_908_998,
+    source: 'lg2578/poster-var · AffectNet-8 权重转 ONNX INT8（45.9MB，内置 MobileFaceNet + IR50 + ViT，单输入 224×224）',
     license: '代码仓库未声明权重许可；AffectNet/RAF-DB 多限研究，商用需自行确认',
     required: false,
     pinned: false,
-    manualOnly: true,
-    note: '官方权重无法自动下载：已支持本地 ONNX 自动识别（放入 data/models/face-expression/poster-var/poster-var.onnx 后可到设置里切为增强模型）；多输入（图片+关键点）版本会明确提示未适配，不会瞎跑',
+    note: '下载中心可直接一键下载（约 45.9MB）；装好后在设置 → 表情模型切到「增强 · POSTER-Var」，或在选片台 / 专业选片点「运行人脸模型」自动出分',
   },
 
   // ── 语义检索 ─────────────────────────────────────────────

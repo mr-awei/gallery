@@ -42,13 +42,12 @@ export function installAllStatus() {
 }
 
 /**
- * 待下载清单：没装、当前也没有在下的，且只取「推荐」档。
- * 高级档（老模型、二选一的同族权重）不进队列：一口气下 2GB 里有一半是
- * 用户根本不会选的模型，这正是「装完不知道装了什么」的来源。
+ * 待下载清单：没装、当前也没有在下的全部可自动下载模型（含折叠的高级模型）。
+ * 「已下载 N/M」统计的是完整清单，所以全部下载也必须覆盖同一批，否则永远差几项。
  */
 export function pendingModels() {
   return listModels().items.filter(
-    (m) => m.tier !== 'extra' && !m.manualOnly && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+    (m) => !m.installed && m.state !== 'downloading' && m.state !== 'installing'
   );
 }
 

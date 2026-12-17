@@ -47,15 +47,19 @@ export const EXPRESSION_MODELS = {
     key: 'poster-var',
     catalogId: 'face:expression-poster-var',
     label: 'POSTER-Var（增强）',
-    file: '',
+    file: 'poster-var.onnx',
     dir: path.join(EXPRESSION_ROOT, 'poster-var'),
-    size: 0,
-    minSize: 1_000_000,
-    sha256: '',
+    size: 45_908_998,
+    minSize: 45_000_000,
+    sha256: 'a76443160272da0b3d51e8f817e3c0bfa49f6e944b383fd7b38803ae3c4e25f9',
     inputSize: 224,
-    classes: ['anger', 'contempt', 'disgust', 'fear', 'happiness', 'neutral', 'sadness', 'surprise'],
-    manualOnly: true,
-    urls: [],
+    // AffectNet-8 官方顺序：neutral, happiness, surprise, sadness, anger, disgust, fear, contempt
+    classes: ['neutral', 'happiness', 'surprise', 'sadness', 'anger', 'disgust', 'fear', 'contempt'],
+    urls: [
+      'https://gh-proxy.com/https://raw.githubusercontent.com/mr-awei/gallery/models/poster-var/poster-var.onnx',
+      'https://raw.githubusercontent.com/mr-awei/gallery/models/poster-var/poster-var.onnx',
+      'https://gitee.com/mr-awei/gallery/raw/models/poster-var/poster-var.onnx',
+    ],
   },
 };
 
@@ -134,7 +138,7 @@ export function setActiveExpressionModel(key) {
       ok: false,
       error:
         key === 'poster-var'
-          ? 'POSTER-Var 增强模型尚未安装：官方权重仅发布在作者百度网盘（github.com/lg2578/poster-var），暂无公开直链，无法自动下载'
+          ? 'POSTER-Var 增强模型尚未安装，请先到设置 → 下载中心下载（约 45.9MB）'
           : 'EmotiEffLib 默认模型尚未下载，请先点「下载」',
     };
   }
@@ -148,13 +152,13 @@ export function setActiveExpressionModel(key) {
   return { ok: true, model: key };
 }
 
-function onProgress(state, loaded, total) {
+function onProgress(state, loaded, total, fileName = 'enet_b2_8.onnx') {
   const pct = total > 0 ? Math.round((loaded / total) * 100) : -1;
   state.progress = pct;
-  state.message = `下载 ${path.basename('enet_b2_8.onnx')} ${pct >= 0 ? pct + '%' : ''}（${(loaded / 1048576).toFixed(1)}MB${total > 0 ? ' / ' + (total / 1048576).toFixed(1) + 'MB' : ''}）`;
+  state.message = `下载 ${fileName} ${pct >= 0 ? pct + '%' : ''}（${(loaded / 1048576).toFixed(1)}MB${total > 0 ? ' / ' + (total / 1048576).toFixed(1) + 'MB' : ''}）`;
 }
 
-async function downloadToFile(urls, destPart, expectedSize, state, signal) {
+async function downloadToFile(urls, destPart, expectedSize, state, signal, fileName) {
   let lastErr = null;
   for (const url of urls) {
     if (signal.aborted) throw new Error('已取消');
@@ -170,7 +174,7 @@ async function downloadToFile(urls, destPart, expectedSize, state, signal) {
           loaded += chunk.length;
           if (Date.now() - lastTick > 250) {
             lastTick = Date.now();
-            onProgress(state, loaded, total);
+            onProgress(state, loaded, total, fileName);
           }
           cb(null, chunk);
         },
@@ -202,40 +206,34 @@ function sha256File(file) {
   });
 }
 
-/** 下载中心：开始下载 EmotiEffLib enet_b2_8；POSTER-Var 手动权重如实报错 */
+/** 下载中心：开始下载 EmotiEffLib 默认模型或 POSTER-Var 增强模型 */
 export async function startExpressionInstall(key = 'emotieff') {
   const m = EXPRESSION_MODELS[key];
   if (!m) return { ok: false, error: '未知的表情模型' };
-  if (key === 'poster-var') {
-    return {
-      ok: false,
-      error:
-        'POSTER-Var 官方权重只发布在作者百度网盘（github.com/lg2578/poster-var，提取码 sdt7），没有公开直链，无法一键下载；已支持本地导入 ONNX 后切换为增强模型',
-    };
-  }
+  if (!m.urls?.length) return { ok: false, error: `${m.label} 暂无可用下载源` };
   const state = downloadStates[key];
   if (state.downloading) return { ok: true, started: false };
   if (expressionDownloaded(key)) return { ok: false, error: '已经安装' };
   state.downloading = true;
   state.progress = 0;
   state.error = '';
-  state.message = '准备下载 EmotiEffLib enet_b2_8…';
+  state.message = `准备下载 ${m.label}…`;
   state.controller = new AbortController();
   const signal = state.controller.signal;
   (async () => {
     const dir = expressionCacheDir(key);
-    const dest = expressionModelFile(key);
+    const dest = path.join(dir, m.file);
     const part = dest + '.part';
     try {
       await fsp.mkdir(dir, { recursive: true });
-      await downloadToFile(m.urls, part, m.size, state, signal);
+      await downloadToFile(m.urls, part, m.size, state, signal, m.file);
       const hash = await sha256File(part);
       if (m.sha256 && hash.toLowerCase() !== m.sha256.toLowerCase()) {
         throw new Error(`SHA-256 校验失败（${hash.slice(0, 12)}…）`);
       }
       await fsp.rename(part, dest);
       state.progress = 100;
-      state.message = 'EmotiEffLib enet_b2_8 已就绪';
+      state.message = `${m.label} 已就绪`;
     } catch (err) {
       try {
         if (fs.existsSync(part)) await fsp.unlink(part);

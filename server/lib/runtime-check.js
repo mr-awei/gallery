@@ -112,22 +112,30 @@ function supported() {
  */
 function readRegistry(key, valueName = 'Installed') {
   if (process.platform !== 'win32') return null;
-  try {
-    const out = execFileSync('reg', ['query', key, '/v', valueName, '/t', 'REG_DWORD'], {
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-      timeout: 3000,
-    });
-    // reg query 输出里值行长这样：
-    //   Installed    REG_DWORD    0x1
-    const match = out.match(new RegExp(`${valueName}\\s+REG_DWORD\\s+(0x[0-9a-fA-F]+|\\d+)`));
-    if (!match) return null;
-    const raw = match[1];
-    return raw.toLowerCase().startsWith('0x') ? parseInt(raw, 16) : parseInt(raw, 10);
-  } catch {
-    // 键不存在 / reg.exe 找不到都归为 null
-    return null;
+  // 32 位组件（x86 运行库）在 64 位系统上注册在 WOW6432Node 下；只读默认视图会永远报未安装
+  const keys = [key];
+  if (/^HKLM\\SOFTWARE\\/i.test(key) && !/WOW6432Node/i.test(key)) {
+    keys.push(key.replace(/^HKLM\\SOFTWARE\\/i, 'HKLM\\SOFTWARE\\WOW6432Node\\'));
   }
+  for (const k of keys) {
+    try {
+      const out = execFileSync('reg', ['query', k, '/v', valueName, '/t', 'REG_DWORD'], {
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'ignore'],
+        timeout: 3000,
+      });
+      // reg query 输出里值行长这样：
+      //   Installed    REG_DWORD    0x1
+      const match = out.match(new RegExp(`${valueName}\\s+REG_DWORD\\s+(0x[0-9a-fA-F]+|\\d+)`));
+      if (!match) continue;
+      const raw = match[1];
+      const val = raw.toLowerCase().startsWith('0x') ? parseInt(raw, 16) : parseInt(raw, 10);
+      if (val === 1) return val;
+    } catch {
+      // 键不存在 / reg.exe 找不到都归为 null，继续尝试另一个注册表视图
+    }
+  }
+  return null;
 }
 
 /** 检测所有组件 */

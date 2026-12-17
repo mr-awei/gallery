@@ -106,11 +106,11 @@ export default function DownloadSection({
     return data.items.some((m) => m.state === 'downloading' || m.state === 'installing') || Object.keys(live).length > 0;
   }, [data, live]);
 
-  /** 还没装、当前也没在下、且属于推荐档的项：就是「全部下载」要排的队 */
+  /** 还没装、当前也没在下、且可自动下载的项（含折叠的高级模型，保证「已下载 N/N」与全部下载一致） */
   const pendingItems = useMemo(
     () =>
       (data?.items || []).filter(
-        (m) => m.tier !== 'extra' && !m.manualOnly && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+        (m) => !m.manualOnly && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
       ),
     [data]
   );
@@ -387,7 +387,7 @@ export default function DownloadSection({
                         key={key}
                         className={`btn sm${active ? ' primary' : ''}`}
                         disabled={disabled}
-                        title={m?.installed ? '' : '未安装：请先下载/导入该模型'}
+                        title={m?.installed ? '' : '未安装：请先在下方模型列表下载该模型'}
                         onClick={() => void chooseExpressionModel(key)}
                       >
                         {exprBusy === key ? '切换中…' : `${key === 'emotieff' ? '默认 · EmotiEffLib enet_b2_8' : '增强 · POSTER-Var'}${active ? '（当前）' : ''}`}
@@ -399,7 +399,7 @@ export default function DownloadSection({
                   {face.expression.rulesVersion
                     ? `当前表情规则库 v${face.expression.rulesVersion}：8 类情绪先验 + 复合表情 + 置信度收缩 + 脸小/模糊/侧脸/过曝上下文。切换模型后需对照片重新运行人脸模型或重新打分。`
                     : '切换模型后需对照片重新运行人脸模型或重新打分。'}
-                  {' '}POSTER-Var 官方权重只在作者百度网盘，无法自动下载；放入 data/models/face-expression/poster-var/poster-var.onnx 后自动识别。
+                  {' '}POSTER-Var 增强模型已可直接一键下载（约 45.9MB）；装好后切到「增强 · POSTER-Var」再重新运行人脸模型即可。
                 </div>
               </div>
             )}
@@ -656,7 +656,11 @@ function RuntimeBlock({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{c.label}</span>
                 {c.critical && <Badge tone="warn">{i18n.t('k976a3e8e')}</Badge>}
-                <Badge tone="muted">{i18n.t('k33618963')}</Badge>
+                {done ? (
+                  <Badge tone="ok">{st?.needsReboot ? '已安装 · 待重启' : i18n.t('k9719fec8')}</Badge>
+                ) : (
+                  <Badge tone="muted">{i18n.t('k33618963')}</Badge>
+                )}
                 <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-3, #8a8f98)' }}>
                   {fmtBytes(c.sizeHint)}
                 </span>
@@ -694,19 +698,25 @@ function RuntimeBlock({
                 </div>
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <button
-                  className="btn btn-primary"
-                  disabled={rowBusy || downloading || installing}
-                  onClick={() => void onInstall(c.id)}
-                >
-                  {installing
-                    ? i18n.t('kf6196bb1')
-                    : downloading
-                    ? i18n.t('k0164eeb4')
-                    : rowBusy
-                    ? i18n.t('kf6196bb1')
-                    : i18n.t('kf26ef914')}
-                </button>
+                {done ? (
+                  <span style={{ fontSize: 12, color: 'var(--text-3, #8a8f98)' }}>
+                    {st?.needsReboot ? i18n.t('k92f18a55') : i18n.t('k8e3b4a55')}
+                  </span>
+                ) : (
+                  <button
+                    className="btn btn-primary"
+                    disabled={rowBusy || downloading || installing}
+                    onClick={() => void onInstall(c.id)}
+                  >
+                    {installing
+                      ? i18n.t('kf6196bb1')
+                      : downloading
+                      ? i18n.t('k0164eeb4')
+                      : rowBusy
+                      ? i18n.t('kf6196bb1')
+                      : i18n.t('kf26ef914')}
+                  </button>
+                )}
               </div>
             </div>
           );
