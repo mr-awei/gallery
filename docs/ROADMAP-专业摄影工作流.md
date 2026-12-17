@@ -185,6 +185,15 @@
 - **「准备与交付」路径**：Culling 页标题下加说明；选片台弹窗右侧栏真正加入「准备与交付」分区（给本批打分 / RAW+JPEG 配对（先预演再确认）/ 修正拍摄时间（时区），时区弹窗可从弹窗内直达），表情未算时该栏 AI 区显示「运行人脸模型」按钮。左侧栏「收件箱」改名为「待整理（新采集）」，提示写明仅网页采集/上传/粘贴/手机投送进入，本地扫描与批量导入不进。
 - **校验**：`npm run typecheck`（契约 47/55 字段）、`npm run lint`（319 文件 0 错 0 警）、`npm run build` 通过；`test/photo-score.test.mjs`、`test/face-expression.test.mjs`、`test/model-catalog.test.mjs`、`test/face-landmarks.test.mjs` 共 19 项通过；Electron 冒烟确认无范围提示/显式范围文案、选片台新分区与不透明遮罩、专业选片按钮 ComputedStyle（rgb(76,29,149) / 白字 / rgb(196,181,253) 边框）、下载中心出现新表情模型条目、控制台 0 业务报错。**已知边界**：本轮未触发 87MB 表情权重的实际下载与 ViT 推理（仅验证模型条目、打分纯函数与眼点扫描链路），首次下载耗时取决于 hf-mirror 网络；表情分要等下载后点「运行人脸模型」或重新扫脸才会出现。
 
+## 2026-12-17 表情模型升级：EmotiEffLib 默认 + POSTER-Var 增强槽位 + 完整规则库
+
+- **默认模型换为 EmotiEffLib enet_b2_8**（`sb-ai-lab/EmotiEffLib`，EfficientNet-B2，AffectNet-8，30.8MB ONNX，输入 260×260 RGB + ImageNet 归一化，输出 8 类 logits 需自行 softmax）；已下载并校验 SHA-256 `180A9D48…7CF52B7`。`server/lib/face-expression.js` 改为 onnxruntime-node 直跑，不再走 `@huggingface/transformers`；`face:expression-emotieff` 成为下载中心默认表情条目。
+- **POSTER-Var 作为增强模型槽位**：官方仓库仅代码、权重在不可匿名下载的百度网盘，无法自动获取，因此 `face:expression-poster-var` 标记 `manualOnly`（不参与全部下载、只可手动把 ONNX 放到 `data/models/face-expression/poster-var/`）；已支持单输入 224×224 ONNX 通用推理与切换到增强模型，多输入（图片 + 68 点 landmark）版本会明确拒绝并提示未适配。`POST /api/face/expression-model` 负责切换，未安装模型不可选。
+- **完整表情规则库 v2026.12**（`server/lib/expression-rules.js`）：AffectNet/FER+ 8 类先验 + 12 条复合/自然度规则（自然微笑、惊喜、揶揄、苦中带笑、夸张、忧虑/愠怒/惊恐/厌恶轻蔑等）+ 6 条画质上下文规则（人脸过小、模糊、偏侧、过曝、闭眼、视线偏移）+ 低置信向中性收缩；输出 0~100 自然好看分、标签、置信度、valence/arousal、命中规则与可读原因；不再用身份向量或清晰度冒充表情。
+- **数据库与接口**：`faces` 新增 `expression_label` / `expression_model` / `expression_detail`（JSON 含规则版本、命中原因、标签）；`/api/face/scan-images` 重算会按当前模型重写这些列；选片台与专业选片都提供「重算表情」按钮，切换模型后可直接重算当前图。
+- **实测**：Electron 冒烟点击专业选片「重算表情」后，当前库 2 张已扫照片的表情列已从空变为 `emotieff` 真实推理结果（55.4 neutral 置信度 0.376、55.0 neutral 置信度 0.45，`expression_detail` 带 `rulesVersion: 2026.12` 与命中规则）；下载中心表情模型选择器实测：默认 EmotiEffLib 可用、增强 POSTER-Var 未安装禁用，点默认按钮切换 toast 正常、控制台 0 报错。
+- **已知边界**：POSTER-Var 官方权重无直链，本机未跑过真实推理；放一个单输入 8/7 类 softmax ONNX 到槽位即可跑，多输入版需另补 landmark 流水线。
+
 ## 排期建议
 
 - **P0（立即可做）**：#1 已完成；#2、#3 同属「配对与保护」，一个版本内做完。

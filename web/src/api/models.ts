@@ -2,6 +2,27 @@
  * 跨域的数据形状：人脸、以图搜索、拼接模板。
  * 与 types.ts 的区别是它只被少数几个域模块用到。
  */
+export interface ExpressionModelReport {
+  key: string;
+  catalogId: string;
+  label: string;
+  installed: boolean;
+  manualOnly?: boolean;
+  size: number;
+  path: string;
+  state?: string;
+  progress?: number;
+  message?: string;
+  error?: string;
+}
+
+export interface ExpressionStatus {
+  model: string;
+  defaultModel: string;
+  rulesVersion: string;
+  models: Record<string, ExpressionModelReport>;
+}
+
 export interface FaceStatus {
   downloaded: boolean;
   downloading: boolean;
@@ -13,13 +34,9 @@ export interface FaceStatus {
   size: number;
   /** true = 两个权重都与随包可信哈希一致 */
   verified: boolean;
-  /** 离线表情模型（ViT 7 类表情，自然好看分）是否已下载/正在下载 */
+  /** 表情模型：默认 EmotiEffLib enet_b2_8，可选 POSTER-Var 增强 */
+  expression?: ExpressionStatus;
   expressionDownloaded?: boolean;
-  expressionReady?: boolean;
-  expressionDownloading?: boolean;
-  expressionProgress?: number;
-  expressionMessage?: string;
-  expressionError?: string;
   persons: number;
   faces: number;
   /** 还没扫过的图片数 */

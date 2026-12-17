@@ -4,6 +4,7 @@ import Card from './Card';
 import { api } from '../../api';
 import { subscribeEvents } from '../../events';
 import type { ModelItem, ModelsPayload, RuntimeComponent, RuntimeProbe } from '../../types';
+import type { FaceStatus } from '../../api/models';
 import i18n from '../../i18n';
 
 /**
@@ -19,6 +20,8 @@ export default function DownloadSection({
   onToast: (msg: string) => void;
 }) {
   const [data, setData] = useState<ModelsPayload | null>(null);
+  const [face, setFace] = useState<FaceStatus | null>(null);
+  const [exprBusy, setExprBusy] = useState('');
   const [busy, setBusy] = useState<string>('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
@@ -66,6 +69,12 @@ export default function DownloadSection({
       if (!alive.current) return;
       setData(r);
       setError('');
+      void api
+        .faceStatus()
+        .then((fs) => {
+          if (alive.current) setFace(fs);
+        })
+        .catch(() => undefined);
     } catch (err: any) {
       if (alive.current) setError(String(err?.message || err));
     }
@@ -101,7 +110,7 @@ export default function DownloadSection({
   const pendingItems = useMemo(
     () =>
       (data?.items || []).filter(
-        (m) => m.tier !== 'extra' && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+        (m) => m.tier !== 'extra' && !m.manualOnly && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
       ),
     [data]
   );
@@ -203,6 +212,23 @@ export default function DownloadSection({
       onToast(String(err?.message || err));
     } finally {
       setBusy('');
+    }
+  }
+
+  async function chooseExpressionModel(key: string) {
+    setExprBusy(key);
+    try {
+      const r = await api.setExpressionModel(key);
+      if (!r.ok) {
+        onToast(r.error || '切换失败');
+        return;
+      }
+      if (face && r.expression) setFace({ ...face, expression: r.expression });
+      onToast(key === 'poster-var' ? '已切换为 POSTER-Var 增强表情模型（需重新运行人脸模型/打分）' : '已切回 EmotiEffLib enet_b2_8 默认表情模型（需重新运行人脸模型/打分）');
+    } catch (err: any) {
+      onToast(String(err?.message || err));
+    } finally {
+      setExprBusy('');
     }
   }
 
@@ -340,6 +366,43 @@ export default function DownloadSection({
                 />
               ))}
             </div>
+            {g.id === 'face' && face?.expression && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '10px 12px',
+                  border: '1px solid var(--border, #e6e8eb)',
+                  borderRadius: 8,
+                  background: 'var(--bg-soft, #f6f7f9)',
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>表情模型选择（默认 enet_b2_8 / 增强 POSTER-Var）</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  {(['emotieff', 'poster-var'] as const).map((key) => {
+                    const m = face.expression!.models?.[key];
+                    const active = face.expression!.model === key;
+                    const disabled = !m?.installed || exprBusy === key;
+                    return (
+                      <button
+                        key={key}
+                        className={`btn sm${active ? ' primary' : ''}`}
+                        disabled={disabled}
+                        title={m?.installed ? '' : '未安装：请先下载/导入该模型'}
+                        onClick={() => void chooseExpressionModel(key)}
+                      >
+                        {exprBusy === key ? '切换中…' : `${key === 'emotieff' ? '默认 · EmotiEffLib enet_b2_8' : '增强 · POSTER-Var'}${active ? '（当前）' : ''}`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-3, #8a8f98)', marginTop: 6, lineHeight: 1.6 }}>
+                  {face.expression.rulesVersion
+                    ? `当前表情规则库 v${face.expression.rulesVersion}：8 类情绪先验 + 复合表情 + 置信度收缩 + 脸小/模糊/侧脸/过曝上下文。切换模型后需对照片重新运行人脸模型或重新打分。`
+                    : '切换模型后需对照片重新运行人脸模型或重新打分。'}
+                  {' '}POSTER-Var 官方权重只在作者百度网盘，无法自动下载；放入 data/models/face-expression/poster-var/poster-var.onnx 后自动识别。
+                </div>
+              </div>
+            )}
           </div>
         );
       })}
@@ -444,13 +507,19 @@ function ModelRow({
             <button className="btn" disabled={rowBusy} onClick={() => onAct('verify', item)}>
               {i18n.t('kb7579706')}
             </button>
-            <button className="btn" disabled={rowBusy} onClick={() => onAct('install', item)}>
-              {i18n.t('k754569be')}
-            </button>
+            {!item.manualOnly && (
+              <button className="btn" disabled={rowBusy} onClick={() => onAct('install', item)}>
+                {i18n.t('k754569be')}
+              </button>
+            )}
             <button className="btn btn-danger" disabled={rowBusy} onClick={() => onAct('remove', item)}>
               {i18n.t('k2f4aaddd')}
             </button>
           </>
+        ) : item.manualOnly ? (
+          <span style={{ fontSize: 12, color: 'var(--text-3, #8a8f98)', lineHeight: 1.6 }}>
+            官方权重无公开直链，需手动放入后自动识别（不参与「全部下载」）
+          </span>
         ) : (
           <button className="btn btn-primary" disabled={rowBusy} onClick={() => onAct('install', item)}>
             {rowBusy ? i18n.t('kf6196bb1') : i18n.t('kf26ef914')}

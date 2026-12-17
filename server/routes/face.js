@@ -14,6 +14,11 @@ export function register(app, ctx) {
 
   app.get('/api/face/status', (_req, res) => res.json(face.faceStatus()));
 
+  app.post('/api/face/expression-model', (req, res) => {
+    const r = face.setActiveExpressionModel(String(req.body?.model || ''));
+    res.status(r.ok ? 200 : 400).json({ ...r, expression: face.expressionStatus() });
+  });
+
   app.post('/api/face/install', (_req, res) => res.json(face.startFaceInstall()));
   app.post('/api/face/install/cancel', (_req, res) => res.json({ ok: face.cancelFaceInstall() }));
 

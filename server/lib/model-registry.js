@@ -170,15 +170,27 @@ export function collectProbes() {
       : {}),
   };
 
-  const edl = expression.downloadState;
-  probes['face:expression-vit'] = {
-    installed: expression.expressionDownloaded(),
-    size: dirBytes(expression.expressionCacheDir()),
-    path: expression.expressionCacheDir(),
-    ...(edl.downloading
-      ? { state: 'downloading', progress: clampProgress(edl.progress), message: edl.message || '', error: edl.error || '' }
-      : {}),
-  };
+  for (const key of expression.EXPRESSION_MODEL_KEYS) {
+    const m = expression.EXPRESSION_MODELS[key];
+    const st = expression.expressionModelReport(key);
+    const dl = expression.downloadStates[key];
+    let verified = false;
+    if (key === 'emotieff' && st.installed && m.sha256) {
+      // 哈希校验只在主动校验时做，不拖慢状态轮询；状态里不冒充已校验
+      verified = false;
+    }
+    probes[m.catalogId] = {
+      installed: st.installed,
+      size: st.size,
+      verified,
+      path: expression.expressionCacheDir(key),
+      ...(dl.downloading
+        ? { state: 'downloading', progress: clampProgress(dl.progress), message: dl.message || '', error: dl.error || '' }
+        : dl.error
+          ? { error: dl.error }
+          : {}),
+    };
+  }
 
   // ── 语义检索 ──────────────────────────────────────────
   const dl = clip.downloadState;
@@ -268,13 +280,16 @@ export function modelsSnapshot() {
       message: fc.message || '',
     });
   }
-  if (expression.downloadState.downloading) {
-    items.push({
-      id: 'face:expression-vit',
-      state: 'downloading',
-      progress: clampProgress(expression.downloadState.progress),
-      message: expression.downloadState.message || '',
-    });
+  for (const key of expression.EXPRESSION_MODEL_KEYS) {
+    const st = expression.downloadStates[key];
+    if (st?.downloading) {
+      items.push({
+        id: expression.EXPRESSION_MODELS[key].catalogId,
+        state: 'downloading',
+        progress: clampProgress(st.progress),
+        message: st.message || '',
+      });
+    }
   }
   if (clip.downloadState.downloading) {
     items.push({
@@ -340,9 +355,10 @@ export async function installModel(id) {
     if (face.faceStatus().downloaded) return { ok: false, error: '已经安装' };
     return await face.startFaceInstall();
   }
-  if (id === 'face:expression-vit') {
-    if (expression.expressionDownloaded()) return { ok: false, error: '已经安装' };
-    return await expression.startExpressionInstall();
+  const exprKey = expression.EXPRESSION_MODEL_KEYS.find((k) => expression.EXPRESSION_MODELS[k].catalogId === id);
+  if (exprKey) {
+    if (expression.expressionDownloaded(exprKey)) return { ok: false, error: '已经安装' };
+    return await expression.startExpressionInstall(exprKey);
   }
   if (id === 'semantic:clip-vit-b32') {
     return await clip.startClipInstall();
@@ -379,9 +395,14 @@ export function cancelModel(id) {
     face.cancelFaceInstall();
     return { ok: true };
   }
+  const exprCancelKey = expression.EXPRESSION_MODEL_KEYS.find((k) => expression.EXPRESSION_MODELS[k].catalogId === id);
+  if (exprCancelKey) {
+    return expression.cancelExpressionInstall(exprCancelKey)
+      ? { ok: true }
+      : { ok: false, error: '当前没有正在下载的表情模型' };
+  }
   if (
     id === 'semantic:clip-vit-b32' ||
-    id === 'face:expression-vit' ||
     id === 'semantic:dinov2-small' ||
     id === 'semantic:dinov2-base' ||
     id === 'semantic:siglip-base-patch16-224'
@@ -399,6 +420,7 @@ export async function removeModel(id) {
   const item = catalogItem(id);
   if (!item) return { ok: false, error: '未知的模型' };
 
+  const exprRemoveKey = expression.EXPRESSION_MODEL_KEYS.find((k) => expression.EXPRESSION_MODELS[k].catalogId === id);
   if (id === 'upscale:realesrgan') await upscaler.removeUpscaleRuntime('realesrgan');
   else if (id === 'upscale:realcugan') await upscaler.removeUpscaleRuntime('realcugan');
   else if (id.startsWith('esrgan:')) await upscaler.removeCommunityModel(id);
@@ -406,7 +428,7 @@ export async function removeModel(id) {
   else if (deblur.isAiDeblurModel(id)) await deblur.removeAiDeblur(id);
   else if (id.startsWith('matting:')) await matting.removeMatting(id.slice('matting:'.length));
   else if (id === 'face:buffalo-l') await face.removeFaceModels();
-  else if (id === 'face:expression-vit') await expression.removeExpressionModel();
+  else if (exprRemoveKey) await expression.removeExpressionModel(exprRemoveKey);
   else if (id === 'semantic:clip-vit-b32') await clip.removeClipModel();
   else if (id === 'semantic:dinov2-small') await instance.removeInstanceModel('small');
   else if (id === 'semantic:dinov2-base') await instance.removeInstanceModel('base');

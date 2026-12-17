@@ -141,13 +141,23 @@ export async function analyzeImage(absPath) {
   for (const f of found) {
     const clamp01 = (v) => Math.max(0, Math.min(1, v));
     const box = [clamp01(f.x1 / work.width), clamp01(f.y1 / work.height), clamp01(f.x2 / work.width), clamp01(f.y2 / work.height)];
+    const quality = qualityFromWork(work, box, { score: f.score, kps: f.kps });
+    const expr = await scoreFaceExpression(work, box, {
+      facePx: quality.facePx,
+      lap: quality.lap,
+      frontal: quality.frontal,
+      clipHi: quality.clipHi,
+    });
     faces.push({
       score: f.score,
       box,
       kps: f.kps,
       vec: await embedAlign(sess, work, f.kps),
-      ...qualityFromWork(work, box, { score: f.score, kps: f.kps }),
-      expression: await scoreFaceExpression(work, box),
+      ...quality,
+      expression: expr ? expr.score : -1,
+      expressionLabel: expr?.label || '',
+      expressionModel: expr?.model || '',
+      expressionDetail: expr ? JSON.stringify({ labelZh: expr.labelZh, confidence: expr.confidence, tags: expr.tags, reasons: expr.reasons, rulesVersion: expr.rulesVersion }) : '',
       frontalKnown: true,
     });
   }

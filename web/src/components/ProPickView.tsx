@@ -486,21 +486,16 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
           </span>
         )}
         <div className="cmp-actions">
-          {noFaces && !needsEyes && (
+          {(noFaces && !needsEyes) || needsEyes || Boolean(refItem || candItem) ? (
             <button
               className="btn sm"
               onClick={() => void refreshEyes()}
-              disabled={eyeBusy}
-              title="用本地 SCRFD + ArcFace 对当前两张照片运行人脸检测、真实眼点与离线表情识别（需先装人脸模型）"
+              disabled={eyeBusy || (!refItem && !candItem)}
+              title="用本地 SCRFD + 表情模型对当前照片重新检测/补算真实眼点与表情（切换表情模型后点这里重算；需先装人脸模型）"
             >
-              {eyeBusy ? '运行中…' : '运行人脸模型'}
+              {eyeBusy ? '运行中…' : noFaces && !needsEyes ? '运行人脸模型' : needsEyes ? '补算眼位' : '重算表情'}
             </button>
-          )}
-          {needsEyes && (
-            <button className="btn sm" onClick={() => void refreshEyes()} disabled={eyeBusy} title="用本地 SCRFD 为当前两张照片补算左右眼坐标，不重新聚类">
-              {eyeBusy ? '补算中…' : '补算眼位'}
-            </button>
-          )}
+          ) : null}
           <button
             className={`btn sm${showFaces ? ' primary' : ''}`}
             onClick={() => setShowFaces((v) => !v)}

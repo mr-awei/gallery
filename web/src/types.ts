@@ -1077,6 +1077,8 @@ export interface ModelItem {
   pinned: boolean;
   /** 分层：core 默认展示，extra 折叠在「高级模型」里 */
   tier?: 'core' | 'extra';
+  /** 官方无公开直链：需本地放入权重/ONNX，不参与「全部下载」 */
+  manualOnly?: boolean;
   note?: string;
   installed: boolean;
   removable: boolean;

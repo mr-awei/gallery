@@ -66,8 +66,8 @@ async function runScan({ limit, force, minCos }) {
     const pickBatch = db.prepare('SELECT id, abs_path FROM images WHERE face_scanned = 0 ORDER BY id LIMIT ?');
     const markScanned = db.prepare('UPDATE images SET face_scanned = 1 WHERE id = ?');
     const insertFace = db.prepare(
-      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, expression_label, expression_model, expression_detail, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     for (;;) {
@@ -108,6 +108,9 @@ async function runScan({ limit, force, minCos }) {
                   0,
                   JSON.stringify(normalizeLandmarks(f.kps, dims.width, dims.height) || []),
                   Number.isFinite(Number(f.expression)) ? Number(f.expression) : -1,
+                  String(f.expressionLabel || ''),
+                  String(f.expressionModel || ''),
+                  String(f.expressionDetail || ''),
                   now
                 );
                 // 封面取舍同时看清晰度与尺寸（coverRank）：只有 29px 的脸质量分不低，
@@ -177,7 +180,12 @@ export async function refreshFaceLandmarks(imageIds) {
   let updated = 0;
   const existingStmt = db.prepare('SELECT id, x1, y1, x2, y2 FROM faces WHERE image_id = ?');
   const updateStmt = db.prepare(
-    'UPDATE faces SET landmarks = ?, expression = CASE WHEN ? >= 0 THEN ? ELSE expression END WHERE id = ?'
+    `UPDATE faces SET landmarks = ?,
+       expression = CASE WHEN ? >= 0 THEN ? ELSE expression END,
+       expression_label = CASE WHEN ? >= 0 THEN ? ELSE expression_label END,
+       expression_model = CASE WHEN ? >= 0 THEN ? ELSE expression_model END,
+       expression_detail = CASE WHEN ? >= 0 THEN ? ELSE expression_detail END
+     WHERE id = ?`
   );
   for (const id of ids) {
     const row = db.prepare('SELECT id, abs_path FROM images WHERE id = ?').get(id);
@@ -193,7 +201,14 @@ export async function refreshFaceLandmarks(imageIds) {
         for (const match of matches) {
           const detected = faces[match.detectedIndex];
           const expr = Number.isFinite(Number(detected?.expression)) ? Number(detected.expression) : -1;
-          updateStmt.run(JSON.stringify(match.landmarks), expr, expr, match.id);
+          updateStmt.run(
+            JSON.stringify(match.landmarks),
+            expr, expr,
+            expr, String(detected?.expressionLabel || ''),
+            expr, String(detected?.expressionModel || ''),
+            expr, String(detected?.expressionDetail || ''),
+            match.id
+          );
         }
       });
       updated += matches.length;
@@ -214,12 +229,17 @@ export async function scanFacesForImages(imageIds) {
   const ids = [...new Set((imageIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 10);
   const existingStmt = db.prepare('SELECT id, x1, y1, x2, y2 FROM faces WHERE image_id = ?');
   const updateStmt = db.prepare(
-    'UPDATE faces SET landmarks = ?, expression = CASE WHEN ? >= 0 THEN ? ELSE expression END WHERE id = ?'
+    `UPDATE faces SET landmarks = ?,
+       expression = CASE WHEN ? >= 0 THEN ? ELSE expression END,
+       expression_label = CASE WHEN ? >= 0 THEN ? ELSE expression_label END,
+       expression_model = CASE WHEN ? >= 0 THEN ? ELSE expression_model END,
+       expression_detail = CASE WHEN ? >= 0 THEN ? ELSE expression_detail END
+     WHERE id = ?`
   );
   const markScanned = db.prepare('UPDATE images SET face_scanned = 1 WHERE id = ?');
   const insertFace = db.prepare(
-    `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, expression_label, expression_model, expression_detail, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const scoresInvalidate = db.prepare('DELETE FROM image_scores WHERE image_id = ?');
   let scanned = 0;
@@ -250,7 +270,14 @@ export async function scanFacesForImages(imageIds) {
             for (const match of matches) {
               const detected = faces[match.detectedIndex];
               const expr = Number.isFinite(Number(detected?.expression)) ? Number(detected.expression) : -1;
-              updateStmt.run(JSON.stringify(match.landmarks), expr, expr, match.id);
+              updateStmt.run(
+            JSON.stringify(match.landmarks),
+            expr, expr,
+            expr, String(detected?.expressionLabel || ''),
+            expr, String(detected?.expressionModel || ''),
+            expr, String(detected?.expressionDetail || ''),
+            match.id
+          );
             }
           });
           updated += matches.length;
@@ -279,6 +306,9 @@ export async function scanFacesForImages(imageIds) {
                 0,
                 JSON.stringify(normalizeLandmarks(f.kps, dims.width, dims.height) || []),
                 Number.isFinite(Number(f.expression)) ? Number(f.expression) : -1,
+                String(f.expressionLabel || ''),
+                String(f.expressionModel || ''),
+                String(f.expressionDetail || ''),
                 now
               );
               inserted++;

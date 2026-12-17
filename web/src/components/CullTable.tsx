@@ -438,13 +438,17 @@ export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }
                     <ScoreBar label={i18n.t('kCtExposure')} v={item.pick.exposure} />
                     <ScoreBar label={i18n.t('kCtComp')} v={item.pick.composition} />
                     <ScoreBar label={i18n.t('kCtExpr')} v={item.pick.expression} />
-                    {item.pick.expression < 0 && (
+                    {item.pick.expression < 0 ? (
                       <div className="ct-expr-hint">
                         <span>{i18n.t('kCtExprMissing')}</span>
                         <button className="btn sm" disabled={faceBusy} onClick={() => void runFaceCur()}>
                           {faceBusy ? i18n.t('kCtFaceRunning') : i18n.t('kCtRunFace')}
                         </button>
                       </div>
+                    ) : (
+                      <button className="btn sm ct-recalc" disabled={faceBusy} onClick={() => void runFaceCur()} title={i18n.t('kCtRecalcTip')}>
+                        {faceBusy ? i18n.t('kCtFaceRunning') : i18n.t('kCtRecalc')}
+                      </button>
                     )}
                     <div className="ct-overall">
                       <span>{i18n.t('kCtOverall')}</span>

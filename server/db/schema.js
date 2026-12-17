@@ -261,6 +261,10 @@ CREATE TABLE IF NOT EXISTS instance_vec (
   ensureColumn('faces', 'landmarks', "landmarks TEXT NOT NULL DEFAULT ''");
   // 表情自然好看分（0..100，-1 = 未运行表情模型；由 face-expression.js 写，photo-score 读）
   ensureColumn('faces', 'expression', 'expression REAL NOT NULL DEFAULT -1');
+  // 表情规则输出：主标签（如 happiness）、模型（emotieff / poster-var）、规则明细 JSON
+  ensureColumn('faces', 'expression_label', "expression_label TEXT NOT NULL DEFAULT ''");
+  ensureColumn('faces', 'expression_model', "expression_model TEXT NOT NULL DEFAULT ''");
+  ensureColumn('faces', 'expression_detail', "expression_detail TEXT NOT NULL DEFAULT ''");
   conn.exec('CREATE INDEX IF NOT EXISTS idx_faces_quality ON faces(person_id, hidden, quality)');
 
   // 封面脸的原图像素短边：0 表示「这个人没有够格当封面的清晰脸」。

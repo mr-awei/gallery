@@ -451,6 +451,12 @@ export const smartAPI = {
 
   /* ------------------------------ 人脸识别 ------------------------------ */
   faceStatus: () => request<FaceStatus>('/api/face/status'),
+  /** 切换表情模型：'emotieff'（默认 enet_b2_8）或 'poster-var'（增强，需已安装） */
+  setExpressionModel: (model: string) =>
+    request<{ ok: boolean; model?: string; error?: string; expression?: FaceStatus['expression'] }>('/api/face/expression-model', {
+      method: 'POST',
+      body: JSON.stringify({ model }),
+    }),
   faceInstall: () => request<FaceStatus & { ok: boolean; started: boolean }>('/api/face/install', { method: 'POST' }),
   faceInstallCancel: () => request<{ ok: boolean }>('/api/face/install/cancel', { method: 'POST' }),
   faceScan: (opts: { limit?: number; force?: boolean; minCos?: number } = {}) =>

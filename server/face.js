@@ -37,6 +37,7 @@ export { cancelFaceInstall } from './face/model.js';
 export { analyzeImage } from './face/detect.js';
 export { rebuildPerson } from './face/cluster.js';
 export { cancelFaceScan, refreshFaceLandmarks, scanFacesForImages, startFaceScan } from './face/scan.js';
+export { getActiveExpressionModel, setActiveExpressionModel, expressionStatus } from './lib/face-expression.js';
 export { cancelQualityCleanup, startQualityCleanup } from './face/cleanup.js';
 export { cancelPersonRebuild, personRebuildStatus, startPersonRebuild } from './face/rebuild.js';
 export {

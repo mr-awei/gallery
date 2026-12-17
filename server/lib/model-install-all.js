@@ -48,7 +48,7 @@ export function installAllStatus() {
  */
 export function pendingModels() {
   return listModels().items.filter(
-    (m) => m.tier !== 'extra' && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
+    (m) => m.tier !== 'extra' && !m.manualOnly && !m.installed && m.state !== 'downloading' && m.state !== 'installing'
   );
 }
 
