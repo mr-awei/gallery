@@ -31,6 +31,7 @@ import EnhanceSection from './settings/EnhanceSection';
 import PerformanceSection from './settings/PerformanceSection';
 import WallpaperSection from './settings/WallpaperSection';
 import RecycleBinCard from './settings/RecycleBinCard';
+import ReadonlyMountCard from './settings/ReadonlyMountCard';
 import MaintenanceCard from './settings/MaintenanceCard';
 import DataTransferCard from './settings/DataTransferCard';
 import JobsSection from './settings/JobsSection';
@@ -624,6 +625,7 @@ export default function Settings({
               <div className="settings-subhead">{i18n.t('kb4fbc92c')}</div>
               <DataTransferCard onLibraryChanged={onLibraryChanged} onToast={onToast} />
               <RecycleBinCard onLibraryChanged={onLibraryChanged} onToast={onToast} />
+              <ReadonlyMountCard onToast={onToast} />
               <SyncCard onToast={onToast} onLibraryChanged={onLibraryChanged} />
 
               <div className="settings-subhead">{i18n.t('kbe44fe20')}</div>

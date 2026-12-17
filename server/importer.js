@@ -16,6 +16,7 @@ import { md5File } from './lib/hash.js';
 import { mapLimit } from './lib/utils.js';
 import { liveBus } from './live-bus.js';
 import { linkImageByPath } from './folders.js';
+import { listReadonlyDirs } from './lib/readonly.js';
 
 // 扫描/监听白名单：图片 + Eagle 式多格式素材（视频/音频/字体/PDF/Office/3D）
 // 排除表（thumbs / .tuku / .library …）统一在 lib/skip-dirs.js，别再本地复制一份
@@ -130,7 +131,7 @@ function writeImportJob(job) {
 export async function importLocalImages(options = {}) {
   const settings = getSettings();
   const {
-    dirs = [settings.storageDir || LEGACY_DIRS[0]],
+    dirs = [settings.storageDir || LEGACY_DIRS[0], ...listReadonlyDirs(settings)],
     keyword = '',
     dedupe = true,
     onProgress = null,

@@ -18,7 +18,7 @@
 | 10 | 行程档案（每日路线/游记/无GPS补点） | GPS 解析、本地 AI（`ai.js`）、地点三级数据 | 高 | P2 | ⬜ |
 | 11 | 3D 回忆地图（地球 ↔ 街道级） | 离线瓦片或矢量球体渲染 | 很高 | P3 | ⬜ |
 | 12 | 批量改 EXIF 时区 + 同步文件时间 | `exif.js` 解析、写回需新增（sharp 不改 EXIF，用 piexif 或自写） | 中 | P2 | ⬜ |
-| 13 | 外接硬盘/SD 只读挂载，XMP 可被 LR/C1 识别 | 库根目录白名单、`xmp.js` | 中 | P1 | ⬜ |
+| 13 | 外接硬盘/SD 只读挂载，XMP 可被 LR/C1 识别 | 库根目录白名单、`xmp.js` | 中 | P1 | ✅ 本轮 |
 
 ## 各项要点
 
@@ -70,9 +70,11 @@
 ### 12. EXIF 时区批量修改
 - 批量偏移 DateTimeOriginal（±N 小时或指定时区），同时 `fs.utimes` 同步文件 mtime（Finder/资源管理器时间一致）。
 
-### 13. 外接盘只读
-- 挂载为只读库根：扫描、预览、打分都允许，**禁止**删除/移动/写回原图；唯一允许的写操作是 XMP sidecar（LR/C1 直接认）。
-- 服务端在文件写路径上统一检查「该路径是否属于只读挂载」。
+### 13. 外接盘只读（✅ 已完成）
+- 设置 → 只读挂载（外接硬盘 / SD 卡）：选目录即加入 `settings.readonlyDirs`，并触发一次扫描入库。
+- 只读目录里的原图：不删、不搬、不覆盖（`writeFileAtomic` 统一拦截编辑/增强/回写；转换覆盖与写入只读目录的副本也被拒绝）；「从库中移除」/去留/相似清理只删库记录，文件原样留在卡上。
+- 唯一允许的写操作：同目录 XMP sidecar（`xmp:Rating` / `xmp:Label` / 标签 / 备注），Lightroom、Capture One 直接读取。
+- 接口：`PUT /api/settings` 的 `readonlyDirs: string[]`；核心在 `lib/readonly.js` + `lib/trash.js` + `library.writeFileAtomic`。
 
 ## 排期建议
 

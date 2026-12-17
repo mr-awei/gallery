@@ -28,6 +28,7 @@ import * as nd from './lib/nondestructive.js';
 import { hiddenImagesClause } from './lib/privacy.js';
 import { identify as magickIdentify, toJpeg as magickToJpeg } from './lib/imagemagick.js';
 import { normalizeMagickFormat } from './lib/convert-formats.js';
+import { assertWritable } from './lib/readonly.js';
 
 const jpegtran = typeof jpegtranPkg === 'string' ? jpegtranPkg : jpegtranPkg.default;
 
@@ -135,6 +136,8 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
  *  3. 临时文件与改名都对常见的瞬时占用做重试。
  */
 export async function writeFileAtomic(target, data, attempts = 5) {
+  // 只读挂载（外接硬盘 / SD 卡）：所有覆盖写原图（编辑、增强、回写）都走这里，统一拦下
+  assertWritable(target);
   const dir = path.dirname(target);
   const tmp = path.join(dir, `.tuku-tmp-${process.pid}-${Date.now()}`);
   try {

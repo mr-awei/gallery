@@ -1,4 +1,5 @@
 import { DEFAULT_STORAGE_DIR } from '../config.js';
+import path from 'node:path';
 import { decryptSecret, encryptSecret } from '../secret.js';
 import { settingsBus } from '../lib/settings-bus.js';
 import { setAutoTune } from '../lib/perf.js';
@@ -117,6 +118,8 @@ export const DEFAULT_SETTINGS = {
   weiboUserAgent: '',
   // 桌面端壁纸库文件夹（软件可直接管理其中的图片）；当前激活库的素材根目录
   storageDir: DEFAULT_STORAGE_DIR,
+  // 只读挂载目录（外接硬盘 / SD 卡）：能看能选片，但不删不改原图，只允许写 XMP sidecar
+  readonlyDirs: [],
   // 文件夹监控：往素材文件夹里丢文件即自动入库（fs.watch 递归监听，2s 防抖）
   watchEnabled: true,
   // 采集收件箱：网页采集 / 上传 / 粘贴 / 手机投送的新素材先标记为「待整理」。
@@ -347,6 +350,17 @@ export function saveSettings(patch) {
     } else {
       next[k] = v;
     }
+  }
+  // 只读挂载目录：去空、去重、转绝对路径（与 lib/readonly.js 的 normalizeReadonlyDirs 同规则）
+  if (Array.isArray(patch.readonlyDirs)) {
+    const dirs = [];
+    for (const item of patch.readonlyDirs) {
+      const s = String(item || '').trim();
+      if (!s) continue;
+      const abs = path.resolve(s);
+      if (!dirs.includes(abs)) dirs.push(abs);
+    }
+    next.readonlyDirs = dirs;
   }
   // 微博 Cookie 保护规则：空串 = 未修改，不能清掉真实凭据；显式清除带 weiboCookieClear
   if (patch.weiboCookieClear) {

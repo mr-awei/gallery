@@ -5137,5 +5137,11 @@
   "kCullSkip": "↓ 跳过",
   "kCullKeep": "→ 留",
   "kCullEntry": "去留",
-  "kCullEntryHint": "逐张滑卡：右滑留进精选，左滑进回收站；结果可一键写 XMP"
+  "kCullEntryHint": "逐张滑卡：右滑留进精选，左滑进回收站；结果可一键写 XMP",
+  "kRoTitle": "只读挂载（外接硬盘 / SD 卡）",
+  "kRoDesc": "这里的素材可以浏览、选片、打分，但不会删除或修改原图；唯一允许的写入是选片结果 XMP（Lightroom / Capture One 直接读取）。「从库中移除」只删图库记录，文件原样留在卡上。",
+  "kRoEmpty": "还没有只读挂载目录。",
+  "kRoAdd": "添加只读目录",
+  "kRoRemove": "移除",
+  "kRoMounted": "已保存只读挂载设置"
 }

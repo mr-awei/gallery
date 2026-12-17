@@ -23,6 +23,7 @@ import { invalidateQuality } from '../quality.js';
 import { computePHash } from '../phash.js';
 import { md5File } from './hash.js';
 import { clearEditHistory } from './undo.js';
+import { isReadonlyPath, READONLY_ERROR } from './readonly.js';
 import * as nd from './nondestructive.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
@@ -309,6 +310,10 @@ export async function convertOne(id, opts) {
   const dir = path.dirname(row.abs_path);
   // 副本可以让用户另选保存位置；覆盖没有这个选项（写回原文件）
   const outDir = opts.mode === 'overwrite' ? null : await resolveOutDir(opts.outDir);
+  // 只读挂载（外接硬盘 / SD 卡）：不覆盖原图，也不往只读目录里写副本
+  if (isReadonlyPath(row.abs_path) || (outDir && isReadonlyPath(outDir))) {
+    throw new Error(opts.mode === 'overwrite' ? READONLY_ERROR : '保存位置位于只读挂载目录，不能写入');
+  }
   // 临时文件必须落在最终目录里：跨盘 rename 会 EXDEV，磁盘检查也要查真正要写的那块盘
   const workDir = outDir || dir;
   // 覆盖模式要额外留一份原文件的空间

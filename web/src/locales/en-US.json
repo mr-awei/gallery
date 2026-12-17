@@ -5137,5 +5137,11 @@
   "kCullSkip": "↓ Skip",
   "kCullKeep": "→ Keep",
   "kCullEntry": "Cull",
-  "kCullEntryHint": "Swipe cards: right to keep (favorites), left to trash; export results to XMP"
+  "kCullEntryHint": "Swipe cards: right to keep (favorites), left to trash; export results to XMP",
+  "kRoTitle": "Read-only mounts (external drives / SD cards)",
+  "kRoDesc": "Files here can be browsed, culled and rated, but originals are never deleted or modified. The only write is the XMP sidecar for culling results (read directly by Lightroom / Capture One). Removing from library only drops the database record; the file stays on the card.",
+  "kRoEmpty": "No read-only mount yet.",
+  "kRoAdd": "Add read-only folder",
+  "kRoRemove": "Remove",
+  "kRoMounted": "Read-only mounts saved"
 }

@@ -17,6 +17,7 @@ import {
   toDTO,
 } from '../library.js';
 import { kindOfPath } from './media-kind.js';
+import { isReadonlyPath } from './readonly.js';
 
 /**
  * 删除前把整行 images 快照塞进回收站：恢复时才能还原全部列（见 restoreFromTrash）。
@@ -114,7 +115,7 @@ function describeFsError(err) {
 
 /**
  * 删除图片。默认策略 trash：把文件移动到应用内回收站（同盘移动，可一键恢复）
- * @returns {Promise<{ok:boolean, error?:string}>}
+ * @returns {Promise<{ok:boolean, error?:string, readonly?:boolean}>}
  */
 export async function removeImage(id, { reason = '' } = {}) {
   const row = getImage(id);
@@ -126,6 +127,21 @@ export async function removeImage(id, { reason = '' } = {}) {
 
   const settings = getSettings();
   const policy = settings.deletePolicy || 'trash';
+  // 只读挂载（外接硬盘 / SD 卡）：原图一律不动，删除 = 只移出图库（unlink），文件留在卡上
+  if (isReadonlyPath(row.abs_path, settings)) {
+    try {
+      withTransaction(() => {
+        db.prepare('DELETE FROM images WHERE id = ?').run(id);
+      });
+    } catch (err) {
+      return { ok: false, error: `删除记录失败：${err.message}` };
+    }
+    removePhash(id);
+    clip.deleteEmbedding(id);
+    instance.forget(id);
+    invalidateQuality(id);
+    return { ok: true, readonly: true };
+  }
   let fileError = null;
   /** 本次搬到回收站后的实际路径：记录删不掉时要能搬回去 */
   let movedTo = null;
@@ -447,7 +463,8 @@ export async function clearLibrary() {
   // 异步搬文件：以前同步 rename 遍历全库，大库清空时整个服务（含界面请求）都卡住
   for (const row of rows) {
     if (gen !== getLibraryGeneration()) await abortForSwitch();
-    const managed = isManagedPath(row.abs_path, settings) && (await exists(row.abs_path));
+    const managed =
+      isManagedPath(row.abs_path, settings) && !isReadonlyPath(row.abs_path, settings) && (await exists(row.abs_path));
     if (managed) {
       const base = path.basename(row.abs_path);
       const trashDir = trashDirFor(row.abs_path);
