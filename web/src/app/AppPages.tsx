@@ -64,6 +64,7 @@ type Props = {
   setLb: Dispatch<SetStateAction<LightboxState>>;
   setStackViewId: Dispatch<SetStateAction<number | null>>;
   setQuickClassifyIds: Dispatch<SetStateAction<number[] | null>>;
+  setCullIds: Dispatch<SetStateAction<number[] | null>>;
   reloadTags: () => void;
   openItem: (item: ImageItem, pool?: ImageItem[], full?: boolean) => void;
   onFiltersChange: (patch: Partial<Filters>) => void;
@@ -115,7 +116,7 @@ export default function AppPages(props: Props) {
     view, viewMode, loadError, stats, filters, effectiveFilters, folderId, folders, items, total,
     hasMore, loading, selected, annotationCounts, dupeCounts, tags, pendingCounts, importProgress,
     missingCount, refreshSeq, refreshing, importing, colWidth, hoverIdRef, activeFolder, activeLibName,
-    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, reloadTags,
+    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, reloadTags,
     openItem, onFiltersChange, loadMore, toggleSelect, clearSelection, selectAll, bulk, openFromGrid,
     toggleFavorite, download, patchItem, deleteFromGrid, changeViewMode, changeColWidth, startCrawl,
     refreshGallery, undoFromGrid, relocateMissing, purgeMissing, addToPlaylist, addToFolder,
@@ -219,6 +220,12 @@ export default function AppPages(props: Props) {
                 : [hoverIdRef.current || items[0]?.id].filter((n): n is number => Number.isFinite(n as number));
               if (!ids.length) return showToast(i18n.t('k968951a3'));
               setQuickClassifyIds(ids);
+            }}
+            onCull={() => {
+              // 有选区过选区，没选区过当前已加载的一屏；逐张决策即时落库，关掉也不丢进度
+              const ids = selected.size ? [...selected] : items.map((it) => it.id);
+              if (!ids.length) return showToast(i18n.t('k968951a3'));
+              setCullIds(ids);
             }}
           />
         )}

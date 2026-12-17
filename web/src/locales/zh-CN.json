@@ -5123,5 +5123,19 @@
   "kRawPairConfirm": "检测到 {{p0}} 对待配对（已配对 {{p1}} 对）。确认合成堆叠？",
   "kRawPairDone": "配对完成：新增 {{p0}} 对（库内共 {{p1}} 对）",
   "kRawPairNone": "没有待配对的 RAW+JPEG",
-  "kRawProtected": "；RAW 原片保护 {{p0}} 张"
+  "kRawProtected": "；RAW 原片保护 {{p0}} 张",
+  "kCullTitle": "去留",
+  "kCullKept": "已留",
+  "kCullDropped": "已去",
+  "kCullClose": "关闭",
+  "kCullLoading": "加载中…",
+  "kCullFinished": "选完了：留 {{p0}} 张 · 去 {{p1}} 张（回收站可恢复）",
+  "kCullXmp": "选片结果写入 XMP",
+  "kCullXmpWriting": "正在写入…",
+  "kCullXmpDone": "已写 {{p0}} 个 sidecar（失败 {{p1}}）",
+  "kCullDrop": "← 去",
+  "kCullSkip": "↓ 跳过",
+  "kCullKeep": "→ 留",
+  "kCullEntry": "去留",
+  "kCullEntryHint": "逐张滑卡：右滑留进精选，左滑进回收站；结果可一键写 XMP"
 }

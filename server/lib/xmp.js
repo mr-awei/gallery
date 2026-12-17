@@ -44,13 +44,16 @@ function unesc(s) {
 function descriptionBlock(meta) {
   const tags = Array.isArray(meta.tags) ? meta.tags.filter((t) => String(t).trim()) : [];
   const rating = Math.max(0, Math.min(5, Math.round(Number(meta.rating) || 0)));
+  // 库内色标是小写英文（red/green…）；Lightroom 认的是首字母大写的 xmp:Label
+  const rawLabel = String(meta.label || '').trim();
+  const label = rawLabel ? rawLabel[0].toUpperCase() + rawLabel.slice(1) : '';
   const title = String(meta.title || '').trim();
   const note = String(meta.note || '').trim();
   const parts = [
     '  <rdf:Description rdf:about=""',
     '    xmlns:dc="http://purl.org/dc/elements/1.1/"',
     '    xmlns:xmp="http://ns.adobe.com/xap/1.0/"',
-    `    xmp:Rating="${rating}">`,
+    `    xmp:Rating="${rating}"${label ? ` xmp:Label="${esc(label)}"` : ''}>`,
   ];
   if (title) {
     parts.push(`   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">${esc(title)}</rdf:li></rdf:Alt></dc:title>`);
@@ -86,7 +89,7 @@ export function buildXmp(meta) {
 /**
  * 写 sidecar。
  * @param {string} absPath 原图绝对路径
- * @param {{title?:string, tags?:string[], rating?:number, note?:string}} meta
+ * @param {{title?:string, tags?:string[], rating?:number, note?:string, label?:string}} meta
  * @returns {{ok:boolean, path:string, merged?:boolean, error?:string}}
  */
 export function writeSidecar(absPath, meta) {

@@ -5,6 +5,7 @@ import BatchCreateDialog from '../components/BatchCreateDialog';
 import BookmarkDialog from '../components/BookmarkDialog';
 import CommandPalette, { type PaletteCommand } from '../components/CommandPalette';
 import CreateLibraryDialog from '../components/CreateLibraryDialog';
+import CullDeck from '../components/CullDeck';
 import DeleteReasonDialog from '../components/DeleteReasonDialog';
 import DialogHost from '../components/Dialogs';
 import EnhanceProgress from '../components/EnhanceProgress';
@@ -133,7 +134,7 @@ export default function AppDialogs(props: Props) {
   const {
     shareOpen, setShareOpen, tagEdit, setTagEdit, appearanceFolderId, setAppearanceFolderId,
     batchCreate, setBatchCreate, quickClassifyIds, setQuickClassifyIds, stackViewId, setStackViewId,
-    helpOpen, setHelpOpen,
+    helpOpen, setHelpOpen, cullIds, setCullIds,
   } = dialogs;
 
   return (
@@ -455,6 +456,20 @@ export default function AppDialogs(props: Props) {
           onTags={(r) => {
             setTags(r.tags);
             setTagGroups(r.groups);
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {cullIds && cullIds.length > 0 && (
+        <CullDeck
+          ids={cullIds}
+          onClose={() => setCullIds(null)}
+          onDone={() => {
+            setSelected(new Set());
+            pageRef.current = 1;
+            load(1, true);
+            refreshStats();
           }}
           onToast={showToast}
         />

@@ -48,6 +48,12 @@ export const curateAPI = {
       applied: number;
       failures: { rawId: number; jpegId: number; error: string }[];
     }>('/api/pairs/raw/auto', { method: 'POST', body: JSON.stringify({ apply }) }),
+  /** 选片结果一键写 XMP sidecar（评分/色标/标签/备注），Lightroom / Capture One 直接读 */
+  writeXmp: (ids: number[]) =>
+    request<{ ok: boolean; written: number; failed: { id: number; error: string }[] }>('/api/selection/xmp', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   resolveSimilar: (keepId: number, removeIds: number[]) =>
     request<{
       ok: boolean;

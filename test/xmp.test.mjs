@@ -90,3 +90,10 @@ test('空标签不写空 rdf:li', () => {
   assert.equal((xml.match(/<rdf:li[^>]*>/g) || []).length, 1);
   assert.ok(xml.includes('xmp:Rating="5"'), '评分上限钳到 5');
 });
+
+test('色标写成 Lightroom 认的 xmp:Label（首字母大写），无色标不写该属性', () => {
+  const xml = buildXmp({ rating: 3, label: 'green' });
+  assert.ok(xml.includes('xmp:Label="Green"'));
+  assert.ok(xml.includes('xmp:Rating="3"'));
+  assert.ok(!buildXmp({ rating: 3 }).includes('xmp:Label'), '没色标时不写空 Label');
+});

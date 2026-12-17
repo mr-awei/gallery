@@ -8,6 +8,7 @@ import * as lib from '../library.js';
 import { md5File } from '../lib/hash.js';
 import { logOp } from '../oplog.js';
 import { splitRawProtection } from '../lib/raw-pairs.js';
+import { writeSidecar } from '../lib/xmp.js';
 
 /**
  * 批量重命名模板：{name} {keyword} {source} {date} {index} {width} {height} {ext}
@@ -257,6 +258,37 @@ export function register(app, ctx) {
       res.json({ ok: failed.length === 0, removed: removedIds.length, failed, keepId, protected: keptRaw });
     })
   );
+
+  /* ------------------------------ 选片结果写 XMP ------------------------------ */
+  /**
+   * 一键把选片结果（评分 / 色标 / 标签 / 备注）写进 XMP sidecar。
+   * Lightroom / Capture One 直接读取同目录的 .xmp，不用在 TuKu 里再导一遍。
+   * 单张编辑时本就会自动写（app.js PATCH），这里服务「选完一批再统一写」的场景。
+   */
+  app.post('/api/selection/xmp', (req, res) => {
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : [])
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    let written = 0;
+    const failed = [];
+    for (const id of ids.slice(0, 5000)) {
+      const row = lib.getImage(id);
+      if (!row || !row.abs_path) {
+        failed.push({ id, error: '素材不存在' });
+        continue;
+      }
+      const r = writeSidecar(row.abs_path, {
+        title: row.title,
+        tags: String(row.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+        rating: row.rating,
+        note: row.note,
+        label: row.color_label,
+      });
+      if (r.ok) written++;
+      else failed.push({ id, error: r.error || '写入失败' });
+    }
+    res.json({ ok: failed.length === 0, written, failed });
+  });
 
   /* ------------------------------- 批量重命名 ------------------------------- */
 

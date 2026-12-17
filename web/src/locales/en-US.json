@@ -5123,5 +5123,19 @@
   "kRawPairConfirm": "Found {{p0}} pairs to stack ({{p1}} already paired). Proceed?",
   "kRawPairDone": "Paired {{p0}} (total {{p1}} pairs)",
   "kRawPairNone": "No RAW+JPEG pairs to stack",
-  "kRawProtected": "; {{p0}} RAW originals protected"
+  "kRawProtected": "; {{p0}} RAW originals protected",
+  "kCullTitle": "Cull",
+  "kCullKept": "Kept",
+  "kCullDropped": "Dropped",
+  "kCullClose": "Close",
+  "kCullLoading": "Loading…",
+  "kCullFinished": "Done: {{p0}} kept, {{p1}} dropped (trash is recoverable)",
+  "kCullXmp": "Write results to XMP",
+  "kCullXmpWriting": "Writing…",
+  "kCullXmpDone": "Wrote {{p0}} sidecars ({{p1}} failed)",
+  "kCullDrop": "← Drop",
+  "kCullSkip": "↓ Skip",
+  "kCullKeep": "→ Keep",
+  "kCullEntry": "Cull",
+  "kCullEntryHint": "Swipe cards: right to keep (favorites), left to trash; export results to XMP"
 }

@@ -112,6 +112,8 @@ interface Props {
   onStackSelected?: () => void;
   /** 批量条「快速分类」/ F 键：放进文件夹 + 追加标签 */
   onQuickClassify?: () => void;
+  /** 去留滑卡：逐张决策（留=精选 / 去=回收站） */
+  onCull?: () => void;
   /** 把拖来的图叠到某张上（目标是组主则并入该组，否则两张成组） */
   onStackDrop?: (dragIds: number[], target: ImageItem) => void;
   /** 文件夹收纳视图需要的当前层级文件夹树 */
@@ -724,6 +726,13 @@ function Gallery(props: Props) {
       hint: i18n.t('keb9cbf23'),
       show: !!props.onQuickClassify,
       run: () => props.onQuickClassify?.(),
+    },
+    {
+      key: 'cull',
+      label: i18n.t('kCullEntry'),
+      title: i18n.t('kCullEntryHint'),
+      show: !!props.onCull,
+      run: () => props.onCull?.(),
     },
     {
       key: 'stack',

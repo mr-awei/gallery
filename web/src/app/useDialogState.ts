@@ -13,6 +13,8 @@ export function useDialogState() {
   const [appearanceFolderId, setAppearanceFolderId] = useState<number | null>(null);
   const [batchCreate, setBatchCreate] = useState<{ mode: 'folder' | 'tag'; parentId: number | null } | null>(null);
   const [quickClassifyIds, setQuickClassifyIds] = useState<number[] | null>(null);
+  /** 去留滑卡：待逐张决策的素材 id 队列 */
+  const [cullIds, setCullIds] = useState<number[] | null>(null);
   const [stackViewId, setStackViewId] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -27,6 +29,8 @@ export function useDialogState() {
     setBatchCreate,
     quickClassifyIds,
     setQuickClassifyIds,
+    cullIds,
+    setCullIds,
     stackViewId,
     setStackViewId,
     helpOpen,
