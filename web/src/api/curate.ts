@@ -3,7 +3,7 @@
  * 由 api.ts 组合成单一的 `api` 对象对外暴露（调用点不需要改 import）。
  */
 import { BASE, getApiToken, request } from './core';
-import type { AnnotationItem, DupeGroup, ImageComment, TagNode, Filters, ImageItem, SimilarGroups } from '../types';
+import type { AnnotationItem, DupeGroup, ImageComment, TagNode, Filters, ImageItem, SimilarGroups, TripDetail, TripGeoSuggestion } from '../types';
 
 export const curateAPI = {
   // 整理：相似图审查 / 主色补算 / AI 打标
@@ -292,6 +292,28 @@ export const curateAPI = {
     request<{ ok: boolean; total: number; items: { id: number; title: string; takenAt: string }[] }>(
       `/api/images/no-geo?limit=${limit}`
     ),
+  /** 行程档案（#10）：每天一行的索引 */
+  trips: () =>
+    request<{
+      ok: boolean;
+      trips: { day: string; n: number; geo: number; hi: number; startAt: string; endAt: string; coverId: number; title: string; hasStory: boolean }[];
+    }>('/api/trips'),
+  /** 行程档案：某天详情 + 无 GPS 照片的补齐建议 */
+  tripDetail: (day: string) => request<{ ok: boolean } & TripDetail & { suggestions: TripGeoSuggestion[] }>(`/api/trips/${day}`),
+  /** 行程档案：保存标题 / 游记 / 高光照片 */
+  tripSave: (day: string, patch: { title?: string; story?: string; highlights?: number[] }) =>
+    request<{ ok: boolean } & TripDetail>(`/api/trips/${day}`, { method: 'PUT', body: JSON.stringify(patch) }),
+  /** 行程档案：本地 AI 写游记（未配置 AI 走本地模板），写完自动保存 */
+  tripStory: (day: string) =>
+    request<{ ok: boolean; story: string; source: 'ai' | 'local'; detail: TripDetail }>(`/api/trips/${day}/story`, {
+      method: 'POST',
+    }),
+  /** 行程档案：采用 GPS 补齐建议 */
+  tripApplyGeo: (day: string, items: { id: number; lat: number; lon: number }[]) =>
+    request<{ ok: boolean; updated: number; suggestions: TripGeoSuggestion[] }>(`/api/trips/${day}/geo/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
   /** 从 XMP sidecar 拉回元数据（用 Lightroom / digiKam 改完标签再拷回来时用） */
   maintenanceXmpImport: (limit = 500, beforeId = 0) =>
     request<{ ok: boolean; scanned: number; updated: number; nextBeforeId: number }>('/api/maintenance/xmp-import', {

@@ -191,6 +191,18 @@ CREATE TABLE IF NOT EXISTS image_scores (
 );
 CREATE INDEX IF NOT EXISTS idx_image_scores_recommend ON image_scores(recommend);
 
+-- 行程档案（#10）：每天一条，标题 / 本地 AI 游记 / 高光照片 id 列表。
+-- 路线、照片书、GPS 统计都从 images 现算，这里只存用户/AI 写下来的文字与挑选结果。
+CREATE TABLE IF NOT EXISTS trips (
+  day TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  story TEXT NOT NULL DEFAULT '',
+  highlights TEXT NOT NULL DEFAULT '',
+  distance_m REAL NOT NULL DEFAULT 0,
+  photo_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS wallpaper_fit (
   image_id INTEGER PRIMARY KEY,
   score INTEGER NOT NULL DEFAULT 60,

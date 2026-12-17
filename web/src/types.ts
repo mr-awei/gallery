@@ -1578,3 +1578,50 @@ export interface TimelineSummary {
   pending: number;
   lastBackfill?: { id: number; status: string; progress: number; message: string; done: number; total: number } | null;
 }
+
+/** 行程档案（#10）：当天一张照片（照片书条目） */
+export interface TripPhoto {
+  id: number;
+  title: string;
+  takenAt: string;
+  lat: number | null;
+  lon: number | null;
+  rating: number;
+  favorite: number;
+  width: number;
+  height: number;
+  pickOverall: number | null;
+  pickRecommend: number | null;
+}
+
+/** 行程档案（#10）：某天详情（/api/trips/:day） */
+export interface TripDetail {
+  day: string;
+  title: string;
+  story: string;
+  photos: TripPhoto[];
+  highlights: number[];
+  stats: {
+    count: number;
+    geoCount: number;
+    distanceM: number;
+    startAt: string;
+    endAt: string;
+    start: { lat: number; lon: number } | null;
+    end: { lat: number; lon: number } | null;
+  };
+}
+
+/** 行程档案（#10）：无 GPS 照片的补齐建议（按前后拍摄时间插值 + 附近常拍点） */
+export interface TripGeoSuggestion {
+  id: number;
+  title: string;
+  takenAt: string;
+  lat: number;
+  lon: number;
+  basis: 'prev' | 'next' | 'interp';
+  prevAt: string;
+  nextAt: string;
+  anchorTitle: string;
+  spot: { lat: number; lon: number; n: number };
+}

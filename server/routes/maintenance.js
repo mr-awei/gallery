@@ -20,6 +20,15 @@ import { cleanOrphans, scanOrphans } from '../lib/integrity.js';
 import { checkForeignKeys, foreignKeyStatus } from '../db/foreign-keys.js';
 import { readSidecar } from '../lib/xmp.js';
 import { parseExif } from '../lib/exif.js';
+import {
+  applyTripGeo,
+  generateTripStory,
+  getTripDetail,
+  isDay,
+  listTripDays,
+  saveTrip,
+  suggestTripGeo,
+} from '../lib/trips.js';
 
 function dbFilePath() {
   try {
@@ -381,6 +390,51 @@ export function register(app, ctx) {
       }
       const remain = Number(db.prepare('SELECT COUNT(*) AS n FROM images WHERE gps_checked = 0').get()?.n || 0);
       res.json({ ok: true, scanned: rows.length, found, remain });
+    })
+  );
+
+  /* ------------------------------ 行程档案（#10） ------------------------------ */
+  // 每天一行：张数 / GPS 数 / 起止时间 / 已存标题与游记状态
+  app.get('/api/trips', (_req, res) => {
+    res.json({ ok: true, trips: listTripDays() });
+  });
+
+  // 当天详情：照片书 + 路线统计 + 高光 + 无 GPS 照片的补齐建议（只建议不落库）
+  app.get('/api/trips/:day', (req, res) => {
+    const day = String(req.params.day || '');
+    if (!isDay(day)) return res.status(400).json({ ok: false, error: '日期格式应为 YYYY-MM-DD' });
+    res.json({ ok: true, ...getTripDetail(day), suggestions: suggestTripGeo(day) });
+  });
+
+  // 保存标题 / 游记正文 / 高光照片（未传字段保持原值）
+  app.put(
+    '/api/trips/:day',
+    asyncRoute(async (req, res) => {
+      const day = String(req.params.day || '');
+      if (!isDay(day)) return res.status(400).json({ ok: false, error: '日期格式应为 YYYY-MM-DD' });
+      const detail = saveTrip(day, req.body || {});
+      res.json({ ok: true, ...detail });
+    })
+  );
+
+  // 本地 AI 写游记（配置了可用 AI 走模型，否则本地模板）；写完自动保存
+  app.post(
+    '/api/trips/:day/story',
+    asyncRoute(async (req, res) => {
+      const day = String(req.params.day || '');
+      if (!isDay(day)) return res.status(400).json({ ok: false, error: '日期格式应为 YYYY-MM-DD' });
+      const r = await generateTripStory(day);
+      res.json({ ok: true, ...r, detail: getTripDetail(day) });
+    })
+  );
+
+  // 采用 GPS 补齐建议：body { items: [{ id, lat, lon }] }
+  app.post(
+    '/api/trips/:day/geo/apply',
+    asyncRoute(async (req, res) => {
+      const day = String(req.params.day || '');
+      if (!isDay(day)) return res.status(400).json({ ok: false, error: '日期格式应为 YYYY-MM-DD' });
+      res.json({ ...applyTripGeo(req.body?.items), suggestions: suggestTripGeo(day) });
     })
   );
 

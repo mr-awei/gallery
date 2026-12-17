@@ -15,7 +15,7 @@
 | 7 | 选片台（星级色标 + AI 评估 + 一键写 XMP） | `xmp.js`（已支持 sidecar 读写）、`image_scores` | 中 | P1 | ✅ 本轮 |
 | 8 | 去留（探探式滑卡：右留左去） | 回收站 `trash.js`、精选收藏 | 中 | P1 | ✅ 本轮 |
 | 9 | 足迹地图拖放 + 徒步回放（倍速） | `Places.tsx` 离线世界图、GPS 解析、rAF 插值 | 中 | P2 | ✅ 本轮 |
-| 10 | 行程档案（每日路线/游记/无GPS补点） | GPS 解析、本地 AI（`ai.js`）、地点三级数据 | 高 | P2 | ⬜ |
+| 10 | 行程档案（每日路线/游记/无GPS补点） | GPS 解析、本地 AI（`ai.js`）、`trips` 表 | 高 | P2 | ✅ 本轮 |
 | 11 | 3D 回忆地图（地球 ↔ 街道级） | 离线瓦片或矢量球体渲染 | 很高 | P3 | ⬜ |
 | 12 | 批量改 EXIF 时区 + 同步文件时间 | `exif.js` 解析、原字节改写（不重编码） | 中 | P2 | ✅ 本轮 |
 | 13 | 外接硬盘/SD 只读挂载，XMP 可被 LR/C1 识别 | 库根目录白名单、`xmp.js` | 中 | P1 | ✅ 本轮 |
@@ -91,9 +91,17 @@
 - 唯一允许的写操作：同目录 XMP sidecar（`xmp:Rating` / `xmp:Label` / 标签 / 备注），Lightroom、Capture One 直接读取。
 - 接口：`PUT /api/settings` 的 `readonlyDirs: string[]`；核心在 `lib/readonly.js` + `lib/trash.js` + `library.writeFileAtomic`。
 
+### 10. 行程档案（✅ 已完成）
+- **按天归档**（`server/lib/trips.js` + `trips` 表：`day` 主键、标题、游记、高光 id 列表、里程、张数）：每天一行，路线与统计从 `images` 的 `taken_at/gps_lat/gps_lon` 现算——照片数、有 GPS 数、按拍摄顺序连线的球面里程、起止时刻与起终点。
+- **照片书**：当天全部照片按时间排成缩略图墙，点击切换高光（★）；未手动选过时按 星级 → 离线 AI 推荐 → 综合分 → 收藏 自动挑前 6 张；「保存」一次写回标题 / 正文 / 高光选择。
+- **本地 AI 写游记**：`POST /api/trips/:day/story` 先看 `aiStatus().ready`，可用就走 `ai.chat`（只喂当天张数、里程、起止时间、高光时刻等事实，禁止编地名），未配置或失败自动降级为确定性本地模板 `localStory()`（离线照样出稿），写完即存库，返回 `source: 'ai' | 'local'` 并提示用户。
+- **无 GPS 照片补点推荐**（`suggestTripGeo`）：对当天缺 GPS 的照片，找时间上最近的前、后两张带 GPS 照片（各 ≤12 小时内才给），按拍摄时间线性插值经纬度，标出依据（「介于 10:05 与 10:40 之间」/「沿用前一站」/「沿用后一站」）；同时给出**附近常拍点**（以时间锚点坐标聚到 0.05°≈5km 的已有 GPS 照片数）作为景点/热度参考。**只建议不落库**，点「采用 / 全部采用」才 `POST /api/trips/:day/geo/apply` 写库内坐标（`gps_checked=1`，不动原图 EXIF 字节），成功后同页地图 / 待定位列表 / 回放同步刷新。地图拖放手动落点沿用 #9。
+- **界面**：`components/TripDiary.tsx` 挂在地图页（`pages/Places.tsx`）足迹回放下方：日期下拉、标题输入、统计条、照片书、游记 textarea + 「本地 AI 写游记」「保存」、GPS 补齐推荐列表。
+- 接口：`GET /api/trips`、`GET /api/trips/:day`、`PUT /api/trips/:day`、`POST /api/trips/:day/story`、`POST /api/trips/:day/geo/apply`；单测 `test/trips.test.mjs` 6 项。
+
 ## 排期建议
 
 - **P0（立即可做）**：#1 已完成；#2、#3 同属「配对与保护」，一个版本内做完。
 - **P1（专业选片子系统）**：#5 #6 #7 #8 #13 共享「选片台」界面与打分管线，建议作为一个大版本主题。
-- **P2（地图与元数据）**：#9 #10 #12。
-- **P3（展示型）**：#11，单独排期。
+- **P2（地图与元数据）**：#9 #10 #12（均已完成）。
+- **P3（展示型）**：#11 待做，单独排期。

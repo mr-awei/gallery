@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import TrackPlayer, { type TrackPoint } from '../components/TrackPlayer';
+import TripDiary from '../components/TripDiary';
 import i18n from '../i18n';
 
 /**
@@ -398,6 +399,8 @@ export default function Places({ onToast, onOpenPlace }: Props) {
         </div>
         {trackLoading ? <div className="hint">{i18n.t('k8b5015f0')}</div> : <TrackPlayer points={track} />}
       </div>
+
+      <TripDiary onToast={onToast} onGeoChanged={() => { void load(); loadNoGeo(); loadDays(); }} />
     </div>
   );
 }
