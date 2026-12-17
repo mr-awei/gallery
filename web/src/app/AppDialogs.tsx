@@ -6,6 +6,7 @@ import BookmarkDialog from '../components/BookmarkDialog';
 import CommandPalette, { type PaletteCommand } from '../components/CommandPalette';
 import CreateLibraryDialog from '../components/CreateLibraryDialog';
 import CullDeck from '../components/CullDeck';
+import CullTable from '../components/CullTable';
 import ExifShiftDialog from '../components/ExifShiftDialog';
 import ProPickView from '../components/ProPickView';
 import DeleteReasonDialog from '../components/DeleteReasonDialog';
@@ -136,7 +137,7 @@ export default function AppDialogs(props: Props) {
   const {
     shareOpen, setShareOpen, tagEdit, setTagEdit, appearanceFolderId, setAppearanceFolderId,
     batchCreate, setBatchCreate, quickClassifyIds, setQuickClassifyIds, stackViewId, setStackViewId,
-    helpOpen, setHelpOpen, cullIds, setCullIds, exifShiftIds, setExifShiftIds, proPickIds, setProPickIds,
+    helpOpen, setHelpOpen, cullIds, setCullIds, exifShiftIds, setExifShiftIds, proPickIds, setProPickIds, cullTableIds, setCullTableIds,
   } = dialogs;
 
   return (
@@ -480,6 +481,20 @@ export default function AppDialogs(props: Props) {
         <CullDeck
           ids={cullIds}
           onClose={() => setCullIds(null)}
+          onDone={() => {
+            setSelected(new Set());
+            pageRef.current = 1;
+            load(1, true);
+            refreshStats();
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {cullTableIds && cullTableIds.length > 0 && (
+        <CullTable
+          ids={cullTableIds}
+          onClose={() => setCullTableIds(null)}
           onDone={() => {
             setSelected(new Set());
             pageRef.current = 1;

@@ -67,6 +67,7 @@ type Props = {
   setCullIds: Dispatch<SetStateAction<number[] | null>>;
   setExifShiftIds: Dispatch<SetStateAction<number[] | null>>;
   setProPickIds: Dispatch<SetStateAction<number[] | null>>;
+  setCullTableIds: Dispatch<SetStateAction<number[] | null>>;
   reloadTags: () => void;
   openItem: (item: ImageItem, pool?: ImageItem[], full?: boolean) => void;
   onFiltersChange: (patch: Partial<Filters>) => void;
@@ -118,7 +119,7 @@ export default function AppPages(props: Props) {
     view, viewMode, loadError, stats, filters, effectiveFilters, folderId, folders, items, total,
     hasMore, loading, selected, annotationCounts, dupeCounts, tags, pendingCounts, importProgress,
     missingCount, refreshSeq, refreshing, importing, colWidth, hoverIdRef, activeFolder, activeLibName,
-    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, reloadTags,
+    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, setCullTableIds, reloadTags,
     openItem, onFiltersChange, loadMore, toggleSelect, clearSelection, selectAll, bulk, openFromGrid,
     toggleFavorite, download, patchItem, deleteFromGrid, changeViewMode, changeColWidth, startCrawl,
     refreshGallery, undoFromGrid, relocateMissing, purgeMissing, addToPlaylist, addToFolder,
@@ -238,6 +239,12 @@ export default function AppPages(props: Props) {
               const ids = selected.size ? [...selected] : items.map((it) => it.id);
               if (ids.length < 2) return showToast(i18n.t('kProNeedTwo'));
               setProPickIds(ids);
+            }}
+            onCullTable={() => {
+              // 选片台：有选区过选区，没选区过当前已加载的一屏
+              const ids = selected.size ? [...selected] : items.map((it) => it.id);
+              if (!ids.length) return showToast(i18n.t('k968951a3'));
+              setCullTableIds(ids);
             }}
           />
         )}

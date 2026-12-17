@@ -19,6 +19,8 @@ export function useDialogState() {
   const [exifShiftIds, setExifShiftIds] = useState<number[] | null>(null);
   /** 专业选片：参考图 + 候选并排对比的素材 id 队列 */
   const [proPickIds, setProPickIds] = useState<number[] | null>(null);
+  /** 选片台：大图 + 胶片条拖选 + AI 评估面板的素材 id 队列 */
+  const [cullTableIds, setCullTableIds] = useState<number[] | null>(null);
   const [stackViewId, setStackViewId] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -39,6 +41,8 @@ export function useDialogState() {
     setExifShiftIds,
     proPickIds,
     setProPickIds,
+    cullTableIds,
+    setCullTableIds,
     stackViewId,
     setStackViewId,
     helpOpen,

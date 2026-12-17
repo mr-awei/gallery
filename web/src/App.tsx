@@ -504,6 +504,7 @@ export default function App() {
               setCullIds={dialogs.setCullIds}
               setExifShiftIds={dialogs.setExifShiftIds}
               setProPickIds={dialogs.setProPickIds}
+              setCullTableIds={dialogs.setCullTableIds}
               reloadTags={reloadTags}
               openItem={openItem}
               onFiltersChange={onFiltersChange}

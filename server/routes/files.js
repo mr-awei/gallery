@@ -17,6 +17,7 @@ import {
 } from '../lib/preview-queue.js';
 import { queueThumb, trySyncThumb } from '../lib/thumb-queue.js';
 import { hiddenImagesClause } from '../lib/privacy.js';
+import { attachPickInfo } from '../lib/photo-score.js';
 
 /** 打包导出时允许的转码格式（空 = 保持原文件不动） */
 const ZIP_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif']);
@@ -172,7 +173,7 @@ export function register(app, ctx) {
         );
       }
       const byId = new Map(rows.map((r) => [r.id, r]));
-      res.json({ items: ids.map((id) => byId.get(id)).filter(Boolean).map((r) => lib.toDTO(r)) });
+      res.json({ items: attachPickInfo(ids.map((id) => byId.get(id)).filter(Boolean).map((r) => lib.toDTO(r))) });
     })
   );
 
