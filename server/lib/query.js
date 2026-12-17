@@ -374,6 +374,14 @@ export function buildImageFilter(query = {}, { colorTable = '' } = {}) {
     params.push(minRating);
   }
 
+  // 推荐标（离线 AI 评分绿标）：有标 / 无标（含未评分与已评分但不推荐）
+  const recommend = String(query.recommend || '');
+  if (recommend === 'yes') {
+    where.push('EXISTS (SELECT 1 FROM image_scores s WHERE s.image_id = images.id AND s.recommend = 1)');
+  } else if (recommend === 'no') {
+    where.push('NOT EXISTS (SELECT 1 FROM image_scores s WHERE s.image_id = images.id AND s.recommend = 1)');
+  }
+
   // 上界：rating:<=2 这类「找差图来重做」的用法
   const maxRating = Number(query.maxRating) || 0;
   if (maxRating > 0) {

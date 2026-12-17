@@ -390,6 +390,12 @@ export default function FilterBar({
       .join('、');
     chips.push({ label: `${i18n.t('k7c3f1b03')} · ${names}`, clear: () => onChange({ colorLabel: '' }) });
   }
+  if (filters.recommend) {
+    chips.push({
+      label: i18n.t(filters.recommend === 'yes' ? 'kRecommendYes' : 'kRecommendNo'),
+      clear: () => onChange({ recommend: '' }),
+    });
+  }
 
   const resetAll = () =>
     onChange({
@@ -405,6 +411,7 @@ export default function FilterBar({
       pending: '',
       bbox: '',
       colorLabel: '',
+      recommend: '',
     });
 
   return (
@@ -616,6 +623,28 @@ export default function FilterBar({
               title={n === 0 ? i18n.t('ke10ea519') : i18n.t('k74a013fe', { p0: n })}
             >
               {n === 0 ? i18n.t('k8441b348') : `${'★'.repeat(n)}+`}
+            </button>
+          ))}
+        </Drop>
+
+        <Drop
+          label={i18n.t('kRecommendFilter')}
+          active={!!filters.recommend}
+          open={openKey === 'recommend'}
+          onToggle={() => toggleDrop('recommend')}
+        >
+          {([
+            { v: '' as const, label: i18n.t('ka8b0c204') },
+            { v: 'yes' as const, label: i18n.t('kRecommendYes') },
+            { v: 'no' as const, label: i18n.t('kRecommendNo') },
+          ]).map(({ v, label }) => (
+            <button
+              key={v || 'all'}
+              className={`chip${(filters.recommend || '') === v ? ' active' : ''}`}
+              title={v === 'yes' ? i18n.t('kRecommendYesHint') : v === 'no' ? i18n.t('kRecommendNoHint') : undefined}
+              onClick={() => onChange({ recommend: v })}
+            >
+              {label}
             </button>
           ))}
         </Drop>

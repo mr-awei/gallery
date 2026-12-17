@@ -43,6 +43,7 @@ export const DEFAULT_FILTERS: Filters = {
   colorTol: 48,
   bbox: '',
   colorLabel: '',
+  recommend: '',
 };
 
 /** 参与 URL 的筛选字段（数组用逗号连接，默认值不写入） */
@@ -62,6 +63,7 @@ const FILTER_KEYS = [
   'kind',
   'pending',
   'colorLabel',
+  'recommend',
   // 地图框选也进 URL：把「某个地点的照片」发出去，对方打开就是那块地图
   'bbox',
 ] as const;
@@ -101,6 +103,7 @@ export function parseRoute(search: string): RouteState {
     colorTol: Number(p.get('colorTol')) || d.colorTol,
     bbox: p.get('bbox') || '',
     colorLabel: p.get('colorLabel') || '',
+    recommend: (p.get('recommend') === 'yes' || p.get('recommend') === 'no') ? p.get('recommend') as 'yes' | 'no' : '',
   };
   const kind = p.get('kind');
   if (kind) filters.kind = kind;

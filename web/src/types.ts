@@ -319,6 +319,8 @@ export interface Filters {
   pending?: '' | 'inbox' | 'noFolder' | 'noTags' | 'noRating';
   /** 颜色旗标筛选：逗号分隔 red/orange/... */
   colorLabel?: string;
+  /** 推荐标筛选（绿标）：yes 有 / no 没有 / 空 = 全部 */
+  recommend?: '' | 'yes' | 'no';
   /** 地图框选：minLat,minLon,maxLat,maxLon（地点视图点某个地方时写入） */
   bbox?: string;
 }
