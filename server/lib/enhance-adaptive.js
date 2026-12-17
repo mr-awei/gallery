@@ -134,14 +134,19 @@ export function buildCandidates({
   baseSharpen = 0,
 } = {}) {
   const fallbackBase = planFinish({ kind, metrics }).sharpen;
-  // 显式模型（柔和/细节强化等）只作为风格先验，不再直接决定最终强度；
-  // AI 超分产物通常更平滑，给一点锐化先验补偿。
-  const prior =
-    Number(baseSharpen) > 0
-      ? Number(baseSharpen)
-      : mode === 'ai'
-        ? fallbackBase * 1.15
-        : fallbackBase;
+  // 显式模型风格只作为先验之一；同时混入这张图的实测退化（lapVar 越低越软）和产物类型，
+  // 避免风格先验把候选区间锁死（例如选了柔和档就永远只给很弱的锐化，8K 成片发软也补不回来）。
+  const stylePrior = Number(baseSharpen) > 0 ? Number(baseSharpen) : 0;
+  const modeFactor = mode === 'ai' ? 1.18 : mode === 'transformer' ? 1.12 : mode === 'repair' ? 1.06 : 1;
+  const lap = Number(metrics.lapVar);
+  let sharpFactor = 1;
+  if (Number.isFinite(lap)) {
+    if (lap < 60) sharpFactor = 1.35;
+    else if (lap < 120) sharpFactor = 1.2;
+    else if (lap > 500) sharpFactor = 0.78;
+    else if (lap > 300) sharpFactor = 0.88;
+  }
+  const measuredPrior = clamp(fallbackBase * sharpFactor * modeFactor, 0.12, 1.8);
   const maxByKind = {
     document: 0.55,
     anime: 1.25,
@@ -156,11 +161,22 @@ export function buildCandidates({
   const flatFactor = Number(metrics.flat) > 0.7 ? 0.85 : 1;
   const hi = Math.min(1.75, maxByKind * flatFactor);
   const lo = kind === 'document' ? 0.12 : 0.15;
-  // 扩大搜索范围：高倍放大产物/极软图需要更强锐化，清晰图则由评分自然淘汰高值
-  const rawSharpen = [prior * 0.45, prior * 0.7, prior * 0.95, prior * 1.2, prior * 1.5];
-  const sharpens = [...new Set(
-    rawSharpen.map((v) => round2(clamp(v, lo, hi)))
-  )];
+  // 风格先验与实测先验融合；文档类仍保持硬上限（避免文字白边）
+  const prior = clamp(
+    stylePrior > 0 ? stylePrior * 0.45 + measuredPrior * 0.55 : measuredPrior,
+    lo,
+    hi
+  );
+  // 6 档候选 + 评分搜索：低倍率/清晰图与高倍率/极软图都能覆盖，再由 1:1 成片预览定夺
+  const rawSharpen = [
+    prior * 0.45,
+    prior * 0.7,
+    prior * 0.9,
+    prior * 1.1,
+    prior * 1.35,
+    Math.min(hi, Math.max(prior * 1.6, measuredPrior * 1.25)),
+  ];
+  const sharpens = [...new Set(rawSharpen.map((v) => round2(clamp(v, lo, hi))))];
 
   const noise = Number(metrics.noise) || 0;
   let denoises = [''];
@@ -401,17 +417,52 @@ export async function tuneAdaptiveFinish({
       }));
     }
     const picked = await pickAdaptiveFinish(gray, width, height, candidates, { baseStats: stats, signal });
+    // 细搜：在粗选锐化值附近做连续微调（±5%/±10%），避免不同软硬程度的成片落到同一档位
+    let best = picked;
+    const kindForCap = kind || 'other';
+    const cap = {
+      document: 0.5,
+      anime: 1.25,
+      person: 1.2,
+      landscape: 1.6,
+      product: 1.45,
+      food: 1.35,
+      animal: 1.4,
+      architecture: 1.55,
+      other: 1.55,
+    }[kindForCap] ?? 1.45;
+    const fineCap = cap * (Number(merged.flat) > 0.7 ? 0.85 : 1);
+    const fine = [...new Set(
+      [0.9, 0.95, 1.05, 1.1].map((f) =>
+        round2(clamp(picked.sharpen * f, kindForCap === 'document' ? 0.12 : 0.15, fineCap))
+      )
+    )].filter((v) => v !== picked.sharpen);
+    for (const sharpen of fine) {
+      signal?.throwIfAborted?.();
+      const cand = { sharpen, clahe: picked.clahe, denoise: picked.denoise };
+      const out = await renderGrayCandidate(gray, width, height, cand);
+      const outStats = analyzeGray(out, width, height);
+      const score = round2(
+        scoreCandidate(gray, out, width, height, stats, outStats, cand)
+      );
+      picked.trail.push({ ...cand, score, lapVar: outStats.lapVar, noise: outStats.noise });
+      if (score > best.score) {
+        best = { ...picked, sharpen, clahe: picked.clahe, denoise: picked.denoise, score, outStats };
+      }
+    }
     const parts = [];
     parts.push(`预览实测：清晰度 ${stats.lapVar}，噪声 ${stats.noise}，动态范围 ${stats.contrast}`);
-    parts.push(`选中：锐化 ${picked.sharpen}${picked.denoise ? ` / 去噪 ${picked.denoise}` : ''}${picked.clahe ? ` / 局部对比 ${picked.clahe}` : ''}`);
+    parts.push(
+      `选中：锐化 ${best.sharpen}${best.denoise ? ` / 去噪 ${best.denoise}` : ''}${best.clahe ? ` / 局部对比 ${best.clahe}` : ''}`
+    );
     return {
-      sharpen: picked.sharpen,
-      clahe: picked.clahe,
-      denoise: picked.denoise,
+      sharpen: round2(best.sharpen),
+      clahe: Number(best.clahe) || 0,
+      denoise: best.denoise || '',
       adaptive: true,
-      score: picked.score,
+      score: best.score,
       stats,
-      outStats: picked.outStats,
+      outStats: best.outStats,
       trail: picked.trail,
       reason: parts.join('；'),
     };

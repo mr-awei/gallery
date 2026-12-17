@@ -1036,7 +1036,7 @@ export const LOCAL_DEBLUR = {
   'deblur-detail': {
     id: 'deblur-detail',
     label: '去模糊 · 反卷积',
-    desc: '高质量 Richardson–Lucy：自动估计模糊核、迭代 18–32 次，边缘明显变实（较慢，但不再是一闪而过）',
+    desc: '高质量 Richardson–Lucy：逐图在预览上实测搜索模糊核、迭代次数、回注强度与精修，边缘明显变实（较慢，但不再是一闪而过）',
     algo: 'rl',
   },
   'deblur-tv': {

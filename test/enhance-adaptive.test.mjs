@@ -81,6 +81,19 @@ test('buildCandidates：噪声重才加去噪，低对比/平坦区才尝试局�
   assert.equal(doc.every((c) => c.sharpen <= 0.5), true);
 });
 
+test('buildCandidates：显式模型风格只作先验，极软图仍给出足够空间给更强锐化', () => {
+  const softPrior = buildCandidates({
+    kind: 'landscape',
+    metrics: { lapVar: 45, contrast: 200, mean: 128, noise: 2, flat: 0.2 },
+    mode: 'resample',
+    baseSharpen: 0.2,
+  });
+  assert.ok(
+    Math.max(...softPrior.map((c) => c.sharpen)) > 0.45,
+    '选了柔和档但原图极软时，候选不能全被锁在 0.3 以下'
+  );
+});
+
 test('analyzeGray：噪点图噪声估计显著高于干净图', () => {
   const w = 64;
   const h = 64;
