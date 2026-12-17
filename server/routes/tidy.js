@@ -10,6 +10,7 @@ import * as localTags from '../lib/local-tags.js';
 import * as instance from '../lib/instance-embed.js';
 import * as siglip from '../lib/siglip.js';
 import * as rawPairs from '../lib/raw-pairs.js';
+import * as photoScore from '../lib/photo-score.js';
 
 export function register(app, ctx) {
   const { asyncRoute, colorFilterIds } = ctx;
@@ -85,6 +86,20 @@ export function register(app, ctx) {
     const groups = lib.listFormatDupes(scope);
     res.json({ scope: scope.ids ? scope.ids.length : 0, count: groups.length, groups });
   });
+
+  /* ------------------------- 离线 AI 多维打分（连拍选片） ------------------------- */
+  app.get('/api/scores/stats', (_req, res) => {
+    res.json({ ok: true, ...photoScore.scoreStats() });
+  });
+
+  app.post(
+    '/api/scores/run',
+    asyncRoute(async (req, res) => {
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids : null;
+      const limit = Number(req.body?.limit) || 60;
+      res.json(await photoScore.scoreBatch({ ids, limit }));
+    })
+  );
 
   /* ------------------------------ RAW+JPEG 配对 ------------------------------ */
   // 预览：列出配对统计，不写库

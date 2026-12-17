@@ -913,6 +913,19 @@ const ImageCard = React.memo(function ImageCard({
           <IconPencil size={11} /> {annotationCount}
         </span>
       )}
+      {item.pick?.recommend && (
+        <span
+          className="card-badge pick"
+          title={i18n.t('kPickTip', {
+            p0: Math.round(item.pick.overall),
+            p1: Math.round(item.pick.sharpness),
+            p2: Math.round(item.pick.exposure),
+            p3: Math.round(item.pick.composition),
+          })}
+        >
+          {i18n.t('kPickBadge')}
+        </span>
+      )}
       <div
         className={`check-box${selected ? ' on' : ''}`}
         onClick={(e) => {

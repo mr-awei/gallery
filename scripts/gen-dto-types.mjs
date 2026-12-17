@@ -36,6 +36,7 @@ const ALLOWED = {
     inheritedTags: '文件夹继承标签，列表路由二次拼装',
     quality: '按图找相似（CLIP）时由搜索路由补的组内画质分',
     cos: '按图找相似的余弦相似度，同上',
+    pick: '离线 AI 多维打分（清晰度/曝光/构图/表情），列表接口经 attachPickInfo 二次拼装；未打分为 null',
   },
 };
 

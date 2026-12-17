@@ -175,6 +175,22 @@ CREATE TABLE IF NOT EXISTS image_quality (
   created_at TEXT NOT NULL${fkTail('image_quality')}
 );
 
+-- 离线 AI 多维打分（连拍选片）：清晰度 / 曝光 / 构图 / 表情（-1 = 画面无人物）。
+-- 纯本地计算（sharp 解码 + 像素统计 + 已有本地人脸质量），不联网、不依赖任何在线模型。
+-- recommend = 1 即「推荐」（绿标）：综合分达标且清晰度/曝光不拉胯。
+CREATE TABLE IF NOT EXISTS image_scores (
+  image_id INTEGER PRIMARY KEY,
+  sharpness REAL NOT NULL DEFAULT 0,
+  exposure REAL NOT NULL DEFAULT 0,
+  composition REAL NOT NULL DEFAULT 0,
+  expression REAL NOT NULL DEFAULT -1,
+  overall REAL NOT NULL DEFAULT 0,
+  recommend INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL${fkTail('image_scores')}
+);
+CREATE INDEX IF NOT EXISTS idx_image_scores_recommend ON image_scores(recommend);
+
 CREATE TABLE IF NOT EXISTS wallpaper_fit (
   image_id INTEGER PRIMARY KEY,
   score INTEGER NOT NULL DEFAULT 60,

@@ -100,9 +100,17 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
   const [md5Reclaim, setMd5Reclaim] = useState(0);
   const [md5Keep, setMd5Keep] = useState<Record<string, number>>({}); // 每组保留项
   const [md5Missing, setMd5Missing] = useState(0);
-  const [stats, setStats] = useState<{ total: number; noDominant: number; noAiDesc: number; rated: number; noObjHash: number } | null>(
+  const [stats, setStats] = useState<{ total: number; noDominant: number; noAiDesc: number; rated: number; noObjHash: number; unscored?: number } | null>(
     null
   );
+  /** 离线 AI 多维打分：已打分/推荐数（独立拉取，不进 tidyStats 契约） */
+  const [scoreInfo, setScoreInfo] = useState<{ scored: number; recommend: number; unscored: number } | null>(null);
+  const loadScoreInfo = useCallback(() => {
+    api.scoreStats().then(setScoreInfo).catch(quiet);
+  }, []);
+  useEffect(() => {
+    loadScoreInfo();
+  }, [loadScoreInfo]);
   const [jobProgress, setJobProgress] = useState('');
   /** 长任务横幅：扫描/补算动辄几分钟，只变按钮文字形同假死（P3 反馈） */
   const [scanLabel, setScanLabel] = useState('');
@@ -503,6 +511,30 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
     }
   };
 
+  /** 离线 AI 多维打分（清晰度/曝光/构图/表情）：纯本地像素+已有的人脸质量，断网可跑；分批循环到算完 */
+  const runScore = async () => {
+    if (!scoreInfo?.unscored) return onToast(i18n.t('kPickNothing'));
+    setBusy('score');
+    let done = 0;
+    let skipped = 0;
+    try {
+      for (;;) {
+        const res = await api.scoreRun({ limit: 40 });
+        done += res.done;
+        skipped += res.skipped ?? 0;
+        setJobProgress(i18n.t('kPickProgress', { p0: done + skipped, p1: res.remain }));
+        if (!res.remain || (!res.done && !res.skipped)) break;
+      }
+      onToast(i18n.t('kPickDone', { p0: done, p1: skipped }));
+      loadScoreInfo();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setBusy('');
+      setJobProgress('');
+    }
+  };
+
   const label = (it: ImageItem) => `${it.width}×${it.height} · ${formatSize(it.sizeBytes)}`;
 
   return (
@@ -857,6 +889,7 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           <br />          · 缺主色：{stats?.noDominant ?? '…'} 张（主色用于「找同色」与颜色筛选）
           <br />· 缺主体哈希：{stats?.noObjHash ?? '…'} 张（白底抠图后重算指纹，让相似分组不再被白背景干扰）
           <br />· 缺 AI 描述：{stats?.noAiDesc ?? '…'} 张（AI 描述会进入搜索索引，可搜「红裙 舞台」这类自然语言）
+          <br />· 离线选片打分：已打 {scoreInfo?.scored ?? '…'} 张，推荐 {scoreInfo?.recommend ?? '…'} 张，未打 {scoreInfo?.unscored ?? '…'} 张（清晰度/曝光/构图/表情，绿标=推荐）
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn" onClick={runDominant} disabled={!!busy}>
@@ -864,6 +897,9 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           </button>
           <button className="btn" onClick={runSubject} disabled={!!busy}>
             <IconWand /> {busy === 'subject' ? i18n.t('k21dc4846') : i18n.t('k4c41f223')}
+          </button>
+          <button className="btn" onClick={runScore} disabled={!!busy} title={i18n.t('kPickBtnTitle')}>
+            <IconWand /> {busy === 'score' ? i18n.t('kPickRunning') : i18n.t('kPickBtn')}
           </button>
           <button className="btn" onClick={runAiTag} disabled={!!busy}>
             <IconWand /> {busy === 'ai' ? i18n.t('kb1ee39eb') : i18n.t('kfef40924')}

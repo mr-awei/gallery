@@ -1,6 +1,17 @@
 import type { ImageDTOShape } from './dto.generated';
 import i18n from './i18n';
 
+/** 离线 AI 多维打分（0~100；expression = -1 表示画面无人物，不参与综合分） */
+export interface PickScore {
+  sharpness: number;
+  exposure: number;
+  composition: number;
+  expression: number;
+  overall: number;
+  recommend: boolean;
+  detail: string;
+}
+
 /**
  * 列表 / 详情返回的素材对象。
  * 字段名由 `scripts/gen-dto-types.mjs` 从 `server/library.js:toDTO` 抽出并守门
@@ -33,6 +44,8 @@ export interface ImageItem extends ImageDTOShape {
   stackCount?: number;
   /** 是否本组的组主 */
   stackPrimary?: boolean;
+  /** 离线 AI 多维打分（连拍选片）：未打分 / 非列表接口为 null 或缺省；recommend=true 即绿标推荐 */
+  pick?: PickScore | null;
   /** 使用统计：复制 / 导出次数 + 最近一次使用时间 */
   copyCount?: number;
   exportCount?: number;

@@ -5156,5 +5156,13 @@
   "kExifShiftBusy": "Working…",
   "kExifShiftDone": "Shifted {{p0}}",
   "kExifShiftSkipped": "{{p0}} skipped (not JPEG or no EXIF time)",
-  "kExifShiftFailed": "{{p0}} failed ({{p1}})"
+  "kExifShiftFailed": "{{p0}} failed ({{p1}})",
+  "kPickBadge": "Pick",
+  "kPickTip": "AI pick · overall {{p0}} | sharp {{p1}} · exposure {{p2}} · comp {{p3}}",
+  "kPickNothing": "All images are already scored",
+  "kPickProgress": "Offline scoring… processed {{p0}}, remaining {{p1}}",
+  "kPickDone": "Offline scoring done: {{p0}} scored, {{p1}} skipped",
+  "kPickBtn": "Offline AI scoring",
+  "kPickRunning": "Scoring…",
+  "kPickBtnTitle": "Offline sharpness / exposure / composition / expression scoring; green badge = recommended; works with no network"
 }

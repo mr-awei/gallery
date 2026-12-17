@@ -5,6 +5,7 @@ import { toDTO } from '../library.js';
 import { expandTagName, tagsMatchingKeyword } from './tags.js';
 import { hiddenImagesClause } from './privacy.js';
 import { attachStackInfo } from './stacks.js';
+import { attachPickInfo } from './photo-score.js';
 
 export function markAllViewedByFilter(query = {}) {
   const colorIds = query.colorIds || null;
@@ -582,7 +583,7 @@ export function listImages(query = {}) {
             .all(...pageIds)
         : [];
       const byId = new Map(rows.map((r) => [r.id, r]));
-      const items = attachStackInfo(attachInheritedTags(pageIds.map((id) => byId.get(id)).filter(Boolean).map(toDTO)));
+      const items = attachPickInfo(attachStackInfo(attachInheritedTags(pageIds.map((id) => byId.get(id)).filter(Boolean).map(toDTO))));
       return { items, total, page, pageSize, hasMore: page * pageSize < total };
     }
 
@@ -606,7 +607,7 @@ export function listImages(query = {}) {
       .prepare(`SELECT * FROM images ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .all(...params, ...orderParams, pageSize, (page - 1) * pageSize);
     return {
-      items: attachStackInfo(attachInheritedTags(rows.map(toDTO))),
+      items: attachPickInfo(attachStackInfo(attachInheritedTags(rows.map(toDTO)))),
       total,
       page,
       pageSize,

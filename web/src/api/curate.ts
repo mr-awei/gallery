@@ -48,6 +48,15 @@ export const curateAPI = {
       applied: number;
       failures: { rawId: number; jpegId: number; error: string }[];
     }>('/api/pairs/raw/auto', { method: 'POST', body: JSON.stringify({ apply }) }),
+  /** 离线 AI 多维打分统计（清晰度/曝光/构图/表情） */
+  scoreStats: () =>
+    request<{ ok: boolean; total: number; scored: number; recommend: number; unscored: number }>('/api/scores/stats'),
+  /** 离线 AI 多维打分：不传 ids 则给「尚未打分」的图打分（每批最多 limit 张）；断网可用 */
+  scoreRun: (opts: { ids?: number[]; limit?: number } = {}) =>
+    request<{ ok: boolean; done: number; remain: number; skipped: number }>('/api/scores/run', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
   /** 批量平移 EXIF 拍摄时间（时区错乱）：原地改字节不重编码；syncFileTime 同步文件 mtime */
   exifTimeShift: (ids: number[], deltaMinutes: number, opts: { offset?: string; syncFileTime?: boolean } = {}) =>
     request<{ ok: boolean; shifted: number; skipped: number; failed: { id: number; error: string }[] }>(

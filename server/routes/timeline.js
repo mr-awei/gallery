@@ -13,6 +13,7 @@
 import { db } from '../db.js';
 import * as lib from '../library.js';
 import { attachStackInfo } from '../lib/stacks.js';
+import { attachPickInfo } from '../lib/photo-score.js';
 import { hiddenImagesClause } from '../lib/privacy.js';
 import { lastJob } from '../jobs.js';
 import { cancelTimelineBackfill, pendingCount, startTimelineBackfill } from '../timeline-backfill.js';
@@ -107,7 +108,7 @@ export function register(app, ctx) {
         total,
         limit,
         offset,
-        items: attachStackInfo(rows.map(lib.toDTO)),
+        items: attachPickInfo(attachStackInfo(rows.map(lib.toDTO))),
       });
     })
   );

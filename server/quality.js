@@ -47,4 +47,10 @@ export async function getSharpness(imageId, absPath) {
 /** 缓存失效（图片内容被覆盖后调用） */
 export function invalidateQuality(imageId) {
   db.prepare('DELETE FROM image_quality WHERE image_id = ?').run(imageId);
+  // 原图内容变了，离线多维打分（清晰度/曝光/构图）也作废，下次批量打分重算
+  try {
+    db.prepare('DELETE FROM image_scores WHERE image_id = ?').run(imageId);
+  } catch {
+    /* 旧库没有 image_scores 表时忽略 */
+  }
 }

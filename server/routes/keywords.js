@@ -20,6 +20,7 @@ import {
 } from '../folders.js';
 import { attachInheritedTags } from '../lib/query.js';
 import { attachStackInfo } from '../lib/stacks.js';
+import { attachPickInfo } from '../lib/photo-score.js';
 import {
   clearFolderPassword,
   lockedFolders,
@@ -333,7 +334,7 @@ export function register(app, ctx) {
       const pageSize = Math.min(120, Math.max(12, Number(req.query.pageSize) || 48));
       try {
         const { rows, total, hasMore } = folderImageRows(Number(req.params.id), { page, pageSize });
-        res.json({ items: attachStackInfo(attachInheritedTags(rows.map(lib.toDTO))), total, hasMore });
+        res.json({ items: attachPickInfo(attachStackInfo(attachInheritedTags(rows.map(lib.toDTO)))), total, hasMore });
       } catch (err) {
         // 加锁夹未解锁：403 而不是 500，前端据此弹密码框
         res.status(err.statusCode || 400).json({ error: err.message });

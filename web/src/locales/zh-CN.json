@@ -5156,5 +5156,13 @@
   "kExifShiftBusy": "正在处理…",
   "kExifShiftDone": "已平移 {{p0}} 张",
   "kExifShiftSkipped": "跳过 {{p0}} 张（非 JPEG 或无 EXIF 时间）",
-  "kExifShiftFailed": "失败 {{p0}} 张（{{p1}}）"
+  "kExifShiftFailed": "失败 {{p0}} 张（{{p1}}）",
+  "kPickBadge": "推荐",
+  "kPickTip": "AI 推荐 · 综合 {{p0}}｜清晰 {{p1}} · 曝光 {{p2}} · 构图 {{p3}}",
+  "kPickNothing": "所有图片都已打过分",
+  "kPickProgress": "离线打分中… 已处理 {{p0}}，剩余 {{p1}}",
+  "kPickDone": "离线打分完成：{{p0}} 张打分，{{p1}} 张跳过",
+  "kPickBtn": "离线 AI 选片打分",
+  "kPickRunning": "离线打分中…",
+  "kPickBtnTitle": "离线评估清晰度 / 曝光 / 构图 / 表情，综合分达标打绿标推荐；纯本地计算，断网也能跑"
 }

@@ -305,6 +305,13 @@
 .card-badge.kind-raw     { background: rgba(245, 158, 11, 0.92); color: #2a1a04; } /* 橙 */
 .card-badge.kind-bookmark{ background: rgba(100, 116, 139, 0.85); color: #fff; } /* 灰 */
 .card-badge.kind-other   { background: rgba(107, 114, 128, 0.85); color: #fff; }
+/* 离线 AI 选片评分推荐（绿标）：综合分达标且清晰度/曝光不拉胯 */
+.card-badge.pick {
+  top: 10px;
+  background: rgba(22, 163, 74, 0.92);
+  color: #fff;
+  font-weight: 700;
+}
 /* 同时有标注角标时往下让一格（dupe 在 DOM 里排在 annot 之前） */
 .card-badge.dupe:has(+ .card-badge.annot) {
   top: 38px;
