@@ -131,6 +131,14 @@ async function run(ids, model, standard, allowConvert = false) {
             detail: plan.detail ?? 0,
             twoStage: !!plan.twoStage,
             reason: plan.reason || '',
+            adaptive: !!plan.adaptive,
+            finish: plan.finish
+              ? {
+                  sharpen: Number(plan.finish.sharpen) || 0,
+                  clahe: Number(plan.finish.clahe) || 0,
+                  denoise: String(plan.finish.denoise || ''),
+                }
+              : null,
           };
         },
       });

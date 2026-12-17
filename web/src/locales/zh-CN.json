@@ -5386,5 +5386,15 @@
   "kClearAiKeyConfirm": "确定清除已保存的 AI API Key 吗？清除后相关 AI 功能需要重新填写 Key。",
   "kPurgeMissingConfirm": "确定永久移除所有找不到原文件的图片记录吗？此操作不可恢复。",
   "kSettingsLoadErr": "设置加载失败：",
-  "kJobsLoadErr": "任务记录读取失败："
+  "kJobsLoadErr": "任务记录读取失败：",
+  "kLibSwitchingTitle": "正在切换到资源库「{{p0}}」…",
+  "kLibSwitchingHint": "正在切换数据库连接并载入图库内容，请稍候",
+  "kLibSwitchingShort": "切换中：{{p0}}",
+  "kLibSwitchingBusy": "正在切换资源库，请稍候",
+  "kLibSwitchingUnknown": "资源库",
+  "kAdaptiveParams": "逐图参数：锐化 {{p0}} · 去噪 {{p1}} · 局部对比 {{p2}}",
+  "kDenoiseOff": "关闭",
+  "kDenoiseMild": "轻",
+  "kDenoiseNormal": "中",
+  "kDenoiseStrong": "强"
 }

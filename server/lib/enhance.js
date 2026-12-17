@@ -28,7 +28,8 @@ import {
 import { classifyImage, cachedContent } from './content-detect.js';
 import * as deblur from './deblur.js';
 import { measureDegradation, bytesPerPixel } from './degrade.js';
-import { planEnhance, planFinish } from './enhance-plan.js';
+import { planEnhance } from './enhance-plan.js';
+import { tuneAdaptiveFinish } from './enhance-adaptive.js';
 import { withDetailFinish, encode, formatFitError, resolveOutputFormat } from './detail-finish.js';
 import { tiledUpscale } from './ai-tiled.js';
 import * as clip from '../clip.js';
@@ -225,32 +226,91 @@ async function enhanceImageInner(id, modelId, opts = {}) {
   // 让后面的 onnx / AI / 插值三条分支照常执行 —— 三条路都只需要同一个 finish。
   /** @type {ReturnType<typeof planEnhance>|null} */
   let autoPlan = null;
+  let kind = 'other';
+  let confidence = 0;
+  /** @type {Record<string, any>} */
+  let metrics;
   if (isAutoEnhance(modelId)) {
     autoPlan = await buildEnhancePlan(row);
+    kind = String(autoPlan.kind || 'other');
+    confidence = Number(autoPlan.confidence) || 0;
+    metrics = autoPlan.metrics || {};
     modelId = autoPlan.model;
-    opts = {
-      ...opts,
-      finish: { sharpen: autoPlan.finish.sharpen, clahe: autoPlan.finish.clahe, denoise: autoPlan.denoise },
+  } else {
+    // 显式模型不做模型选择，但参数仍然必须按这张图的实测退化逐图调整
+    try {
+      const cached = cachedContent(id);
+      if (cached?.kind) kind = cached.kind;
+    } catch {
+      /* 缓存读不到按通用照片处理 */
+    }
+    try {
+      metrics = await measureDegradation(row.abs_path);
+    } catch {
+      metrics = {};
+    }
+    metrics = { ...metrics, bpp: bytesPerPixel(row.size_bytes, row.width, row.height) };
+  }
+
+  // 真·AI 超分走独立分支：内置 Real-ESRGAN / 社区 ESRGAN 模型 / Real-CUGAN / Transformer（Swin2SR）
+  const isOnnx = String(modelId || '').startsWith('onnx:');
+  const isAiUpscale =
+    !isOnnx &&
+    (isAiModel(modelId) ||
+      isCommunityModel(modelId) ||
+      String(modelId || '').startsWith('cugan:'));
+  const styleModel = ENHANCE_MODELS.find((m) => m.id === modelId);
+  const baseSharpen = styleModel ? Number(styleModel.sharpen) || 0 : 0;
+  const adaptiveMode = isAiUpscale ? 'ai' : isOnnx ? 'transformer' : 'resample';
+
+  // 放大链路自带清晰化：显式选模型时调用方不会给 finish，以前这里取的是固定值，
+  // 于是「放大只放大、不变清晰」。现在每一张图都先在预览上搜索最合适的补细节参数，
+  // 内容类型只作为候选先验，最终值由这张图的像素实测决定。
+  let adaptiveTune = null;
+  let finish = opts.finish;
+  if (!finish) {
+    adaptiveTune = await tuneAdaptiveFinish({
+      input: row.abs_path,
+      kind,
+      metrics,
+      mode: adaptiveMode,
+      baseSharpen,
+      signal: opts.signal,
+    });
+    finish = {
+      sharpen: adaptiveTune.sharpen,
+      clahe: adaptiveTune.clahe,
+      denoise: adaptiveTune.denoise,
     };
   }
 
-  if (autoPlan && typeof opts.onPlan === 'function') opts.onPlan(autoPlan);
-
-  // 放大链路自带清晰化：显式选模型时调用方不会给 finish，以前这里取到的是 0，
-  // 于是「放大只放大、不变清晰」—— 用户看到的就是两个割裂的功能。
-  // 独立「细节修复」只服务「尺寸已经够大但画面糊」的图，不代替放大后的补细节。
-  const finish = opts.finish || defaultFinish(id);
-
-  // 真·AI 超分走独立分支：内置 Real-ESRGAN / 社区 ESRGAN 模型 / Real-CUGAN / Transformer（Swin2SR）
-  const isAiUpscale =
-    isAiModel(modelId) ||
-    isCommunityModel(modelId) ||
-    String(modelId || '').startsWith('cugan:') ||
-    String(modelId || '').startsWith('onnx:');
-  if (String(modelId || '').startsWith('onnx:')) {
+  const adjustReason = adaptiveTune?.adaptive
+    ? adaptiveTune.reason
+    : `${autoPlan?.reason || `手动选择模型 ${modelId}`}；按内容类型与实测退化调整参数`;
+  const planBase = {
+    kind,
+    confidence,
+    model: modelId,
+    reason: adjustReason,
+    detail: adaptiveTune?.score ?? autoPlan?.detail ?? 0,
+    twoStage: Boolean(autoPlan?.twoStage),
+    finish: { ...finish },
+    adaptive: Boolean(adaptiveTune?.adaptive),
+    metrics,
+  };
+  if (typeof opts.onPlan === 'function') opts.onPlan(planBase);
+  if (isOnnx) {
     return enhanceImageTransformer(id, row, target, modelId, opts.onProgress, finish, !!opts.allowConvert);
   }
-  if (isAiUpscale) return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal, !!opts.allowConvert);
+  if (isAiUpscale) {
+    return enhanceImageAi(id, row, target, modelId, opts.onProgress, finish, opts.signal, !!opts.allowConvert, {
+      kind,
+      metrics,
+      baseSharpen,
+      planBase,
+      onPlan: opts.onPlan,
+    });
+  }
 
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -301,11 +361,11 @@ async function enhanceImageInner(id, modelId, opts = {}) {
     if (last) {
       if (model.blur) pipeline = pipeline.blur(model.blur);
       // 锐化统一走「补细节」管线：亮度通道锐化 + 可选局部对比，
-      // 比直接 sharpen 更不容易在平坦区放大噪点
+      // 比直接 sharpen 更不容易在平坦区放大噪点；模型 sharpen 只作为自适应候选先验
       pipeline = withDetailFinish(pipeline, {
-        sharpen: Number(opts.finish?.sharpen ?? model.sharpen) || 0,
-        clahe: Number(opts.finish?.clahe) || 0,
-        denoise: opts.finish?.denoise || '',
+        sharpen: Number(finish?.sharpen) || 0,
+        clahe: Number(finish?.clahe) || 0,
+        denoise: finish?.denoise || '',
       });
       pipeline = encode(pipeline, outFormat);
     } else {
@@ -529,23 +589,6 @@ export async function buildEnhancePlan(row) {
 }
 
 /**
- * 显式选模型时的「补细节」基准：按已缓存的内容类型取 planFinish 的基准强度。
- * 只读缓存、不解码整图 —— 这里只是给「调用方没指定补细节」的入口兜底；
- * 噪点重的图在 AI 分支里另有 preDenoise 处理。
- */
-function defaultFinish(id) {
-  let kind = 'other';
-  try {
-    const cached = cachedContent(id);
-    if (cached?.kind) kind = cached.kind;
-  } catch {
-    /* 缓存读取失败按通用照片处理 */
-  }
-  const f = planFinish({ kind, metrics: {} });
-  return { sharpen: f.sharpen, clahe: f.clahe, denoise: '' };
-}
-
-/**
  * 单次超分：返回临时产物路径。denoise / conservative 只有 Real-CUGAN 引擎才用。
  *
  * **固定 4× 的模型一律只跑原生 4×**：ncnn 在 `-s≠4` 时会先按倍率预缩放、再分块处理，
@@ -638,7 +681,17 @@ async function runOneStage({ engine, name, scale, denoise, conservative, scalabl
  *   ② 主模型（默认 NMKD-Siax 200k）补到「刚好达到标准」
  * - 其余图单级：主模型放大 → sharp 精确贴合到标准 → 覆盖原文件
  */
-async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {}, signal, allowConvert = false) {
+async function enhanceImageAi(
+  id,
+  row,
+  target,
+  modelId,
+  onProgress,
+  finish = {},
+  signal,
+  allowConvert = false,
+  adaptiveCtx = null
+) {
   const spec = parseAiModel(modelId);
   const meta = await sharp(row.abs_path, { failOn: 'none' }).metadata();
   const format = meta.format || 'jpeg';
@@ -649,6 +702,7 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
   // 以前「降噪 / 分块 / 多轮 / 缩回」的判断各自引用不同中间变量散在这个函数里，
   // 改一处要重推整条链路，也没法单测。
   const cuganModels = cuganInstalled() ? listCuganModels() : [];
+  const srcMetrics = adaptiveCtx?.metrics || {};
   const plan = planAiPipeline({
     curW,
     curH,
@@ -656,6 +710,9 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
     targetH: target.height,
     hasAlpha: !!meta.hasAlpha,
     bpp: bytesPerPixel(row.size_bytes, curW, curH),
+    noise: Number.isFinite(Number(srcMetrics.noise)) && srcMetrics.noise !== undefined ? Number(srcMetrics.noise) : undefined,
+    block: Number.isFinite(Number(srcMetrics.block)) && srcMetrics.block !== undefined ? Number(srcMetrics.block) : undefined,
+    flat: Number.isFinite(Number(srcMetrics.flat)) && srcMetrics.flat !== undefined ? Number(srcMetrics.flat) : undefined,
     denoiseHint: finish.denoise || '',
     cuganAvailable: cuganModels.length > 0,
     spec,
@@ -762,6 +819,33 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
       tiled: Boolean(tiledData),
       tiledShrink,
     });
+    // 超分模型会改变高频特征（磨平/重建纹理），所以参数要在真实超分产物上再调一次，
+    // 而不是沿用超分前对原图的判断。分块产物是 raw RGB，直接传内存给预览。
+    let finalFinish = finish;
+    if (adaptiveCtx) {
+      const tuned = await tuneAdaptiveFinish({
+        input: tiledData ? { raw: tiledData, width: stageW, height: stageH } : inputPath,
+        kind: adaptiveCtx.kind,
+        metrics: srcMetrics,
+        mode: 'ai',
+        baseSharpen: adaptiveCtx.baseSharpen,
+        shrink: fit.shrink,
+        signal,
+      });
+      if (tuned.adaptive) finalFinish = tuned;
+      if (typeof adaptiveCtx.onPlan === 'function') {
+        adaptiveCtx.onPlan({
+          ...(adaptiveCtx.planBase || {}),
+          model: modelId,
+          finish: { sharpen: tuned.sharpen, clahe: tuned.clahe, denoise: tuned.denoise },
+          adaptive: Boolean(tuned.adaptive),
+          reason: tuned.adaptive
+            ? `${tuned.reason}（基于超分产物实测）`
+            : adaptiveCtx.planBase?.reason || '',
+        });
+      }
+    }
+
     let pipeline = tiledData
       ? sharp(tiledData, { raw: { width: stageW, height: stageH, channels: 3 } })
       : sharp(inputPath, { failOn: 'none' });
@@ -772,9 +856,9 @@ async function enhanceImageAi(id, row, target, modelId, onProgress, finish = {},
     }
     // 超分只把像素变多；细节与锐度在这里补（降噪已经在前面做过就不再重复）
     pipeline = withDetailFinish(pipeline, {
-      sharpen: Number(finish.sharpen) || 0,
-      clahe: Number(finish.clahe) || 0,
-      denoise: plan.finishDenoise,
+      sharpen: Number(finalFinish.sharpen) || 0,
+      clahe: Number(finalFinish.clahe) || 0,
+      denoise: finalFinish.adaptive ? finalFinish.denoise || '' : plan.finishDenoise || finalFinish.denoise || '',
       // 缩小会抹平细节，锐化按「模型原生产物 → 最终图」的真实缩小比例补回来。
       shrink: fit.shrink,
     });

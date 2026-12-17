@@ -19,6 +19,8 @@ interface Props {
   activeLibId: number | null;
   activeLibName: string;
   activeLibRoot: string;
+  /** 正在切换的库（非空时切换器显示忙碌态，禁止重复点击） */
+  switchingLibrary?: { id: number; name: string } | null;
   /** 切库；加密库把密码一起带上。失败返回结果对象（缺密码时由切换器弹框） */
   onSwitchLibrary: (id: number, password?: string) => Promise<SwitchLibraryResult>;
   /** 库的密码状态变了，刷新列表 */
@@ -90,6 +92,7 @@ export default function Sidebar({
   activeLibId,
   activeLibName,
   activeLibRoot,
+  switchingLibrary,
   onSwitchLibrary,
   onReloadLibraries,
   onDeleteLibrary,
@@ -159,6 +162,7 @@ export default function Sidebar({
       <LibrarySwitcher
         libraries={libraries}
         activeLibId={activeLibId}
+        switchingLibrary={switchingLibrary}
         onSwitch={onSwitchLibrary}
         onReload={onReloadLibraries}
         onDelete={onDeleteLibrary}

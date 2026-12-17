@@ -32,7 +32,7 @@ export function createPathIndex(conn) {
  * 注意：闭包必须捕获「注册它的连接 conn」而非 live `db` —— 切库后旧连接的
  * 触发器仍应操作旧连接，否则会把数据写进新库。
  */
-function registerTriggerFunctions(conn) {
+export function registerTriggerFunctions(conn) {
   conn.function('sync_item_tags', (id, tagsStr) => {
     const tags = String(tagsStr || '')
       .split(',')

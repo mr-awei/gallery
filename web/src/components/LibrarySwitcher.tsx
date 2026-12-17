@@ -16,6 +16,7 @@ import i18n from '../i18n';
 interface Props {
   libraries: Library[];
   activeLibId: number | null;
+  switchingLibrary?: { id: number; name: string } | null;
   /** 切库（带密码走同一条路）：失败结果里 needsPassword 为真就弹密码框 */
   onSwitch: (id: number, password?: string) => Promise<SwitchLibraryResult>;
   onDelete: (lib: Library) => void;
@@ -28,6 +29,7 @@ interface Props {
 export default function LibrarySwitcher({
   libraries,
   activeLibId,
+  switchingLibrary,
   onSwitch,
   onDelete,
   onCreate,
@@ -110,7 +112,7 @@ export default function LibrarySwitcher({
   const pickLibrary = async (lib: Library) => {
     setOpen(false);
     setMenuFor(null);
-    if (lib.id === activeLibId) return;
+    if (lib.id === activeLibId || switchingLibrary) return;
     const r = await onSwitch(lib.id);
     if (r.ok) return;
     // needsPassword：服务端说这个库其实还锁着（本地 locked 快照过期）。
@@ -135,9 +137,25 @@ export default function LibrarySwitcher({
   // 面板/菜单 portal 到 body：脱离侧栏的层叠上下文，避免 fixed 弹层被主内容盖住
   return (
     <div className="lib-switcher-wrap" ref={wrapRef}>
-      <button ref={triggerRef} type="button" className="lib-trigger" onClick={togglePanel} title={i18n.t('ka63be475')}>
-        <IconFolder />
-        <span className="lib-trigger-name">{active?.name ?? i18n.t('k23a9576a')}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`lib-trigger${switchingLibrary ? ' switching' : ''}`}
+        onClick={togglePanel}
+        disabled={!!switchingLibrary}
+        aria-busy={!!switchingLibrary}
+        title={switchingLibrary ? i18n.t('kLibSwitchingBusy') : i18n.t('ka63be475')}
+      >
+        {switchingLibrary ? (
+          <span className="lib-switch-spin" aria-hidden="true" />
+        ) : (
+          <IconFolder />
+        )}
+        <span className="lib-trigger-name">
+          {switchingLibrary
+            ? i18n.t('kLibSwitchingShort', { p0: switchingLibrary.name })
+            : active?.name ?? i18n.t('k23a9576a')}
+        </span>
         {active?.hasPassword && (
           <span className="lib-trigger-lock" title={i18n.t('k217fd8a7')}>
             <IconLock size={12} />
@@ -156,8 +174,10 @@ export default function LibrarySwitcher({
               {libraries.map((lib) => (
                 <div
                   key={lib.id}
-                  className={`lib-row${lib.id === activeLibId ? ' active' : ''}`}
+                  className={`lib-row${lib.id === activeLibId ? ' active' : ''}${lib.id === switchingLibrary?.id ? ' switching' : ''}`}
+                  aria-disabled={!!switchingLibrary}
                   onClick={() => {
+                    if (switchingLibrary) return;
                     // 加锁的库不能直接 activate：服务端会 423，先要密码。
                     // 本地 locked 可能是过期快照（切走时服务端会把旧库重新锁上），
                     // 所以 pickLibrary 里还会接一次 needsPassword 的回落

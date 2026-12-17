@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { repairTakenAt } from '../lib/timeline-repair.js';
-import { installLibrarySchema } from './schema.js';
+import { installLibrarySchema, registerTriggerFunctions } from './schema.js';
 import { SCHEMA_VERSION } from './schema-version.js';
 import { noteSchemaWarning, resetSchemaWarnings } from './state.js';
 
@@ -122,6 +122,24 @@ export function initLibrarySchema(conn) {
     }
   }
 
+  // 同版本且已按当前代码完成过一次完整 reconcile：直接跳过建表/补列/索引/回填。
+  // 切库每次都会重开连接，全量 reconcile 要执行上百条 DDL + PRAGMA，是大库切库卡顿的主因。
+  // 代码若改了 schema.js 的幂等结构，必须同步递增 RECONCILE_SIG 触发一次重跑。
+  const RECONCILE_KEY = 'reconcile_sig';
+  const RECONCILE_SIG = '2';
+  try {
+    conn.exec('CREATE TABLE IF NOT EXISTS schema_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const sig = conn.prepare('SELECT value FROM schema_flags WHERE key = ?').get(RECONCILE_KEY)?.value;
+    if (fromVersion === SCHEMA_VERSION && sig === RECONCILE_SIG) {
+      // SQL 自定义函数是连接级的：跳过建表也要给新连接重新注册，否则 insert 触发器报
+      // 「no such function: sync_item_tags」
+      registerTriggerFunctions(conn);
+      return;
+    }
+  } catch {
+    /* 老库/内存库无 schema_flags 时继续走完整初始化 */
+  }
+
   conn.exec('BEGIN');
   try {
     for (const m of MIGRATIONS) {
@@ -138,6 +156,9 @@ export function initLibrarySchema(conn) {
     conn
       .prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)')
       .run(SCHEMA_VERSION, new Date().toISOString());
+    conn
+      .prepare('INSERT OR REPLACE INTO schema_flags(key, value) VALUES (?, ?)')
+      .run(RECONCILE_KEY, RECONCILE_SIG);
     conn.exec('COMMIT');
   } catch (err) {
     // SQLite 的 DDL 也在事务里：中途失败就整体回滚，库还是迁移前的样子，

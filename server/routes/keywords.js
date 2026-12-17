@@ -49,7 +49,7 @@ import {
   unlockLibrary,
   verifyLibraryPassword,
 } from '../lib/library-lock.js';
-import { autoMergeLegacy, refreshMergedRows } from '../lib/legacy-db.js';
+import { autoMergeLegacy, findLegacyDb, refreshMergedRows } from '../lib/legacy-db.js';
 import { NAME_TEMPLATE_PRESETS, NAME_TEMPLATE_TOKENS, previewNameTemplate } from '../lib/name-template.js';
 import { logOp } from '../oplog.js';
 import { db, getSettings, saveSettings, listKeywords, addKeyword, updateKeyword, deleteKeyword } from '../db.js';
@@ -154,39 +154,57 @@ export function register(app, ctx) {
       // 升级自旧版：素材目录里可能还躺着单库时代的 <素材目录>/gallery.db，而新库是空的。
       // 不处理的话用户升级后看到的就是「一张图都没有」（文件、标签其实都在老库里）。
       // 只在目标库为空时自动合并；有数据的库交给用户决定，避免合并出重复记录。
-      let legacyMerged = 0;
-      if (library.root_path) {
-        const rowsNow = Number(db.prepare('SELECT COUNT(*) AS c FROM images').get()?.c || 0);
-        if (!rowsNow) {
+      const rowsNow = Number(db.prepare('SELECT COUNT(*) AS c FROM images').get()?.c || 0);
+      // 旧库合并可能要复制整个 gallery.db（大库上百 MB），不能挡在切库响应里：
+      // 先立即返回让前端显示新库，合并放到下一轮事件循环后台做，完成后通过 SSE 通知刷新。
+      const shouldMergeLegacy =
+        Boolean(library.root_path) && rowsNow === 0 && (() => {
           try {
-            const merged = autoMergeLegacy(library.root_path, { backupParent: library.path });
-            if (merged?.ok && merged.images > 0) {
-              legacyMerged = merged.images;
-              console.info(`[library] 已自动合并旧库 ${merged.images} 张（备份：${merged.backup}）`);
-              // 老库的 thumbs 目录多半跟着旧版本一起没了：清失效路径 + 后台批量补图
-              void refreshMergedRows()
-                .then(() => ctx.scheduleThumbRebuild?.('旧库合并后补图'))
-                .catch(() => {});
-              sseBroadcast('library', { legacyMerged });
-            }
-          } catch (err) {
-            console.warn('[library] 旧库自动合并失败（不影响使用）:', err?.message || err);
+            return Boolean(findLegacyDb(library.root_path));
+          } catch {
+            return false;
           }
+        })();
+      const runLegacyMerge = () => {
+        if (getActiveLibrary()?.id !== targetId) return;
+        try {
+          const merged = autoMergeLegacy(library.root_path, { backupParent: library.path });
+          if (merged?.ok && merged.images > 0) {
+            console.info(`[library] 已自动合并旧库 ${merged.images} 张（备份：${merged.backup}）`);
+            void refreshMergedRows()
+              .then(() => ctx.scheduleThumbRebuild?.('旧库合并后补图'))
+              .catch(() => {});
+            sseBroadcast('library', { legacyMerged: merged.images });
+            return true;
+          }
+        } catch (err) {
+          console.warn('[library] 旧库自动合并失败（不影响使用）:', err?.message || err);
         }
-      }
+        return false;
+      };
       // 全量扫描只在「这个库确实还没数据」时做：
       //   - 新库首次打开（images 为空）
       //   - 上次扫描被打断（import_pending）
-      // 以前每次切库都无条件扫一遍，大库上就是几千张图重新解码 + 生成缩略图，
-      // CPU 被打满几分钟，用户感知就是「切库要三四十秒、什么都点不动」。
       // 已有数据的库靠 fs.watch 跟进增量（activateLibrary 里已重挂监听）。
       const hasRows = Number(db.prepare('SELECT COUNT(*) AS c FROM images').get()?.c || 0) > 0;
-      if (library.root_path && (!hasRows || isImportPending())) {
+      const needScan = Boolean(library.root_path) && (!hasRows || isImportPending());
+      if (shouldMergeLegacy) {
+        // 合并完若仍为空（旧库没有可用行），再走普通扫描
+        setImmediate(() => {
+          const merged = runLegacyMerge();
+          if (!merged && needScan && getActiveLibrary()?.id === targetId) {
+            startLocalImport('已切换到新资源库，正在后台扫描素材…');
+          }
+        });
+      } else if (needScan) {
         // 延迟 3s：先让前端把新库的首屏数据拉完，用户立刻看到内容，扫描在后台静默补齐
-        setTimeout(() => startLocalImport('已切换到新资源库，正在后台扫描素材…'), 3000);
+        setTimeout(() => {
+          if (getActiveLibrary()?.id !== targetId) return;
+          startLocalImport('已切换到新资源库，正在后台扫描素材…');
+        }, 3000);
       }
       sseBroadcast('library', { path: req.path });
-      res.json({ ok: true, library, legacyMerged });
+      res.json({ ok: true, library, legacyMerged: 0 });
     })
   );
 

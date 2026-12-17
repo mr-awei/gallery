@@ -505,6 +505,20 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
             {plan?.twoStage && (
               <span className="enh-plan-chip warn">{i18n.t('k54d8ff9b')}</span>
             )}
+            {plan?.adaptive && plan?.finish && (
+              <span
+                className="enh-plan-chip ok"
+                title={plan.reason || undefined}
+              >
+                {i18n.t('kAdaptiveParams', {
+                  p0: plan.finish.sharpen,
+                  p1: plan.finish.denoise
+                    ? i18n.t(plan.finish.denoise === 'strong' ? 'kDenoiseStrong' : plan.finish.denoise === 'mild' ? 'kDenoiseMild' : 'kDenoiseNormal')
+                    : i18n.t('kDenoiseOff'),
+                  p2: plan.finish.clahe || 0,
+                })}
+              </span>
+            )}
             <span className="enh-job-time">{i18n.t('kd0e28729', { p0: elapsedText })}</span>
           </div>
         </div>

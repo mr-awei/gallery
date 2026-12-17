@@ -196,7 +196,7 @@ export default function App() {
 
   // effect 4-7：库列表 + 文件夹树 → 由库状态推导解锁屏 → 订阅 423 → 校验 URL 里的 folderId
   const {
-    libraries, lockInfo, reloadLibraries, switchLibrary, deleteLibraryAt, onLibraryCreated,
+    libraries, lockInfo, switching, reloadLibraries, switchLibrary, deleteLibraryAt, onLibraryCreated,
   } = useLibraries({
     showToast, setView, setFolderId, setFolders, setShowCreateLib, setActiveSavedId, pageRef, load,
     refreshStats, followImport, reloadFolders, reloadSavedFilters, libTotalRef, folders, folderId,
@@ -412,6 +412,20 @@ export default function App() {
       <a className="skip-link" href="#main">
         {i18n.t('kcbe32105')}
       </a>
+      {/* 切换资源库是全库重连 + 重载列表，期间必须给明确进度反馈并挡住误操作 */}
+      {switching && (
+        <div className="lib-switch-overlay" role="status" aria-live="polite">
+          <div className="lib-switch-card">
+            <span className="lib-switch-spinner" aria-hidden="true" />
+            <div>
+              <div className="lib-switch-title">
+                {i18n.t('kLibSwitchingTitle', { p0: switching.name })}
+              </div>
+              <div className="hint">{i18n.t('kLibSwitchingHint')}</div>
+            </div>
+          </div>
+        </div>
+      )}
       {/* 任意页面都能拖入 / 粘贴入库（Eagle 三件套）；图库页接管时这里自动让位 */}
       <GlobalImport
         onImported={(n) => {
@@ -463,6 +477,7 @@ export default function App() {
           activeLibId={activeLibId}
           activeLibName={activeLib?.name ?? i18n.t('ka8b0c204')}
           activeLibRoot={activeLib?.root_path ?? ''}
+          switchingLibrary={switching}
           onSwitchLibrary={switchLibrary}
           onReloadLibraries={reloadLibraries}
           onDeleteLibrary={deleteLibraryAt}

@@ -1106,3 +1106,64 @@ body.sidebar-resizing iframe {
   font-size: 10px;
   opacity: 0.8;
 }
+
+/* 资源库切换：全局进度遮罩 + 切换器忙碌态 */
+.lib-switch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 10, 14, 0.45);
+  backdrop-filter: blur(2px);
+  cursor: progress;
+}
+.lib-switch-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 280px;
+  max-width: 420px;
+  padding: 18px 22px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--solid-panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+}
+.lib-switch-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.lib-switch-spinner,
+.lib-switch-spin {
+  display: inline-block;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-top-color: var(--accent, #ff4d8d);
+  animation: lib-switch-rotate 0.75s linear infinite;
+}
+.lib-switch-spinner {
+  width: 22px;
+  height: 22px;
+}
+.lib-switch-spin {
+  width: 14px;
+  height: 14px;
+}
+@keyframes lib-switch-rotate {
+  to { transform: rotate(360deg); }
+}
+.lib-trigger.switching {
+  cursor: progress;
+  opacity: 0.85;
+}
+.lib-row.switching {
+  opacity: 0.55;
+  cursor: progress;
+}
+.lib-row[aria-disabled='true'] {
+  cursor: progress;
+}

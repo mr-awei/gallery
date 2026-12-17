@@ -1164,6 +1164,9 @@ export interface EnhanceJobStatus {
     detail: number;
     twoStage: boolean;
     reason: string;
+    /** 是否由逐图预览搜索得到参数 */
+    adaptive?: boolean;
+    finish?: { sharpen: number; clahe: number; denoise: string } | null;
   } | null;
   startedAt: string | null;
   finishedAt: string | null;

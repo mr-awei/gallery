@@ -40,7 +40,10 @@ export function denoiseLevelOf(hint = '') {
  * @param {number} opts.targetW 目标宽
  * @param {number} opts.targetH 目标高
  * @param {boolean} [opts.hasAlpha] 带透明通道（分块拼接会丢 alpha）
- * @param {number} [opts.bpp] 每像素字节数，判断压缩噪点
+ * @param {number} [opts.bpp] 每像素字节数（无像素实测时的降级判据）
+ * @param {number} [opts.noise] 像素实测噪点估计（Immerkær）
+ * @param {number} [opts.block] 像素实测 JPEG 块效应强度
+ * @param {number} [opts.flat] 平坦区占比
  * @param {string} [opts.denoiseHint] 计划要求的降噪档位（'' / mild / strong）
  * @param {boolean} [opts.cuganAvailable] 本机是否装了 Real-CUGAN
  * @param {{engine?:string, scalable?:boolean, maxScale?:number}} [opts.spec] 主模型能力
@@ -61,6 +64,9 @@ export function planAiPipeline({
   targetH,
   hasAlpha = false,
   bpp = 1,
+  noise,
+  block,
+  flat,
   denoiseHint = '',
   cuganAvailable = false,
   spec = {},
@@ -80,12 +86,18 @@ export function planAiPipeline({
   /** 已达标：调用方要返回 noop，不能假装增强了 */
   const noop = needed <= 1.001;
 
-  // 先降噪：CUGAN 可用 + (计划要求降噪 或 压缩噪点重)。
-  // 大图不降：2× 的中间产物自己就超内存保护线，还要多算一遍再缩回目标，
-  // 交给主模型分块反而更划算。
+  // 先降噪：CUGAN 可用 + (计划要求降噪 或 像素实测噪点/压缩块严重)。
+  // 有实测噪声时不再用 bpp 猜：平滑大图 bpp 天然低，会被误判成噪点图白跑一轮降噪。
+  const hasNoise = noise !== undefined && noise !== null && Number.isFinite(Number(noise));
+  const hasBlock = block !== undefined && block !== null && Number.isFinite(Number(block));
+  const n = hasNoise ? Number(noise) : 0;
+  const compressed = hasBlock ? Number(block) >= 1.25 : false;
+  const measuredNoisy = hasNoise ? n >= 7 || compressed : Number(bpp) < NOISY_BPP;
   const denoiseTooBig = w * h * 4 > guard;
-  const preDenoise =
-    !denoiseTooBig && cuganAvailable && (Boolean(denoiseHint) || Number(bpp) < NOISY_BPP);
+  const effectiveHint =
+    denoiseHint ||
+    (hasNoise ? (n >= 12 ? 'strong' : n >= 7 || compressed ? 'normal' : '') : '');
+  const preDenoise = !denoiseTooBig && cuganAvailable && (Boolean(denoiseHint) || measuredNoisy);
 
   // 降噪产物是 2×，后续轮数必须按降噪后的尺寸规划
   const stageW = preDenoise ? w * 2 : w;
@@ -111,7 +123,7 @@ export function planAiPipeline({
   const tiled = !hasAlpha && rest > 1.02 && (rest <= 4.05 || !stages.length);
 
   const notes = [];
-  if (preDenoise) notes.push(`先降噪：CUGAN 2×（档位 ${denoiseLevelOf(denoiseHint)}）`);
+  if (preDenoise) notes.push(`先降噪：CUGAN 2×（档位 ${denoiseLevelOf(effectiveHint)}）`);
   if (tiled) notes.push(`分块超分：剩余 ${rest.toFixed(2)}×`);
   else if (!stages.length) notes.push('没有可执行的放大轮次，整图退回插值');
   if (hasAlpha && rest > 1.02) notes.push('带透明通道，不走分块（避免丢 alpha）');
@@ -123,13 +135,13 @@ export function planAiPipeline({
     outH,
     noop,
     preDenoise,
-    denoiseLevel: denoiseLevelOf(denoiseHint),
+    denoiseLevel: denoiseLevelOf(effectiveHint),
     stages,
     tiled,
     rest,
     fallbackInterpolate: !tiled && stages.length === 0 && !noop,
     // 降噪已经压过噪点，后处理不要再做一次中值（会连带把细节抹平）
-    finishDenoise: preDenoise ? '' : denoiseHint,
+    finishDenoise: preDenoise ? '' : effectiveHint,
     notes,
   };
 }

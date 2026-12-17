@@ -55,6 +55,9 @@ export function useLibraries({
   const [libraries, setLibraries] = useState<Library[]>([]);
   /** 当前库锁着时的信息；非空就把整页切到解锁屏（服务端此时只回 423） */
   const [lockInfo, setLockInfo] = useState<{ id: number; name: string } | null>(null);
+  /** 正在切换的资源库：驱动全局遮罩与切换器忙碌态，避免用户点击后没有任何反馈 */
+  const [switching, setSwitching] = useState<{ id: number; name: string } | null>(null);
+  const switchingRef = useRef(false);
 
   // 加载资源库列表与当前库的文件夹树
   useEffect(() => {
@@ -145,6 +148,11 @@ export function useLibraries({
   const switchLibrary = useCallback(
     async (id: number, password?: string): Promise<SwitchLibraryResult> => {
       if (id === activeLibId) return { ok: true };
+      // 切换期间挡住重复点击：并发两次 activate 会让服务端来回切连接、列表串库
+      if (switchingRef.current) return { ok: false, message: i18n.t('kLibSwitchingBusy'), needsPassword: false };
+      switchingRef.current = true;
+      const target = libraries.find((l) => l.id === id);
+      setSwitching({ id, name: target?.name || i18n.t('kLibSwitchingUnknown') });
       try {
         await api.activateLibrary(id, password);
         // 先同步库列表再落 activeLibId：本地库列表里目标库的 locked 还是旧值（true），
@@ -157,7 +165,8 @@ export function useLibraries({
         setView('gallery');
         pageRef.current = 1;
         resetLibBaseline();
-        load(1, true);
+        // 等首屏列表真正返回再收起遮罩：否则骨架屏闪一下用户以为没切成功
+        await Promise.resolve(load(1, true));
         refreshStats();
         // 切库会触发后台扫描（activate 路由 startLocalImport），
         // SSE 在导入 CPU 密集期会丢事件，必须开轮询兜底
@@ -174,10 +183,14 @@ export function useLibraries({
         // 带着密码来的调用方是对话框，它自己把错误显示在框里
         if (!password && !needsPassword) showToast(message);
         return { ok: false, message, needsPassword };
+      } finally {
+        switchingRef.current = false;
+        setSwitching(null);
       }
     },
     [
       activeLibId,
+      libraries,
       load,
       refreshStats,
       followImport,
@@ -291,6 +304,7 @@ export function useLibraries({
     libraries,
     setLibraries,
     lockInfo,
+    switching,
     syncLibraries,
     reloadLibraries,
     switchLibrary,

@@ -5386,5 +5386,15 @@
   "kClearAiKeyConfirm": "Clear the saved AI API key? AI features will need a new key.",
   "kPurgeMissingConfirm": "Permanently remove all image records whose source files are missing? This cannot be undone.",
   "kSettingsLoadErr": "Failed to load settings: ",
-  "kJobsLoadErr": "Failed to load jobs: "
+  "kJobsLoadErr": "Failed to load jobs: ",
+  "kLibSwitchingTitle": "Switching to library \"{{p0}}\"…",
+  "kLibSwitchingHint": "Reconnecting the database and loading library contents. Please wait.",
+  "kLibSwitchingShort": "Switching: {{p0}}",
+  "kLibSwitchingBusy": "Switching library, please wait",
+  "kLibSwitchingUnknown": "Library",
+  "kAdaptiveParams": "Per-image: sharpen {{p0}} · denoise {{p1}} · local contrast {{p2}}",
+  "kDenoiseOff": "off",
+  "kDenoiseMild": "mild",
+  "kDenoiseNormal": "medium",
+  "kDenoiseStrong": "strong"
 }
