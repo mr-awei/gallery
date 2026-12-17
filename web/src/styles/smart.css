@@ -868,6 +868,104 @@
 .cmp-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-info span { color: #999; }
 
+/* ---------------- 专业选片（ProPickView） ---------------- */
+.pp-body { gap: 6px; }
+.pp-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pp-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: repeating-conic-gradient(#1c1c22 0% 25%, #15151a 0% 50%) 50% / 24px 24px;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 6px;
+}
+.pp-pane:active { cursor: grabbing; }
+.pp-imgbox {
+  position: absolute;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.pp-imgbox > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+/* 过曝死白层：canvas 尺寸=分析分辨率，CSS 拉伸铺满图框 */
+.pp-clip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* 人脸框 + 眼位落点 */
+.pp-face {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 1.5px solid rgba(56, 189, 248, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  border-radius: 3px;
+  cursor: zoom-in;
+}
+.pp-face:hover { border-color: #fde047; }
+.pp-eye {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  border: 1.5px solid #fde047;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.pp-eye::before,
+.pp-eye::after {
+  content: '';
+  position: absolute;
+  background: #fde047;
+}
+.pp-eye::before { left: 50%; top: -7px; bottom: -7px; width: 1px; margin-left: -0.5px; }
+.pp-eye::after { top: 50%; left: -7px; right: -7px; height: 1px; margin-top: -0.5px; }
+.pp-role {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.pp-badge {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  background: rgba(22, 163, 74, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.pp-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.pp-foot {
+  padding: 8px 16px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 /* 分割 / 重叠两种叠图模式：两张图共用一块舞台，分界线或滑杆控制露出多少 */
 .cmp-modes { display: flex; gap: 6px; flex: none; }
 .cmp-range { width: 140px; accent-color: var(--accent, #e91e63); }

@@ -66,6 +66,7 @@ type Props = {
   setQuickClassifyIds: Dispatch<SetStateAction<number[] | null>>;
   setCullIds: Dispatch<SetStateAction<number[] | null>>;
   setExifShiftIds: Dispatch<SetStateAction<number[] | null>>;
+  setProPickIds: Dispatch<SetStateAction<number[] | null>>;
   reloadTags: () => void;
   openItem: (item: ImageItem, pool?: ImageItem[], full?: boolean) => void;
   onFiltersChange: (patch: Partial<Filters>) => void;
@@ -117,7 +118,7 @@ export default function AppPages(props: Props) {
     view, viewMode, loadError, stats, filters, effectiveFilters, folderId, folders, items, total,
     hasMore, loading, selected, annotationCounts, dupeCounts, tags, pendingCounts, importProgress,
     missingCount, refreshSeq, refreshing, importing, colWidth, hoverIdRef, activeFolder, activeLibName,
-    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, reloadTags,
+    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, reloadTags,
     openItem, onFiltersChange, loadMore, toggleSelect, clearSelection, selectAll, bulk, openFromGrid,
     toggleFavorite, download, patchItem, deleteFromGrid, changeViewMode, changeColWidth, startCrawl,
     refreshGallery, undoFromGrid, relocateMissing, purgeMissing, addToPlaylist, addToFolder,
@@ -231,6 +232,12 @@ export default function AppPages(props: Props) {
             onExifShift={() => {
               if (!selected.size) return showToast(i18n.t('k968951a3'));
               setExifShiftIds([...selected]);
+            }}
+            onProPick={() => {
+              // 参考图 + 候选并排选片：有选区过选区（至少 2 张），没选区过当前已加载的一屏
+              const ids = selected.size ? [...selected] : items.map((it) => it.id);
+              if (ids.length < 2) return showToast(i18n.t('kProNeedTwo'));
+              setProPickIds(ids);
             }}
           />
         )}

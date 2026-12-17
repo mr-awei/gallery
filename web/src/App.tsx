@@ -503,6 +503,7 @@ export default function App() {
               setQuickClassifyIds={dialogs.setQuickClassifyIds}
               setCullIds={dialogs.setCullIds}
               setExifShiftIds={dialogs.setExifShiftIds}
+              setProPickIds={dialogs.setProPickIds}
               reloadTags={reloadTags}
               openItem={openItem}
               onFiltersChange={onFiltersChange}

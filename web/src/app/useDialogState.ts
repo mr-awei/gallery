@@ -17,6 +17,8 @@ export function useDialogState() {
   const [cullIds, setCullIds] = useState<number[] | null>(null);
   /** EXIF 时区批量平移：待处理的素材 id */
   const [exifShiftIds, setExifShiftIds] = useState<number[] | null>(null);
+  /** 专业选片：参考图 + 候选并排对比的素材 id 队列 */
+  const [proPickIds, setProPickIds] = useState<number[] | null>(null);
   const [stackViewId, setStackViewId] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -35,6 +37,8 @@ export function useDialogState() {
     setCullIds,
     exifShiftIds,
     setExifShiftIds,
+    proPickIds,
+    setProPickIds,
     stackViewId,
     setStackViewId,
     helpOpen,

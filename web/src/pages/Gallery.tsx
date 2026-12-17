@@ -114,6 +114,7 @@ interface Props {
   onQuickClassify?: () => void;
   /** 去留滑卡：逐张决策（留=精选 / 去=回收站） */
   onCull?: () => void;
+  onProPick?: () => void;
   /** 批量平移 EXIF 拍摄时间（时区错乱修正） */
   onExifShift?: () => void;
   /** 把拖来的图叠到某张上（目标是组主则并入该组，否则两张成组） */
@@ -735,6 +736,13 @@ function Gallery(props: Props) {
       title: i18n.t('kCullEntryHint'),
       show: !!props.onCull,
       run: () => props.onCull?.(),
+    },
+    {
+      key: 'propick',
+      label: i18n.t('kProEntry'),
+      title: i18n.t('kProEntryHint'),
+      show: !!props.onProPick,
+      run: () => props.onProPick?.(),
     },
     {
       key: 'exif-shift',

@@ -7,6 +7,7 @@ import CommandPalette, { type PaletteCommand } from '../components/CommandPalett
 import CreateLibraryDialog from '../components/CreateLibraryDialog';
 import CullDeck from '../components/CullDeck';
 import ExifShiftDialog from '../components/ExifShiftDialog';
+import ProPickView from '../components/ProPickView';
 import DeleteReasonDialog from '../components/DeleteReasonDialog';
 import DialogHost from '../components/Dialogs';
 import EnhanceProgress from '../components/EnhanceProgress';
@@ -135,7 +136,7 @@ export default function AppDialogs(props: Props) {
   const {
     shareOpen, setShareOpen, tagEdit, setTagEdit, appearanceFolderId, setAppearanceFolderId,
     batchCreate, setBatchCreate, quickClassifyIds, setQuickClassifyIds, stackViewId, setStackViewId,
-    helpOpen, setHelpOpen, cullIds, setCullIds, exifShiftIds, setExifShiftIds,
+    helpOpen, setHelpOpen, cullIds, setCullIds, exifShiftIds, setExifShiftIds, proPickIds, setProPickIds,
   } = dialogs;
 
   return (
@@ -479,6 +480,20 @@ export default function AppDialogs(props: Props) {
         <CullDeck
           ids={cullIds}
           onClose={() => setCullIds(null)}
+          onDone={() => {
+            setSelected(new Set());
+            pageRef.current = 1;
+            load(1, true);
+            refreshStats();
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {proPickIds && proPickIds.length > 0 && (
+        <ProPickView
+          ids={proPickIds}
+          onClose={() => setProPickIds(null)}
           onDone={() => {
             setSelected(new Set());
             pageRef.current = 1;
