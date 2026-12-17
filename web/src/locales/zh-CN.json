@@ -5193,6 +5193,8 @@
   "kPickProgress": "离线打分中… 已处理 {{p0}}，剩余 {{p1}}",
   "kPickDone": "离线打分完成：{{p0}} 张打分，{{p1}} 张跳过",
   "kPickBtn": "离线 AI 选片打分",
+    "kAiScoreAll": "AI 评分全部",
+    "kAiScoreAllTip": "为图库所有未评分图片运行离线 AI 多维评分（清晰度 / 曝光 / 构图 / 表情）",
   "kPickRunning": "离线打分中…",
   "kPickBtnTitle": "离线评估清晰度 / 曝光 / 构图 / 表情，综合分达标打绿标推荐；纯本地计算，断网也能跑",
   "kProEntry": "专业选片",

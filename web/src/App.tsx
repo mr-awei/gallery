@@ -406,6 +406,11 @@ export default function App() {
               }
             : undefined
         }
+        onScoreAll={
+          view === 'gallery'
+            ? () => window.dispatchEvent(new CustomEvent('tuku:ai-score-all'))
+            : undefined
+        }
       />
 
       <div className="app-body">

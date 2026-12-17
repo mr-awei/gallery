@@ -5193,6 +5193,8 @@
   "kPickProgress": "Offline scoring… processed {{p0}}, remaining {{p1}}",
   "kPickDone": "Offline scoring done: {{p0}} scored, {{p1}} skipped",
   "kPickBtn": "Offline AI scoring",
+    "kAiScoreAll": "AI score all",
+    "kAiScoreAllTip": "Run offline AI multi-dimension scoring (sharpness / exposure / composition / expression) for all unscored images in the gallery",
   "kPickRunning": "Scoring…",
   "kPickBtnTitle": "Offline sharpness / exposure / composition / expression scoring; green badge = recommended; works with no network",
   "kProEntry": "Pro culling",
