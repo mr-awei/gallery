@@ -64,12 +64,50 @@ interface PopupState {
   x: number;
   y: number;
 }
+interface SearchPin {
+  lat: number;
+  lon: number;
+  label: string;
+}
+interface RegionParts {
+  country?: string;
+  state?: string;
+  city?: string;
+  county?: string;
+  district?: string;
+  locality?: string;
+  suburb?: string;
+  street?: string;
+  name?: string;
+}
+
+function pickRegionLabel(p: RegionParts, z: number, lat: number, lon: number): string {
+  const country = p.country || '';
+  const state = p.state || '';
+  const city = p.city || p.county || '';
+  const district = p.district || '';
+  const locality = p.locality || p.suburb || '';
+  const street = p.street || '';
+  const name = p.name || '';
+  let chosen: string[];
+  if (z < 5.5) chosen = [country];
+  else if (z < 7.5) chosen = [country, state];
+  else if (z < 10) chosen = [country, state, city];
+  else if (z < 12.5) chosen = [state, city, district];
+  else if (z < 15) chosen = [city, district, locality || street];
+  else chosen = [city, district, street || locality, name];
+  const uniq = [...new Set(chosen.filter(Boolean))];
+  if (uniq.length) return uniq.join(' · ');
+  const all = [...new Set([country, state, city, district, locality, street, name].filter(Boolean))];
+  return all.length ? all.join(' · ') : `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`;
+}
 interface PaintEnv {
   ctx: CanvasRenderingContext2D;
   w: number;
   h: number;
   hits: Hit[];
   textured: boolean;
+  searchPin?: SearchPin | null;
   getTile: (z: number, x: number, y: number, layer: MapLayer) => HTMLImageElement | null;
   getThumb: (id: number) => HTMLImageElement | null;
 }
@@ -385,6 +423,156 @@ function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
       hits.push({ x: c.x, y: c.y, r: r + 4, cluster: c });
     }
   }
+
+  // 搜索命中点：高对比大头针 + 底部落点环 + 标签气泡（始终画在照片点位之上）
+  const pin = env.searchPin;
+  if (pin) {
+    const sx = halfW + (lonToWorldX(pin.lon, z) - wx);
+    const sy = halfH + (latToWorldY(pin.lat, z) - wy);
+    if (sx > -80 && sx < w + 80 && sy > -80 && sy < h + 80) {
+      const drawRoundRect = (x: number, y: number, rw: number, rh: number, rr: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + rw, y, x + rw, y + rh, rr);
+        ctx.arcTo(x + rw, y + rh, x, y + rh, rr);
+        ctx.arcTo(x, y + rh, x, y, rr);
+        ctx.arcTo(x, y, x + rw, y, rr);
+        ctx.closePath();
+      };
+
+      // 落点环
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 45, 119, 0.22)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 13, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff2d77';
+      ctx.fill();
+      ctx.restore();
+
+      // 大头针：圆头 + 朝下落点尖端
+      const headY = sy - 34;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.beginPath();
+      ctx.arc(sx, headY, 15, Math.PI * 0.86, Math.PI * 0.14, false);
+      ctx.lineTo(sx, sy - 8);
+      ctx.closePath();
+      ctx.fillStyle = '#ff2d77';
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(sx, headY, 15, Math.PI * 0.86, Math.PI * 0.14, false);
+      ctx.lineTo(sx, sy - 8);
+      ctx.closePath();
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, headY, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      // 标签气泡：深色底 + 亮描边 + 白色粗体，避免在卫星/路网底图上糊成一片
+      ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      const maxLabelW = Math.max(80, Math.min(380, w - 48));
+      let label = pin.label;
+      if (ctx.measureText(label).width > maxLabelW) {
+        while (label.length > 4 && ctx.measureText(`${label}…`).width > maxLabelW) label = label.slice(0, -1);
+        label = `${label}…`;
+      }
+      const tw = ctx.measureText(label).width;
+      const bw = tw + 26;
+      const bh = 32;
+      const bx = clamp(sx - bw / 2, 10, Math.max(10, w - bw - 10));
+      const by = Math.max(12, headY - 22 - bh);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      drawRoundRect(bx, by, bw, bh, 8);
+      ctx.fillStyle = 'rgba(8, 18, 32, 0.95)';
+      ctx.fill();
+      ctx.restore();
+      drawRoundRect(bx, by, bw, bh, 8);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ff6b9a';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
+    }
+  }
+
+  // 比例尺：右下角，随纬度与缩放实时换算成易读的 1/2/5 进位距离
+  {
+    const mpp =
+      (156543.03392 * Math.max(0.05, Math.cos((clamp(v.lat, -85, 85) * Math.PI) / 180))) / 2 ** z;
+    const target = mpp * 110;
+    const base = 10 ** Math.floor(Math.log10(Math.max(target, 1e-6)));
+    const nice = [1, 2, 5, 10].map((k) => k * base).filter((m) => m <= target);
+    const meters = nice.length ? nice[nice.length - 1] : base;
+    const barPx = Math.max(20, meters / mpp);
+    const distText = meters >= 1000 ? `${Math.round(meters / 1000)} km` : `${Math.round(meters)} m`;
+    ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+    const tw = ctx.measureText(distText).width;
+    const boxW = Math.max(barPx, tw) + 26;
+    const boxH = 40;
+    const bx = w - boxW - 16;
+    const by = h - 54;
+    const rr = 8;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx + rr, by);
+    ctx.arcTo(bx + boxW, by, bx + boxW, by + boxH, rr);
+    ctx.arcTo(bx + boxW, by + boxH, bx, by + boxH, rr);
+    ctx.arcTo(bx, by + boxH, bx, by, rr);
+    ctx.arcTo(bx, by, bx + boxW, by, rr);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(6, 17, 30, 0.86)';
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(bx + rr, by);
+    ctx.arcTo(bx + boxW, by, bx + boxW, by + boxH, rr);
+    ctx.arcTo(bx + boxW, by + boxH, bx, by + boxH, rr);
+    ctx.arcTo(bx, by + boxH, bx, by, rr);
+    ctx.arcTo(bx, by, bx + boxW, by, rr);
+    ctx.closePath();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(distText, bx + boxW / 2, by + 12);
+    const lineY = by + 28;
+    const x0 = bx + (boxW - barPx) / 2;
+    const x1 = x0 + barPx;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, lineY);
+    ctx.lineTo(x1, lineY);
+    ctx.moveTo(x0, lineY - 5);
+    ctx.lineTo(x0, lineY + 5);
+    ctx.moveTo(x1, lineY - 5);
+    ctx.lineTo(x1, lineY + 5);
+    ctx.stroke();
+  }
 }
 
 /* ------------------------------------ 组件 ------------------------------------ */
@@ -420,6 +608,11 @@ export default function MemoryGlobe({
   const [searching, setSearching] = useState(false);
   const [searchNote, setSearchNote] = useState('');
   const [dropActive, setDropActive] = useState(false);
+  const [regionText, setRegionText] = useState('');
+  const searchPinRef = useRef<SearchPin | null>(null);
+  const regionKeyRef = useRef('');
+  const regionTimerRef = useRef<number | null>(null);
+  const regionSeqRef = useRef(0);
 
   const dailyStartRef = useRef<{ lon: number; lat: number; gz: number } | null>(null);
   if (!dailyStartRef.current) {
@@ -568,7 +761,16 @@ export default function MemoryGlobe({
     if (!canvas || !ctx || !w || !h) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const env: PaintEnv = { ctx, w, h, hits: hitsRef.current, textured: satellite.ready, getTile, getThumb };
+    const env: PaintEnv = {
+      ctx,
+      w,
+      h,
+      hits: hitsRef.current,
+      textured: satellite.ready,
+      searchPin: searchPinRef.current,
+      getTile,
+      getThumb,
+    };
     const v = viewRef.current;
     if (v.mode === 'globe') paintGlobe(env, v, ptsRef.current);
     else paintMap(env, v, ptsRef.current);
@@ -630,10 +832,36 @@ export default function MemoryGlobe({
       const dt = lastTs ? Math.min(100, Math.max(0, ts - lastTs)) : 0;
       lastTs = ts;
       const v = viewRef.current;
-      if (!embedded && v.mode === 'globe' && !dragRef.current && !popupRef.current && dt > 0) {
-        // 沿地球自转方向自动旋转（1 分钟一圈）；拖动或打开照片卡片时暂停
+      if (!embedded && v.mode === 'globe' && v.gz <= 1.02 && !dragRef.current && !popupRef.current && dt > 0) {
+        // 沿地球自转方向自动旋转（1 分钟一圈）；放大离开整球或进入街道地图后停止
         v.lon = rotateLonByTime(v.lon, dt);
         dirtyRef.current = true;
+      }
+      // 街道地图：当前视野中心区域名（国家/省/市/区县/街道），拖动/缩放停下后刷新
+      if (v.mode === 'map') {
+        const key = `${v.lat.toFixed(3)},${v.lon.toFixed(3)},${Math.round(v.mz * 2)}`;
+        if (key !== regionKeyRef.current) {
+          regionKeyRef.current = key;
+          if (regionTimerRef.current) window.clearTimeout(regionTimerRef.current);
+          const latSnap = v.lat;
+          const lonSnap = v.lon;
+          const zSnap = v.mz;
+          regionTimerRef.current = window.setTimeout(() => {
+            const seq = ++regionSeqRef.current;
+            api
+              .geoReverse(latSnap, lonSnap)
+              .then((r) => {
+                if (regionSeqRef.current !== seq || regionKeyRef.current !== key) return;
+                setRegionText(pickRegionLabel(r.parts || {}, zSnap, latSnap, lonSnap));
+              })
+              .catch(() => {
+                if (regionSeqRef.current !== seq || regionKeyRef.current !== key) return;
+                setRegionText(`${latSnap.toFixed(3)}°, ${lonSnap.toFixed(3)}°`);
+              });
+          }, 380);
+        }
+      } else {
+        regionKeyRef.current = '';
       }
       if (dirtyRef.current) {
         dirtyRef.current = false;
@@ -644,8 +872,15 @@ export default function MemoryGlobe({
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (regionTimerRef.current) window.clearTimeout(regionTimerRef.current);
+    };
   }, [embedded, satellite.ready, satellite.render]);
+
+  useEffect(() => {
+    if (mode === 'globe') setRegionText('');
+  }, [mode]);
 
   // 关闭浮层时记住当天视图；第二天首次打开自动回到中国中心
   useEffect(() => {
@@ -810,6 +1045,7 @@ export default function MemoryGlobe({
 
   const goChina = () => {
     closePopup();
+    searchPinRef.current = null;
     if (viewRef.current.mode === 'globe') switchToGlobe(25, 105, 1);
     else switchToMap(34, 105, 4.2);
   };
@@ -819,10 +1055,12 @@ export default function MemoryGlobe({
     const text = query.trim();
     if (!text || searching) return;
     setSearchNote('');
+    searchPinRef.current = null;
     const coordinates = parseLatLon(text);
     if (coordinates) {
-      switchToMap(coordinates.lat, coordinates.lon, 13);
-      setSearchNote(`${coordinates.lat.toFixed(5)}, ${coordinates.lon.toFixed(5)}`);
+      searchPinRef.current = { lat: coordinates.lat, lon: coordinates.lon, label: `${coordinates.lat.toFixed(5)}, ${coordinates.lon.toFixed(5)}` };
+      switchToMap(coordinates.lat, coordinates.lon, 15.5);
+      setSearchNote(`已定位：${coordinates.lat.toFixed(5)}, ${coordinates.lon.toFixed(5)}`);
       return;
     }
     setSearching(true);
@@ -836,8 +1074,11 @@ export default function MemoryGlobe({
         setSearchNote('未找到，可尝试更完整地名或直接输入经纬度');
         return;
       }
-      switchToMap(lat, lon, 12);
-      setSearchNote(hit.label || text);
+      const label = hit.label || text;
+      searchPinRef.current = { lat, lon, label };
+      // 地标/街道放大到能看清建筑，城市/省份保留周边上下文
+      switchToMap(lat, lon, Number.isFinite(Number(hit.zoom)) ? clamp(Number(hit.zoom), MAP_MIN_Z, MAP_MAX_Z) : 15);
+      setSearchNote(`已定位：${label}`);
     } catch {
       setSearchNote('地点搜索需联网；可直接输入「纬度,经度」');
     } finally {
@@ -863,6 +1104,7 @@ export default function MemoryGlobe({
 
   const zoomToPhoto = (p: PhotoPoint) => {
     closePopup();
+    searchPinRef.current = null;
     const v = viewRef.current;
     if (v.mode === 'globe') switchToMap(p.lat, p.lon, 15.5);
     else {
@@ -878,6 +1120,7 @@ export default function MemoryGlobe({
     setLoading(true);
     setError('');
     closePopup();
+    searchPinRef.current = null;
     try {
       const r = await api.geoMemory(y);
       ptsRef.current = r.photos || [];
@@ -947,7 +1190,7 @@ export default function MemoryGlobe({
           </select>
         )}
         <form className="mg-search" onSubmit={searchPlace}>
-          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="地点 或 纬度,经度" aria-label="搜索地点或经纬度" />
+          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索地点或 纬度,经度" aria-label="搜索地点或经纬度" />
           <button className="btn sm primary" type="submit" disabled={searching || !query.trim()}>{searching ? '搜索中' : '搜索'}</button>
         </form>
       </div>
@@ -965,6 +1208,11 @@ export default function MemoryGlobe({
         {!embedded && <button className="btn sm" onClick={onClose} title={i18n.t('kMgClose')}>✕</button>}
       </div>
 
+      {mode === 'map' && regionText && (
+        <div className="mg-region" title={regionText}>
+          📍 {regionText}
+        </div>
+      )}
       <div className="mg-legend">{i18n.t('kMgCount', { p0: count })}</div>
       {offline && <div className="mg-offline">{i18n.t('kMgOffline')}</div>}
       {dropActive && <div className="mg-drop-tip">松手，把照片放在这里</div>}

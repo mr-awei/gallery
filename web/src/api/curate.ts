@@ -324,9 +324,26 @@ export const curateAPI = {
     }>(`/api/geo/memory${year ? `?year=${encodeURIComponent(year)}` : ''}`),
   /** 地名搜索（服务端代理由 Photon/Nominatim 合并返回） */
   geoSearch: (q: string) =>
-    request<{ ok: boolean; results: { label: string; lat: number; lon: number }[] }>(
+    request<{ ok: boolean; results: { label: string; lat: number; lon: number; zoom?: number }[] }>(
       `/api/geo/search?q=${encodeURIComponent(q)}`
     ),
+  /** 地图中心所在区域（国家/省/市/区县/街道） */
+  geoReverse: (lat: number, lon: number) =>
+    request<{
+      ok: boolean;
+      label: string;
+      parts: {
+        country?: string;
+        state?: string;
+        city?: string;
+        county?: string;
+        district?: string;
+        locality?: string;
+        suburb?: string;
+        street?: string;
+        name?: string;
+      };
+    }>(`/api/geo/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
   /** 从 XMP sidecar 拉回元数据（用 Lightroom / digiKam 改完标签再拷回来时用） */
   maintenanceXmpImport: (limit = 500, beforeId = 0) =>
     request<{ ok: boolean; scanned: number; updated: number; nextBeforeId: number }>('/api/maintenance/xmp-import', {

@@ -31,6 +31,7 @@ import {
 } from '../lib/trips.js';
 
 const geoSearchCache = new Map();
+const geoReverseCache = new Map();
 
 const PLACE_TYPE_SCORE = {
   country: 140, state: 125, province: 120, municipality: 115, city: 112, town: 95,
@@ -55,6 +56,23 @@ function labelPlace(p, query) {
   return [...new Set([p.name, p.state, p.city, p.district, p.street].filter(Boolean))].join(' ') || query;
 }
 
+function zoomForPlace(p) {
+  const type = String(p.osm_value || p.type || '').toLowerCase();
+  if (type === 'country') return 5.5;
+  if (['state', 'province', 'municipality'].includes(type)) return 8;
+  if (type === 'city') return 11.5;
+  if (['county', 'state_district'].includes(type)) return 12.5;
+  if (type === 'town') return 13.5;
+  if (['village', 'hamlet', 'suburb', 'district', 'locality'].includes(type)) return 14.5;
+  if (
+    ['tourism', 'attraction', 'trn', 'tower', 'landmark', 'viewpoint', 'aerodrome', 'station', 'university', 'museum', 'park'].includes(type)
+  ) {
+    return 15.5;
+  }
+  if (['street', 'road', 'building', 'house', 'residential', 'commercial'].includes(type)) return 16;
+  return 14.5;
+}
+
 async function photonSearch(query) {
   const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10`, {
     signal: AbortSignal.timeout(6500),
@@ -71,6 +89,7 @@ async function photonSearch(query) {
         label: labelPlace(p, query),
         lat: Number(lat),
         lon: Number(lon),
+        zoom: zoomForPlace(p),
         score: scorePlace(p, query, ''),
         _query: query,
       };
@@ -651,6 +670,49 @@ export function register(app, ctx) {
     }
     res.json({ ok: true, results: rows });
   });
+
+  /**
+   * 地图中心所在区域：Photon 反向解析，返回国家/省/市/区县/街道等层级；
+   * 按 0.001° 网格缓存（约 100m），拖动和缩放时不会打爆公共服务。
+   */
+  app.get('/api/geo/reverse', asyncRoute(async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return res.status(400).json({ ok: false, error: '经纬度不合法' });
+    }
+    const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+    let item = geoReverseCache.get(key);
+    if (!item) {
+      try {
+        const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&limit=1`, {
+          signal: AbortSignal.timeout(5000),
+          headers: { 'User-Agent': 'TuKuGallery/1.2.47', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+        });
+        if (!r.ok) throw new Error(`photon ${r.status}`);
+        const j = await r.json();
+        const p = j.features?.[0]?.properties || {};
+        const parts = {};
+        for (const k of ['country', 'state', 'city', 'county', 'district', 'locality', 'suburb', 'street', 'name']) {
+          const v = String(p[k] || '').trim();
+          if (v) parts[k] = v;
+        }
+        if (!Object.keys(parts).length) throw new Error('empty');
+        item = {
+          ok: true,
+          parts,
+          label: [parts.country, parts.state, parts.city, parts.district, parts.locality, parts.street]
+            .filter(Boolean)
+            .join(' '),
+        };
+        if (geoReverseCache.size >= 300) geoReverseCache.delete(geoReverseCache.keys().next().value);
+        geoReverseCache.set(key, item);
+      } catch {
+        return res.status(502).json({ ok: false, error: '区域解析暂不可用' });
+      }
+    }
+    res.json(item);
+  }));
 
   /**
    * 3D 回忆地图（#11）：按年份取所有带 GPS 的照片点位（WGS84），地球视图点一次全量拉回，
