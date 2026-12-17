@@ -139,9 +139,14 @@ export default function App() {
     showToast, items, load, refreshStats, initialFolderId: initialRoute.folderId, showGallery,
   });
 
-  const { selected, setSelected, toggleSelect, clearSelection, selectAll, selectAllMatching, bulk } = useSelection({
+  const { selected, setSelected, toggleSelect, paintSelect, clearSelection, selectAll, selectAllMatching, bulk } = useSelection({
     showToast, items, filtersRef, folderIdRef, pageRef, load, refreshStats,
   });
+  /** 从选片台点「去图库选片」进入图库后，顶部常驻返回选片台的导流条 */
+  const [cullPicking, setCullPicking] = useState(false);
+  useEffect(() => {
+    if (cullPicking && view !== 'gallery' && view !== 'favorites') setCullPicking(false);
+  }, [view, cullPicking]);
 
   const { lb, setLb, openItem } = useLightbox({ filtersRef });
 
@@ -510,6 +515,7 @@ export default function App() {
               onFiltersChange={onFiltersChange}
               loadMore={loadMore}
               toggleSelect={toggleSelect}
+              paintSelect={paintSelect}
               clearSelection={clearSelection}
               selectAll={selectAll}
               bulk={bulk}
@@ -543,6 +549,8 @@ export default function App() {
               onSetWallpaper={setWallpaper}
               onLibraryChanged={onLibraryChanged}
               onLibraryChangedOnly={onLibraryChangedOnly}
+              cullPicking={cullPicking}
+              setCullPicking={setCullPicking}
             />
           </div>
 

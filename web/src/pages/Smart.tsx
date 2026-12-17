@@ -6,6 +6,7 @@ import { confirmDialog, promptDialog } from '../components/Dialogs';
 import MasonryGrid from '../components/MasonryGrid';
 import SmartFolderEditor from '../components/SmartFolderEditor';
 import i18n from '../i18n';
+import { useDragPaint } from '../hooks/useDragPaint';
 
 interface Props {
   onToast: (msg: string, kind?: 'info' | 'error') => void;
@@ -25,6 +26,22 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
   const [previewName, setPreviewName] = useState('');
   /* 预览网格的选择态与收藏：以前传的是空函数，勾选框点了没反应 */
   const [previewSel, setPreviewSel] = useState<Set<number>>(new Set());
+  const previewSelRef = useRef(previewSel);
+  previewSelRef.current = previewSel;
+  const { rootRef: previewPaintRef, onPointerDownCapture: onPreviewPaintDown } = useDragPaint<HTMLDivElement>({
+    selector: '.card-img[data-image-id]',
+    isSelected: (id) => previewSelRef.current.has(Number(id)),
+    apply: (ids, select) =>
+      setPreviewSel((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) {
+          const n = Number(id);
+          if (select) next.add(n);
+          else next.delete(n);
+        }
+        return next;
+      }),
+  });
   /* 预览分页：大库下不再一次全拉回来 */
   const [previewFolder, setPreviewFolder] = useState<SmartFolder | null>(null);
   const [previewTotal, setPreviewTotal] = useState(0);
@@ -305,7 +322,7 @@ export default function Smart({ onToast, onTagsChanged, onOpenItem }: Props) {
               </button>
             </div>
             {/* 内容区自己滚（.lb-body），MasonryGrid 探测这个滚动容器做虚拟化 */}
-            <div className="lb-body" style={{ padding: 16 }}>
+            <div className="lb-body" ref={previewPaintRef} onPointerDownCapture={onPreviewPaintDown} style={{ padding: 16 }}>
               <MasonryGrid
                 items={previewItems}
                 renderItem={(it) => (

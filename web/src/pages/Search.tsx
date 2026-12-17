@@ -6,6 +6,7 @@ import ColorPad from '../components/ColorPad';
 import MasonryGrid from '../components/MasonryGrid';
 import { ensureHardware } from '../lib/hardware';
 import i18n from '../i18n';
+import { useDragPaint } from '../hooks/useDragPaint';
 
 type Mode = 'color' | 'ai' | 'image';
 
@@ -183,6 +184,22 @@ export default function Search({ onToast, onOpenItem }: Props) {
 
   /* 结果网格的选择态：以前勾选框是空函数，点了没反应；现在支持多选后批量收藏/打包下载 */
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const { rootRef: paintRootRef, onPointerDownCapture: onPaintPointerDown } = useDragPaint<HTMLDivElement>({
+    selector: '.card-img[data-image-id]',
+    isSelected: (id) => selectedRef.current.has(Number(id)),
+    apply: (ids, select) =>
+      setSelected((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) {
+          const n = Number(id);
+          if (select) next.add(n);
+          else next.delete(n);
+        }
+        return next;
+      }),
+  });
 
   const bulkFavorite = async () => {
     const targets = items.filter((it) => selected.has(it.id) && !it.favorite);
@@ -222,7 +239,7 @@ export default function Search({ onToast, onOpenItem }: Props) {
   );
 
   return (
-    <div className="page">
+    <div className="page" ref={paintRootRef} onPointerDownCapture={onPaintPointerDown}>
       <div className="page-head">
         <h2>{i18n.t('k2c42fc30')}</h2>
         <p className="page-sub">

@@ -4018,7 +4018,7 @@
   "kd0f702fe": "Batch bar → \"OCR\" runs Windows built-in OCR on the selected images in bulk.\r\n\r\n- Results are written to the library and are directly searchable from the search box\r\n- Progress and failure counts show in Tasks\r\n- Good for bulk-indexing scans, screenshots, and posters",
   "kd1c4817f": "All three ways to find images on one page, with results you can process in bulk.",
   "kd1d481f2": "When a file in the index can't be found on disk (renamed, moved, or an external drive unplugged), a banner appears at the top of the library:\r\n\r\n- **Relocate**: manually point to the file's new location, one at a time\r\n- **Clean up**: delete these invalid records (disk untouched)\r\n- **Ignore**: leave it for now and keep using other assets\r\n\r\nAn external drive mounted late also triggers this; plug it back in and refresh to recover — no need to rush into cleanup.",
-  "kd1ef457b": "Tick the top-left corner of a card to select it; `Ctrl`-click adds / removes, `Shift`-click selects a range, and dragging on empty space marquee-selects. `Ctrl+A` selects **the current filtered results**, not just the loaded page.\r\n\r\nOnce selected, the batch bar floats up at the bottom: favorite, tag, move/copy to folder, quick classify (`F`), stack, batch crop/color/watermark, export, delete.\r\n\r\n- Batch failures tell you exactly which images failed instead of silently skipping the whole batch\r\n- Write operations go into a unified undo stack; `Ctrl+Z` rolls back the most recent one\r\n- Deletes go to the recycle bin first, where they can be restored",
+  "kd1ef457b": "Tick a card's top-left checkbox, or hold and drag across cards to select/deselect continuously (dragging from a selected card deselects, from an unselected card selects; modifier-drag keeps native dragging). `Ctrl+A` selects **the current filtered results**, not just the loaded page.\r\n\r\nOnce selected, the batch bar floats up at the bottom: favorite, tag, move/copy to folder, quick classify (`F`), stack, batch crop/color/watermark, export, delete.\r\n\r\n- Batch failures tell you exactly which images failed instead of silently skipping the whole batch\r\n- Write operations go into a unified undo stack; `Ctrl+Z` rolls back the most recent one\r\n- Deletes go to the recycle bin first, where they can be restored",
   "kd1f11619": "Developers and integrations",
   "kd22ed49b": "Long image",
   "kd329be73": "Right-click a card → \"Open containing folder\" opens the folder in File Explorer with the file selected.\r\n\r\n- The local path in large-image details is also clickable to locate the file\r\n- If the drive isn't mounted or the file has moved, it reports that the path doesn't exist\r\n- This action doesn't modify any data",
@@ -5354,5 +5354,11 @@
   "kMgEmpty": "No geotagged photos this year. Drop photos on the Places map first.",
   "kMgOpenGallery": "Show nearby in Gallery",
   "kMgOpen": "3D Memory Map",
-  "kMgOpenHint": "White-style yearly photo map: globe ↔ street level"
+  "kMgOpenHint": "White-style yearly photo map: globe ↔ street level",
+  "kCullPickModeTitle": "Picking photos for Culling",
+  "kCullPickModeHint": "Click checkboxes or hold and drag across cards to select/deselect continuously (dragging from a selected card deselects, from an unselected card selects); then return to Culling on the right",
+  "kCullPickModeCount": "{{p0}} selected",
+  "kCullPickModeBack": "Back to Culling",
+  "kCullPickModeExit": "Exit picking mode"
 }
+

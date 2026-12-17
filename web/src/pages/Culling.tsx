@@ -3,7 +3,7 @@ import { api, quiet } from '../api';
 import { confirmDialog } from '../components/Dialogs';
 import { IconEye, IconHeart, IconImages, IconStar, IconWand } from '../components/Icons';
 import i18n from '../i18n';
-import type { ImageItem, View } from '../types';
+import type { ImageItem } from '../types';
 
 interface Props {
   selected: Set<number>;
@@ -12,7 +12,8 @@ interface Props {
   onOpenDeck: (ids: number[]) => void;
   onOpenPro: (ids: number[]) => void;
   onExifShift: (ids: number[]) => void;
-  onNavigate: (view: View) => void;
+  onPickFromGallery: () => void;
+  onPickFromFavorites: () => void;
   onToast: (msg: string, kind?: 'info' | 'error') => void;
   onLibraryChanged: () => void;
 }
@@ -27,7 +28,8 @@ export default function Culling({
   onOpenDeck,
   onOpenPro,
   onExifShift,
-  onNavigate,
+  onPickFromGallery,
+  onPickFromFavorites,
   onToast,
   onLibraryChanged,
 }: Props) {
@@ -105,8 +107,8 @@ export default function Culling({
           <div className="page-sub">{i18n.t('kCullingSub')}</div>
         </div>
         <div className="culling-head-actions">
-          <button className="btn" onClick={() => onNavigate('gallery')}><IconImages /> {i18n.t('kCullingPick')}</button>
-          <button className="btn" onClick={() => onNavigate('favorites')}><IconHeart /> {i18n.t('kCullingFavorites')}</button>
+          <button className="btn" onClick={onPickFromGallery} title={i18n.t('kCullPickModeHint')}><IconImages /> {i18n.t('kCullingPick')}</button>
+          <button className="btn" onClick={onPickFromFavorites} title={i18n.t('kCullPickModeHint')}><IconHeart /> {i18n.t('kCullingFavorites')}</button>
         </div>
       </div>
 

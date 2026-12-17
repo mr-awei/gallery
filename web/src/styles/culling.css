@@ -29,3 +29,23 @@
   .culling-tool { align-items: stretch; flex-direction: column; }
   .culling-tool .btn { align-self: flex-start; }
 }
+/* 从选片台进入图库选片时的顶部返回横幅 */
+.cull-pick-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(236, 72, 153, 0.55);
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.16), rgba(124, 92, 255, 0.12));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+.cull-pick-banner .cull-pick-text { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; flex: 1 1 360px; min-width: 240px; }
+.cull-pick-banner .cull-pick-text b { color: #ff8cc6; font-size: 13.5px; white-space: nowrap; }
+.cull-pick-banner .cull-pick-text span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.cull-pick-banner .cull-pick-count { font-weight: 700; color: var(--text); font-size: 13px; white-space: nowrap; }
+.cull-pick-banner .btn.primary { font-weight: 700; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset; }
+/* 按住拖拽划过多项时的全局反馈 */
+body.paint-selecting, body.paint-selecting * { user-select: none !important; cursor: crosshair !important; }

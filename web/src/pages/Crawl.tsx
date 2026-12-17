@@ -5,6 +5,7 @@ import { subscribeEvents } from '../events';
 import type { CrawlFailure, CrawlStatus, Keyword, LogEntry } from '../types';
 import { IconPlay, IconStop, IconTrash } from '../components/Icons';
 import i18n from '../i18n';
+import { useDragPaint } from '../hooks/useDragPaint';
 
 /* ----------------------------- 日志折叠与筛选 ----------------------------- */
 
@@ -80,6 +81,22 @@ function SumRow({ label, value, tone }: { label: string; value: React.ReactNode;
 export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info' | 'error') => void }) {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  const { rootRef: kwPaintRef, onPointerDownCapture: onKwPaintDown } = useDragPaint<HTMLDivElement>({
+    selector: '.kw-row[data-paint-id]',
+    isSelected: (id) => pickedRef.current.has(Number(id)),
+    apply: (ids, select) =>
+      setPicked((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) {
+          const n = Number(id);
+          if (select) next.add(n);
+          else next.delete(n);
+        }
+        return next;
+      }),
+  });
   const [sources, setSources] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState(3);
   const [concurrency, setConcurrency] = useState(5);
@@ -377,9 +394,9 @@ export default function Crawl({ onToast }: { onToast: (msg: string, kind?: 'info
       <div className="crawl-layout">
         <div className="card">
           <h4 className="section-title">关键词（{picked.size}/{keywords.length}）</h4>
-          <div className="kw-list">
+          <div className="kw-list" ref={kwPaintRef} onPointerDownCapture={onKwPaintDown}>
             {keywords.map((k) => (
-              <div className="kw-row" key={k.id}>
+              <div className="kw-row" key={k.id} data-paint-id={k.id}>
                 <input
                   type="checkbox"
                   checked={picked.has(k.id)}

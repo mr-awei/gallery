@@ -74,6 +74,8 @@ type Props = {
   onFiltersChange: (patch: Partial<Filters>) => void;
   loadMore: () => void;
   toggleSelect: (id: number) => void;
+  /** 拖拽划过批量选中/取消（一次更新整个 Set） */
+  paintSelect: (ids: number[], select: boolean) => void;
   clearSelection: () => void;
   selectAll: () => void;
   bulk: (action: string, tag?: string) => Promise<void>;
@@ -109,6 +111,9 @@ type Props = {
   onLibraryChanged: () => void;
   /** 书签保存后只要列表与统计（不跟扫描） */
   onLibraryChangedOnly: () => void;
+  /** 是否处于「从选片台来图库选片」模式 */
+  cullPicking: boolean;
+  setCullPicking: Dispatch<SetStateAction<boolean>>;
 };
 
 /**
@@ -121,12 +126,12 @@ export default function AppPages(props: Props) {
     hasMore, loading, selected, annotationCounts, dupeCounts, tags, pendingCounts, importProgress,
     missingCount, refreshSeq, refreshing, importing, colWidth, hoverIdRef, activeFolder, activeLibName,
     peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, setCullTableIds, reloadTags,
-    openItem, onFiltersChange, loadMore, toggleSelect, clearSelection, selectAll, bulk, openFromGrid,
+    openItem, onFiltersChange, loadMore, toggleSelect, paintSelect, clearSelection, selectAll, bulk, openFromGrid,
     toggleFavorite, download, patchItem, deleteFromGrid, changeViewMode, changeColWidth, startCrawl,
     refreshGallery, undoFromGrid, relocateMissing, purgeMissing, addToPlaylist, addToFolder,
     reorderInFolder, markAllSeen, dropTagOnImage, ungroupStackAt, stackSelection, stackDropOnImage,
     enterFolder, dropImagesOnFolderAt, openRoot, openFromFolderGroup, showUnfiled, openPlace,
-    startTour, onSetWallpaper, onLibraryChanged, onLibraryChangedOnly,
+    startTour, onSetWallpaper, onLibraryChanged, onLibraryChangedOnly, cullPicking, setCullPicking,
   } = props;
 
   return (
@@ -158,7 +163,14 @@ export default function AppPages(props: Props) {
             onOpenDeck={setCullIds}
             onOpenPro={setProPickIds}
             onExifShift={setExifShiftIds}
-            onNavigate={setView}
+            onPickFromGallery={() => {
+              setCullPicking(true);
+              setView('gallery');
+            }}
+            onPickFromFavorites={() => {
+              setCullPicking(true);
+              setView('favorites');
+            }}
             onToast={showToast}
             onLibraryChanged={onLibraryChanged}
           />
@@ -187,6 +199,19 @@ export default function AppPages(props: Props) {
             onLoadMore={loadMore}
             selected={selected}
             onToggleSelect={toggleSelect}
+            onPaintSelect={paintSelect}
+            pickReturn={
+              cullPicking
+                ? {
+                    selectedCount: selected.size,
+                    onBack: () => {
+                      setCullPicking(false);
+                      setView('culling');
+                    },
+                    onExit: () => setCullPicking(false),
+                  }
+                : undefined
+            }
             onClearSelection={clearSelection}
             onSelectAll={selectAll}
             onBulk={bulk}

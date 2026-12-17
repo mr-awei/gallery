@@ -44,6 +44,19 @@ export function useSelection({
 
   const clearSelection = useCallback(() => setSelected(new Set<number>()), []);
 
+  /** 拖拽划过多项：按第一次按下时的状态整批选中或整批取消，一次 setState */
+  const paintSelect = useCallback((ids: number[], select: boolean) => {
+    if (!ids.length) return;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (select) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
   /**
    * 全选 = 选中「当前筛选条件下的全部图片」，不只是已经加载的那一页。
    * 原来 Ctrl+A 只 setSelected(items)，用户以为选全了，批量删/移动其实只处理一页。
@@ -97,5 +110,5 @@ export function useSelection({
     [selected, load, refreshStats, showToast, pageRef]
   );
 
-  return { selected, setSelected, toggleSelect, clearSelection, selectAll, selectAllMatching, bulk };
+  return { selected, setSelected, toggleSelect, paintSelect, clearSelection, selectAll, selectAllMatching, bulk };
 }

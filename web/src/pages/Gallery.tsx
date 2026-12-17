@@ -17,6 +17,7 @@ import ToolbarCustomizer from '../components/ToolbarCustomizer';
 import { usePinnedActions } from '../lib/pinned';
 import { IMAGE_MIME, TAG_MIME, idsFromDataTransfer, registerDragPath } from '../lib/dnd';
 import i18n from '../i18n';
+import { useDragPaint } from '../hooks/useDragPaint';
 
 /**
  * 低频重浮层全部按需加载：它们只在用户点了「批量裁切 / 调色 / 水印 / 拼图 / 对比 / 导出」
@@ -47,6 +48,10 @@ interface Props {
   onLoadMore: () => void;
   selected: Set<number>;
   onToggleSelect: (id: number) => void;
+  /** 拖拽划过连续选中/取消 */
+  onPaintSelect?: (ids: number[], select: boolean) => void;
+  /** 从选片台来选图：顶部显示返回选片台的横幅 */
+  pickReturn?: { selectedCount: number; onBack: () => void; onExit: () => void };
   onClearSelection: () => void;
   /** 全选「当前筛选下的全部图片」（不止已加载的一页） */
   onSelectAll?: () => void;
@@ -385,6 +390,15 @@ function Gallery(props: Props) {
     tags,
     total,
   } = props;
+
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const { rootRef: paintRootRef, onPointerDownCapture: onPaintPointerDown } = useDragPaint<HTMLDivElement>({
+    selector: '.card-img[data-image-id], .list-row[data-image-id]',
+    isSelected: (id) => selectedRef.current.has(Number(id)),
+    apply: (ids, select) => props.onPaintSelect?.(ids.map(Number).filter((n) => Number.isFinite(n)), select),
+    disabled: viewMode === 'folder',
+  });
 
   // 多选操作栏出现时拉「清单 + 文件夹树」，供两个「加入…」下拉使用。
   // 以前是两个各自依赖 [selected.size] 的 effect：每勾一张打 2 个接口，
@@ -852,6 +866,8 @@ function Gallery(props: Props) {
 
   return (
     <div
+      ref={paintRootRef}
+      onPointerDownCapture={onPaintPointerDown}
       onContextMenu={(e) => {
         const t = e.target as HTMLElement;
         if (!(t instanceof Element)) return;
@@ -864,6 +880,21 @@ function Gallery(props: Props) {
       }}
     >
       <div className="sticky-head">
+        {props.pickReturn && (
+          <div className="cull-pick-banner" role="status">
+            <div className="cull-pick-text">
+              <b>{i18n.t('kCullPickModeTitle')}</b>
+              <span>{i18n.t('kCullPickModeHint')}</span>
+            </div>
+            <span className="cull-pick-count">{i18n.t('kCullPickModeCount', { p0: props.pickReturn.selectedCount })}</span>
+            <button type="button" className="btn primary" onClick={props.pickReturn.onBack}>
+              {i18n.t('kCullPickModeBack')}
+            </button>
+            <button type="button" className="btn sm ghost" onClick={props.pickReturn.onExit}>
+              {i18n.t('kCullPickModeExit')}
+            </button>
+          </div>
+        )}
         <div className="page-head">
         <div>
           <h1 className="page-title">{props.title}</h1>

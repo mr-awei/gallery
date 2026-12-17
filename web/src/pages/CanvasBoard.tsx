@@ -2,7 +2,7 @@
  * 无限画布（灵感板）。
  *
  * 设计取舍：
- * - 像 Figma 一样用「滚轮缩放 + 空格/中键平移 + 框选」，但默认左键拖背景是框选，
+ * - 像 Figma 一样用「滚轮缩放 + 空格/中键平移」，默认左键拖背景是沿轨迹划过卡片连续选中/取消（不画选框），
  *   避免素材库用户习惯的「拖动空白 = 移动画布」误触把整板甩飞（工具栏提供手型模式）。
  * - 布局只存 id/位置/尺寸（localStorage，按资源库隔离），素材数据按 id 批量回查，
  *   图库里删掉的素材下次打开会自动剔除，不会留下打不开的空卡。
@@ -52,7 +52,7 @@ type Toast = (msg: string, kind?: 'info' | 'error') => void;
 
 type DragState = { ids: Set<number>; dx: number; dy: number } | null;
 type ResizeState = { id: number; w: number } | null;
-type Marquee = { x: number; y: number; w: number; h: number } | null;
+/** 空白处按住拖拽：沿鼠标轨迹划过的卡片连续选中/取消，不再画选框 */
 
 type Gesture =
   | { kind: 'pan'; startX: number; startY: number; viewX: number; viewY: number }
@@ -65,7 +65,17 @@ type Gesture =
       origin: Record<number, { x: number; y: number }>;
     }
   | { kind: 'resize'; startX: number; zoom: number; id: number; w: number; ratio: number }
-  | { kind: 'marquee'; startX: number; startY: number; additive: boolean; base: Set<number> };
+  | {
+      kind: 'paint';
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastY: number;
+      base: Set<number>;
+      working: Set<number>;
+      visited: Set<number>;
+      mode: boolean | null;
+    };
 
 export default function CanvasBoard({
   onToast,
@@ -113,7 +123,6 @@ export default function CanvasBoard({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [drag, setDrag] = useState<DragState>(null);
   const [resize, setResize] = useState<ResizeState>(null);
-  const [marquee, setMarquee] = useState<Marquee>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [loading, setLoading] = useState(true);
   /** 文件拖到画布上方时的落点提示 */
@@ -671,9 +680,37 @@ export default function CanvasBoard({
       setResize({ id: g.id, w });
       return;
     }
-    const x = Math.min(g.startX, e.clientX);
-    const y = Math.min(g.startY, e.clientY);
-    setMarquee({ x, y, w: Math.abs(e.clientX - g.startX), h: Math.abs(e.clientY - g.startY) });
+    if (g.kind === 'paint') {
+      const el = viewportRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const v = viewRef.current;
+      const dist = Math.hypot(e.clientX - g.lastX, e.clientY - g.lastY);
+      const steps = Math.max(1, Math.ceil(dist / 8));
+      let changed = false;
+      for (let i = 1; i <= steps; i += 1) {
+        const cx = g.lastX + ((e.clientX - g.lastX) * i) / steps;
+        const cy = g.lastY + ((e.clientY - g.lastY) * i) / steps;
+        const wx = (cx - rect.left - v.x) / v.zoom;
+        const wy = (cy - rect.top - v.y) / v.zoom;
+        const cards = docRef.current?.cards ?? [];
+        for (let k = cards.length - 1; k >= 0; k -= 1) {
+          const c = cards[k];
+          if (wx < c.x || wx > c.x + c.w || wy < c.y || wy > c.y + c.h) continue;
+          if (g.visited.has(c.id)) break;
+          g.visited.add(c.id);
+          if (g.mode === null) g.mode = !g.base.has(c.id);
+          if (g.mode) g.working.add(c.id);
+          else g.working.delete(c.id);
+          changed = true;
+          break;
+        }
+      }
+      g.lastX = e.clientX;
+      g.lastY = e.clientY;
+      if (changed) setSelected(new Set(g.working));
+      return;
+    }
   }, []);
 
   const handleUp = useCallback((e: PointerEvent) => {
@@ -707,24 +744,10 @@ export default function CanvasBoard({
             }
           : prev
       );
-    } else if (g.kind === 'marquee') {
-      const el = viewportRef.current;
-      const v = viewRef.current;
-      const x1 = (Math.min(g.startX, e.clientX) - (el?.getBoundingClientRect().left || 0) - v.x) / v.zoom;
-      const y1 = (Math.min(g.startY, e.clientY) - (el?.getBoundingClientRect().top || 0) - v.y) / v.zoom;
-      const x2 = (Math.max(g.startX, e.clientX) - (el?.getBoundingClientRect().left || 0) - v.x) / v.zoom;
-      const y2 = (Math.max(g.startY, e.clientY) - (el?.getBoundingClientRect().top || 0) - v.y) / v.zoom;
-      const hit = (docRef.current?.cards ?? []).filter(
-        (c) => c.x < x2 && c.x + c.w > x1 && c.y < y2 && c.y + c.h > y1
-      );
-      const next = new Set(g.additive ? g.base : []);
-      for (const c of hit) next.add(c.id);
-      setSelected(next);
     }
     gestureRef.current = null;
     setDrag(null);
     setResize(null);
-    setMarquee(null);
     window.removeEventListener('pointermove', handleMove);
     window.removeEventListener('pointerup', handleUp);
     window.removeEventListener('pointercancel', handleUp);
@@ -794,21 +817,27 @@ export default function CanvasBoard({
       return;
     }
     if (arrowSel) setArrowSel(null);
-    // 中键 / 右键 / 空格 / 手型模式都进入平移；默认左键拖空白是框选
+    // 中键 / 右键 / 空格 / 手型模式都进入平移；默认左键拖空白是沿轨迹划过选中
     if (e.button === 1 || e.button === 2 || spaceHeld || tool === 'pan') {
       e.preventDefault();
       beginGesture({ kind: 'pan', startX: e.clientX, startY: e.clientY, viewX: view.x, viewY: view.y });
       return;
     }
     if (e.button !== 0) return;
-    // 点在空白处：框选（按住 Shift/Ctrl 追加）
-    if (!(e.ctrlKey || e.metaKey || e.shiftKey)) setSelected(new Set());
+    // 点在空白处：按住拖拽沿轨迹划过卡片连续选中；Ctrl/Shift 保留原选区并反向取消划过的卡片
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    const base = additive ? new Set(selected) : new Set<number>();
+    if (!additive) setSelected(new Set());
     beginGesture({
-      kind: 'marquee',
+      kind: 'paint',
       startX: e.clientX,
       startY: e.clientY,
-      additive: e.ctrlKey || e.metaKey || e.shiftKey,
-      base: new Set(selected),
+      lastX: e.clientX,
+      lastY: e.clientY,
+      base,
+      working: new Set(base),
+      visited: new Set<number>(),
+      mode: null,
     });
   };
 
@@ -1399,13 +1428,6 @@ export default function CanvasBoard({
           <div className="cv-arrow-hint">
             {arrowFrom ? i18n.t('k7c3f1c05') : i18n.t('k7c3f1c06')}
           </div>
-        )}
-
-        {marquee && (
-          <div
-            className="cv-marquee"
-            style={{ left: marquee.x - (viewportRef.current?.getBoundingClientRect().left || 0), top: marquee.y - (viewportRef.current?.getBoundingClientRect().top || 0), width: marquee.w, height: marquee.h }}
-          />
         )}
 
         {dropHint && <div className="cv-drop">{i18n.t('k7c3f1a4d')}</div>}
