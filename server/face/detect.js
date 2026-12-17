@@ -15,6 +15,7 @@ import { decodableImageInput } from '../lib/decodable-image.js';
 import { getSessions } from './model.js';
 import { nms, scrfdDecode, warpAlign, l2norm, SCRFD_STRIDES } from '../lib/face-math.js';
 import { assessFace, faceNativePatch, patchStats, poseFromLandmarks } from '../lib/face-quality.js';
+import { scoreFaceExpression } from '../lib/face-expression.js';
 import { DET_SIZE, ARC_SIZE, DET_THRESH, NMS_IOU, WORK_MAX, MAX_FACES } from './constants.js';
 
 /**
@@ -146,6 +147,7 @@ export async function analyzeImage(absPath) {
       kps: f.kps,
       vec: await embedAlign(sess, work, f.kps),
       ...qualityFromWork(work, box, { score: f.score, kps: f.kps }),
+      expression: await scoreFaceExpression(work, box),
       frontalKnown: true,
     });
   }

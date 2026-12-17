@@ -36,6 +36,12 @@ export function register(app, ctx) {
       res.json(await face.refreshFaceLandmarks(Array.isArray(req.body?.ids) ? req.body.ids : []));
     })
   );
+  app.post(
+    '/api/face/scan-images',
+    asyncRoute(async (req, res) => {
+      res.json(await face.scanFacesForImages(Array.isArray(req.body?.ids) ? req.body.ids : []));
+    })
+  );
 
   app.get('/api/face/persons', (req, res) => {
     const minCount = Math.max(1, Number(req.query.minCount) || 1);

@@ -33,11 +33,12 @@ export default function Culling({
 }: Props) {
   const selectedIds = useMemo(() => [...selected], [selected]);
   const loadedIds = useMemo(() => items.map((it) => it.id), [items]);
-  const [scope, setScope] = useState<'selected' | 'loaded'>(selected.size ? 'selected' : 'loaded');
+  // 默认不替用户选范围：没在图库勾选时保持「未选择」，绝不悄悄拿当前已加载的一页当范围
+  const [scope, setScope] = useState<'selected' | 'loaded' | null>(selected.size ? 'selected' : null);
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');
   const [scoreInfo, setScoreInfo] = useState<ScoreInfo | null>(null);
-  const ids = scope === 'selected' ? selectedIds : loadedIds;
+  const ids = scope === 'selected' ? selectedIds : scope === 'loaded' ? loadedIds : [];
 
   const loadScoreInfo = useCallback(() => {
     api.scoreStats().then(setScoreInfo).catch(quiet);
@@ -109,7 +110,7 @@ export default function Culling({
         </div>
       </div>
 
-      <div className="culling-scope" aria-label={i18n.t('kCullingScope')}>
+      <div className={`culling-scope${scope === null ? ' no-scope' : ''}`} aria-label={i18n.t('kCullingScope')}>
         <span>{i18n.t('kCullingScope')}</span>
         <button className={`btn sm${scope === 'selected' ? ' primary' : ''}`} disabled={!selectedIds.length} onClick={() => setScope('selected')}>
           {i18n.t('kCullingSelected', { p0: selectedIds.length })}
@@ -117,7 +118,9 @@ export default function Culling({
         <button className={`btn sm${scope === 'loaded' ? ' primary' : ''}`} disabled={!loadedIds.length} onClick={() => setScope('loaded')}>
           {i18n.t('kCullingLoaded', { p0: loadedIds.length })}
         </button>
-        <span className="hint">{ids.length ? i18n.t('kCullingWorking', { p0: ids.length }) : i18n.t('kCullingEmpty')}</span>
+        <span className="hint">
+          {scope === null ? i18n.t('kCullingNoScope', { p0: loadedIds.length }) : ids.length ? i18n.t('kCullingWorking', { p0: ids.length }) : i18n.t('kCullingEmpty')}
+        </span>
       </div>
 
       <section className="culling-section">
@@ -146,6 +149,7 @@ export default function Culling({
 
       <section className="culling-section">
         <h2 className="section-title">{i18n.t('kCullingPrepare')}</h2>
+        <div className="hint culling-prepare-hint">{i18n.t('kCullingPrepareHint')}</div>
         <div className="card culling-tools">
           <div className="culling-tool">
             <div><b>{i18n.t('kPickBtn')}</b><p>{i18n.t('kCullingScoreDesc')}</p></div>

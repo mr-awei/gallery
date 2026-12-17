@@ -12,13 +12,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, desktop, openWith, revealFile } from '../api';
 import type { ImageItem } from '../types';
-import { IconClose, IconHeart, IconStar } from './Icons';
+import { IconClose, IconHeart, IconStar, IconWand } from './Icons';
+import { confirmDialog } from './Dialogs';
 import i18n from '../i18n';
 
 interface Props {
   ids: number[];
   onClose: () => void;
   onDone: () => void;
+  onExifShift: (ids: number[]) => void;
   onToast: (msg: string, kind?: 'info' | 'error') => void;
 }
 
@@ -62,7 +64,7 @@ function ScoreBar({ label, v }: { label: string; v: number }) {
   );
 }
 
-export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
+export default function CullTable({ ids, onClose, onDone, onExifShift, onToast }: Props) {
   const [queue, setQueue] = useState<ImageItem[]>([]);
   const [cur, setCur] = useState(0);
   /** 胶片条多选范围 [a, b]（含端点）；null = 只选当前一张 */
@@ -70,6 +72,8 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [scoring, setScoring] = useState(false);
+  const [batchBusy, setBatchBusy] = useState('');
+  const [faceBusy, setFaceBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [xmpNote, setXmpNote] = useState('');
   const anchorRef = useRef<number | null>(null);
@@ -205,6 +209,66 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
       setScoring(false);
     }
   }, [item, scoring, onToast]);
+
+  /** 表情维度：对当前图运行人脸模型（装好模型后当场检出脸/眼点/表情），再重算离线分 */
+  const runFaceCur = useCallback(async () => {
+    if (!item || faceBusy) return;
+    setFaceBusy(true);
+    try {
+      const r = await api.scanFacesForImages([item.id]);
+      await api.scoreRun({ ids: [item.id], limit: 1 });
+      const fresh = (await api.imagesByIds([item.id])).items[0];
+      if (fresh) setQueue((q) => q.map((x) => (x.id === item.id ? { ...fresh } : x)));
+      const found = r.inserted + r.updated;
+      onToast(found ? '人脸模型已运行，表情分已更新' : '已运行人脸模型，这张未检出可用人脸');
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setFaceBusy(false);
+    }
+  }, [item, faceBusy, onToast]);
+
+  /** 准备与交付：给本批（整条队列）离线打分 */
+  const scoreBatch = useCallback(async () => {
+    if (!queue.length || batchBusy) return;
+    setBatchBusy('score');
+    try {
+      let done = 0;
+      for (let i = 0; i < queue.length; i += 500) {
+        const chunk = queue.slice(i, i + 500).map((it) => it.id);
+        const r = await api.scoreRun({ ids: chunk, limit: chunk.length });
+        done += r.done;
+      }
+      const r = await api.imagesByIds(queue.map((it) => it.id));
+      if (r.items.length) setQueue(r.items);
+      onToast(i18n.t('kCtBatchScoreDone', { p0: done }));
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setBatchBusy('');
+    }
+  }, [queue, batchBusy, onToast]);
+
+  /** 准备与交付：RAW+JPEG 配对（先预演再确认，不自动合并） */
+  const pairRaw = useCallback(async () => {
+    if (batchBusy) return;
+    setBatchBusy('raw');
+    try {
+      const pre = await api.rawPairAuto(false);
+      if (!pre.candidates) {
+        onToast(i18n.t('kRawPairNone'));
+        return;
+      }
+      if (!(await confirmDialog(i18n.t('kRawPairConfirm', { p0: pre.candidates, p1: pre.alreadyStacked })))) return;
+      const r = await api.rawPairAuto(true);
+      onToast(i18n.t('kRawPairDone', { p0: r.applied, p1: r.total }));
+      if (r.applied) onDone();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setBatchBusy('');
+    }
+  }, [batchBusy, onToast, onDone]);
 
   const writeXmp = useCallback(async () => {
     if (writing || !queue.length) return;
@@ -374,6 +438,14 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
                     <ScoreBar label={i18n.t('kCtExposure')} v={item.pick.exposure} />
                     <ScoreBar label={i18n.t('kCtComp')} v={item.pick.composition} />
                     <ScoreBar label={i18n.t('kCtExpr')} v={item.pick.expression} />
+                    {item.pick.expression < 0 && (
+                      <div className="ct-expr-hint">
+                        <span>{i18n.t('kCtExprMissing')}</span>
+                        <button className="btn sm" disabled={faceBusy} onClick={() => void runFaceCur()}>
+                          {faceBusy ? i18n.t('kCtFaceRunning') : i18n.t('kCtRunFace')}
+                        </button>
+                      </div>
+                    )}
                     <div className="ct-overall">
                       <span>{i18n.t('kCtOverall')}</span>
                       <b>{Math.round(item.pick.overall)}</b>
@@ -437,6 +509,34 @@ export default function CullTable({ ids, onClose, onDone, onToast }: Props) {
               <div className="ct-keys">{i18n.t('kCtKeys')}</div>
             </>
           )}
+
+          <div className="ct-sec ct-deliver">
+            <div className="ct-sec-head">
+              <span>{i18n.t('kCullingPrepare')}</span>
+            </div>
+            <div className="ct-deliver-btns">
+              <button className="btn sm" disabled={!queue.length || !!batchBusy} onClick={() => void scoreBatch()}>
+                <IconWand size={13} /> {batchBusy === 'score' ? i18n.t('kPickRunning') : i18n.t('kCtBatchScore')}
+              </button>
+              <button className="btn sm" disabled={!!batchBusy} onClick={() => void pairRaw()} title={i18n.t('kCullingRawDesc')}>
+                {batchBusy === 'raw' ? i18n.t('k8b5015f0') : i18n.t('kRawPairBtn')}
+              </button>
+              <button
+                className="btn sm"
+                disabled={!item}
+                title={i18n.t('kCullingExifDesc')}
+                onClick={() => {
+                  const targets = targetIds();
+                  if (!targets.length) return;
+                  onClose();
+                  onExifShift(targets);
+                }}
+              >
+                {i18n.t('kExifShiftEntry')}
+              </button>
+            </div>
+            <div className="hint">{i18n.t('kCtDeliverHint')}</div>
+          </div>
         </aside>
       </div>
 

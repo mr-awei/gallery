@@ -18,7 +18,7 @@ export const MODEL_GROUPS = [
     hint: 'Real-ESRGAN、Real-CUGAN 走 ncnn + Vulkan（吃显卡）；Swin2SR 走 ONNX（纯 CPU）。社区 .param 与内置模型同属 ESRGAN 架构，可直接互换。默认只列推荐档，被替代的老模型与同族二选一收在「高级模型」里',
   },
   { id: 'matting', label: '去背景 / 抠图', hint: '轻量档秒出，精细档专治发丝与半透明边缘' },
-  { id: 'face', label: '人脸与选片', hint: 'SCRFD 检测 + ArcFace 512 维特征：人物聚类、专业选片真实眼点、离线打分「表情」项共用同一套权重，两个一起装' },
+  { id: 'face', label: '人脸与选片', hint: 'SCRFD 检测 + ArcFace 512 维特征负责人物聚类与专业选片真实眼点；「表情」分由单独的 ViT 人脸表情识别模型给出（只看表情自然/好看，不看身份）。两个模型都装后运行人脸模型即可' },
   { id: 'semantic', label: '语义检索', hint: 'CLIP 图文向量（一句话搜图）、DINOv2（实例检索）、SigLIP（本地多标签打标）' },
 ];
 
@@ -284,13 +284,25 @@ const CATALOG = [
     id: 'face:buffalo-l',
     group: 'face',
     name: 'SCRFD 人脸检测 + ArcFace 特征',
-    desc: 'det_10g（16.9MB）出人脸框与五点 → 专业选片真实眼点、表情质量评分；w600k_r50（174MB）出 512 维身份向量 → 人物聚类',
+    desc: 'det_10g（16.9MB）出人脸框与五点 → 专业选片真实眼点；w600k_r50（174MB）出 512 维身份向量 → 人物聚类。表情分请装 ViT 人脸表情识别',
     sizeHint: 191_307_687,
     source: 'insightface buffalo_l',
     license: 'insightface 模型库声明：权重仅限非商用研究（代码为 MIT）',
     required: true,
     pinned: true,
     note: '换更强的 antelopev2（ResNet100@Glint360K，407MB）要重扫全库重新聚类，且同受非商用限制，收益不值这个代价；AdaFace 许可更严、没有现成 ONNX，不采用',
+  },
+  {
+    id: 'face:expression-vit',
+    group: 'face',
+    name: 'ViT 人脸表情识别（自然 / 好看度）',
+    desc: '7 类表情（开心/中性/惊讶/悲伤/愤怒/恐惧/厌恶）→ 0~100 表情自然好看分；只看表情，不看是不是同一个人；约 87MB，装完断网可用',
+    sizeHint: 87_485_840,
+    source: 'Xenova/facial_emotions_image_detection（ViT 量化 ONNX；原权重 dima806/facial_emotions_image_detection）',
+    license: '上游未声明统一许可（研究/个人使用；商用请自行确认）',
+    required: false,
+    pinned: false,
+    note: '比 FER2013 小网准，比完整 ViT 省内存；需先装 SCRFD 人脸检测模型出脸框。未装时选片台「表情」显示「—」，不会拿人脸清晰度冒充表情分',
   },
 
   // ── 语义检索 ─────────────────────────────────────────────

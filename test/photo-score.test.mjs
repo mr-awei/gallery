@@ -75,13 +75,13 @@ test('曝光：全白过曝图曝光分很低且不推荐', () => {
   assert.ok(computeScores({ gray: dark, w: W, h: H }).exposure < 25);
 });
 
-test('表情：有人脸质量才折算，无脸为 -1 且不压低综合分', () => {
+test('表情：表情模型分才折算，无表情/未跑模型为 -1 且不压低综合分', () => {
   const W = 64;
   const H = 64;
   const flat = new Uint8Array(W * H).fill(128);
   const noFace = computeScores({ gray: flat, w: W, h: H });
   assert.equal(noFace.expression, -1);
-  const withFace = computeScores({ gray: flat, w: W, h: H, faceQuality: 0.9 });
+  const withFace = computeScores({ gray: flat, w: W, h: H, expression: 90 });
   assert.equal(withFace.expression, 90);
   assert.ok(withFace.overall > noFace.overall, '表情好应拉高综合分');
 });

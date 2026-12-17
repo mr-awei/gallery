@@ -13,6 +13,13 @@ export interface FaceStatus {
   size: number;
   /** true = 两个权重都与随包可信哈希一致 */
   verified: boolean;
+  /** 离线表情模型（ViT 7 类表情，自然好看分）是否已下载/正在下载 */
+  expressionDownloaded?: boolean;
+  expressionReady?: boolean;
+  expressionDownloading?: boolean;
+  expressionProgress?: number;
+  expressionMessage?: string;
+  expressionError?: string;
   persons: number;
   faces: number;
   /** 还没扫过的图片数 */

@@ -47,7 +47,7 @@ export function matchFaceLandmarks(existing, detected, width, height) {
     const landmarks = normalizeLandmarks(detected[best].kps, width, height);
     if (!landmarks) continue;
     used.add(best);
-    matches.push({ id: Number(oldFace.id), landmarks });
+    matches.push({ id: Number(oldFace.id), detectedIndex: best, landmarks });
   }
   return matches;
 }

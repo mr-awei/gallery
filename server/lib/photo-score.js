@@ -61,9 +61,9 @@ function compositionFromGray(gray, w, h) {
 
 /**
  * 纯函数：从灰度像素算四维分（便于单测，不碰磁盘与数据库）。
- * @param {{gray: Uint8Array|Buffer, w:number, h:number, faceQuality?: number}} input
+ * @param {{gray: Uint8Array|Buffer, w:number, h:number, expression?: number}} input
  */
-export function computeScores({ gray, w, h, faceQuality = -1 }) {
+export function computeScores({ gray, w, h, expression = -1 }) {
   const n = w * h;
   // 清晰度：拉普拉斯方差（与 quality.js 同口径），对数映射到 0~100
   let sum = 0;
@@ -102,14 +102,14 @@ export function computeScores({ gray, w, h, faceQuality = -1 }) {
   const comp = compositionFromGray(gray, w, h);
   const composition = 0.7 * comp.thirds + 0.3 * comp.balance;
 
-  // 表情：有人脸质量时折算；无人脸 -1（不参与综合分，权重重新归一化）
-  const fq = Number(faceQuality);
-  const expression = Number.isFinite(fq) && fq >= 0 ? clamp01(fq) * 100 : -1;
+  // 表情：来自离线表情模型（faces.expression，0~100 自然好看分）；未跑表情模型时 -1，不拿人脸清晰度顶替
+  const ex = Number(expression);
+  const expressionScore = Number.isFinite(ex) && ex >= 0 ? Math.min(100, ex) : -1;
 
   // 综合分：有表情时 4 维加权；无脸时其余 3 维按原比例归一化
   let overall;
-  if (expression >= 0) {
-    overall = 0.35 * sharpness + 0.25 * exposure + 0.25 * composition + 0.15 * expression;
+  if (expressionScore >= 0) {
+    overall = 0.35 * sharpness + 0.25 * exposure + 0.25 * composition + 0.15 * expressionScore;
   } else {
     overall = (0.35 * sharpness + 0.25 * exposure + 0.25 * composition) / 0.85;
   }
@@ -125,20 +125,20 @@ export function computeScores({ gray, w, h, faceQuality = -1 }) {
     sharpness: r1(sharpness),
     exposure: r1(exposure),
     composition: r1(composition),
-    expression: expression >= 0 ? r1(expression) : -1,
+    expression: expressionScore >= 0 ? r1(expressionScore) : -1,
     overall: r1(overall),
     recommend,
     detail: reasons.join('、'),
   };
 }
 
-/** 一张图的人脸质量（库里已有 face-quality 结果；没有脸返回 -1） */
-function faceQualityOf(imageId) {
+/** 一张图的表情分（faces.expression；未运行表情模型或没脸返回 -1） */
+function expressionOf(imageId) {
   try {
     const row = db
-      .prepare('SELECT MAX(quality) AS q FROM faces WHERE image_id = ? AND quality >= 0 AND hidden = 0')
+      .prepare('SELECT MAX(expression) AS e FROM faces WHERE image_id = ? AND expression >= 0 AND hidden = 0')
       .get(imageId);
-    return row && row.q !== null && row.q !== undefined ? Number(row.q) : -1;
+    return row && row.e !== null && row.e !== undefined ? Number(row.e) : -1;
   } catch {
     return -1;
   }
@@ -152,7 +152,7 @@ export async function scoreImage(imageId, absPath) {
       .resize(ANALYZE_SIZE, ANALYZE_SIZE, { fit: 'inside' })
       .raw()
       .toBuffer({ resolveWithObject: true });
-    const s = computeScores({ gray: data, w: info.width, h: info.height, faceQuality: faceQualityOf(imageId) });
+    const s = computeScores({ gray: data, w: info.width, h: info.height, expression: expressionOf(imageId) });
     db.prepare(
       `INSERT INTO image_scores(image_id, sharpness, exposure, composition, expression, overall, recommend, detail, created_at)
        VALUES (?,?,?,?,?,?,?,?,?)

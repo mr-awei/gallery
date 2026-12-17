@@ -21,6 +21,7 @@ import * as deblur from './deblur.js';
 import * as clip from '../clip.js';
 import * as instance from './instance-embed.js';
 import * as siglip from './siglip.js';
+import * as expression from './face-expression.js';
 import { MODEL_CATALOG, MODEL_GROUPS, catalogItem, mergeCatalog, summarizeCatalog } from './model-catalog.js';
 
 /** 递归求目录体积；单个文件被占用/无权限时跳过，不因为一个文件让整行显示 0 */
@@ -169,6 +170,16 @@ export function collectProbes() {
       : {}),
   };
 
+  const edl = expression.downloadState;
+  probes['face:expression-vit'] = {
+    installed: expression.expressionDownloaded(),
+    size: dirBytes(expression.expressionCacheDir()),
+    path: expression.expressionCacheDir(),
+    ...(edl.downloading
+      ? { state: 'downloading', progress: clampProgress(edl.progress), message: edl.message || '', error: edl.error || '' }
+      : {}),
+  };
+
   // ── 语义检索 ──────────────────────────────────────────
   const dl = clip.downloadState;
   probes['semantic:clip-vit-b32'] = {
@@ -257,6 +268,14 @@ export function modelsSnapshot() {
       message: fc.message || '',
     });
   }
+  if (expression.downloadState.downloading) {
+    items.push({
+      id: 'face:expression-vit',
+      state: 'downloading',
+      progress: clampProgress(expression.downloadState.progress),
+      message: expression.downloadState.message || '',
+    });
+  }
   if (clip.downloadState.downloading) {
     items.push({
       id: 'semantic:clip-vit-b32',
@@ -321,6 +340,10 @@ export async function installModel(id) {
     if (face.faceStatus().downloaded) return { ok: false, error: '已经安装' };
     return await face.startFaceInstall();
   }
+  if (id === 'face:expression-vit') {
+    if (expression.expressionDownloaded()) return { ok: false, error: '已经安装' };
+    return await expression.startExpressionInstall();
+  }
   if (id === 'semantic:clip-vit-b32') {
     return await clip.startClipInstall();
   }
@@ -358,6 +381,7 @@ export function cancelModel(id) {
   }
   if (
     id === 'semantic:clip-vit-b32' ||
+    id === 'face:expression-vit' ||
     id === 'semantic:dinov2-small' ||
     id === 'semantic:dinov2-base' ||
     id === 'semantic:siglip-base-patch16-224'
@@ -382,6 +406,7 @@ export async function removeModel(id) {
   else if (deblur.isAiDeblurModel(id)) await deblur.removeAiDeblur(id);
   else if (id.startsWith('matting:')) await matting.removeMatting(id.slice('matting:'.length));
   else if (id === 'face:buffalo-l') await face.removeFaceModels();
+  else if (id === 'face:expression-vit') await expression.removeExpressionModel();
   else if (id === 'semantic:clip-vit-b32') await clip.removeClipModel();
   else if (id === 'semantic:dinov2-small') await instance.removeInstanceModel('small');
   else if (id === 'semantic:dinov2-base') await instance.removeInstanceModel('base');

@@ -532,6 +532,12 @@ export const smartAPI = {
       method: 'POST',
       body: JSON.stringify({ ids }),
     }),
+  /** 专业选片界面「运行人脸模型」：对当前几张图当场检测/聚类/眼点/表情 */
+  scanFacesForImages: (ids: number[]) =>
+    request<{ ok: boolean; scanned: number; updated: number; inserted: number }>('/api/face/scan-images', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   /** 存量质量重算 + 重选封面（后台任务，进度走 faceStatus 轮询） */
   faceQualityCleanup: () => request<FaceStatus & { ok: boolean; busy?: boolean }>('/api/face/quality/cleanup', { method: 'POST' }),
   faceQualityCancel: () => request<{ ok: boolean }>('/api/face/quality/cancel', { method: 'POST' }),

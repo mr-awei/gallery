@@ -314,13 +314,16 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
     if (!refreshIds.length || eyeBusy) return;
     setEyeBusy(true);
     try {
-      const r = await api.refreshFaceLandmarks(refreshIds);
+      // 新接口：没扫过的图会当场检测/入库，已扫过的图刷新眼点与表情；不再只更新旧 face 行
+      const r = await api.scanFacesForImages(refreshIds);
+      await api.scoreRun({ ids: refreshIds, limit: refreshIds.length }).catch(() => undefined);
       setFacesMap((current) => {
         const next = { ...current };
         for (const id of refreshIds) delete next[id];
         return next;
       });
-      onToast(r.updated ? `已补算 ${r.updated} 张人脸的真实眼位` : '未匹配到眼位；请先确认这张图已完成人脸扫描');
+      const found = r.inserted + r.updated;
+      onToast(found ? `人脸模型已运行：检出/更新 ${found} 张人脸，眼点与表情已标出` : '已运行人脸模型，但这两张未检出可用人脸');
     } catch (err) {
       onToast((err as Error).message, 'error');
     } finally {
@@ -478,11 +481,21 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
           {` · ${i18n.t('kProKept', { p0: keepCount })} · ${i18n.t('kProDropped', { p0: dropCount })}`}
         </span>
         {noFaces && !needsEyes && (
-          <span className="hint" title="眼点来自 SCRFD 人脸关键点：先在「设置 → 下载中心 → 人脸与选片」安装模型，再到「人物」页扫描人脸">
-            未检出人脸 · 眼点需先装人脸模型并扫脸
+          <span className="hint" title="点「运行人脸模型」当场对当前两张图做人脸检测与眼点；模型未装会提示去「设置 → 下载中心 → 人脸与选片」">
+            未检出人脸 · 点右侧「运行人脸模型」当场检测
           </span>
         )}
         <div className="cmp-actions">
+          {noFaces && !needsEyes && (
+            <button
+              className="btn sm"
+              onClick={() => void refreshEyes()}
+              disabled={eyeBusy}
+              title="用本地 SCRFD + ArcFace 对当前两张照片运行人脸检测、真实眼点与离线表情识别（需先装人脸模型）"
+            >
+              {eyeBusy ? '运行中…' : '运行人脸模型'}
+            </button>
+          )}
           {needsEyes && (
             <button className="btn sm" onClick={() => void refreshEyes()} disabled={eyeBusy} title="用本地 SCRFD 为当前两张照片补算左右眼坐标，不重新聚类">
               {eyeBusy ? '补算中…' : '补算眼位'}

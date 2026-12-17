@@ -177,6 +177,14 @@
 - **入口补齐**：图库选中照片后的「更多」菜单与已选卡片右键新增「修正拍摄时间（时区）」，不再必须绕到选片台；单张卡片右键新增大图同款 Photoshop / Lightroom 打开（桌面端）；整理页「相似文件夹（需手动确认合并）」上移到页头，不再埋在重复组列表底部；设置「数据与维护」描述补齐「外接盘/SD 只读挂载」；专业选片在未检出人脸时直接提示先装人脸模型并扫脸；选片台「去选片台 / 整理」等入口保持原左侧导航。
 - **冒烟**：Electron 实测下载中心显示「人脸与选片 / SCRFD 人脸检测 + ArcFace 特征」及「专业选片真实眼点」描述；整理页相似文件夹卡在页面顶部（y=185）；图库批量「更多」含「修正拍摄时间（时区）」；`typecheck`/`lint` 通过，模型清单与相关单测 19 项通过。
 
+## 2026-12-17 表情模型、专业选片可读性与选片范围修正
+
+- **离线表情模型**：调研 GitHub/HF 后采用 `Xenova/facial_emotions_image_detection`（ViT，7 类：happy/neutral/surprise/sad/fear/angry/disgust；原权重来自 `dima806/facial-emotions-image-detection`，量化 ONNX 约 83–87MB，走 `hf-mirror.com` 与项目现有 `@huggingface/transformers`），备选 `sb-ai-lab/EmotiEffLib`（Apache-2.0，但本机直连 GitHub raw 权重超时未采用）。新增 `server/lib/face-expression.js`：按 7 类概率折算 0~100「自然好看」分（happy 100 / neutral 78 / surprise 58 / sad 35 / fear 28 / angry 20 / disgust 15，再按置信度向 62 收缩）；不再拿 ArcFace 身份向量或人脸清晰度 `faces.quality` 冒充表情。新增 `faces.expression` 列；`photo-score.js` 的表情维度只读该列，未安装/未运行保持 -1（界面「—」）。下载中心「人脸与选片」新增条目「ViT 人脸表情识别（自然 / 好看度）」，与 SCRFD 检测模型分列。
+- **专业选片可读性与入口**：`.pp-overlay/.ct-overlay` 的启用态按钮改为深紫底 `#4c1d95` + 亮紫边框 `#c4b5fd` + 白字，替换亮粉渐变；深色遮罩由半透明改为不透明 `#0b0b10`，消除选片台底下「准备与交付」按钮透出的鬼影。新增 `POST /api/face/scan-images`（`scanFacesForImages`）：对当前照片当场检测/聚类/写真实眼点与表情，已有人脸则刷新，未扫过则入库并标记 `face_scanned=1`，同时作废旧打分并重算。专业选片顶栏未检出人脸时显示「运行人脸模型」按钮（不再要求先去人物页扫脸），「补算眼位」也走同一接口。Electron 实测点击后 2 张候选检出 2 个人脸框。
+- **选片台范围不再擅自默认 48 张**：`Culling.tsx` 初始 `scope=null`（除非图库已有勾选），未选范围时工作流按钮禁用并显示琥珀色提示「尚未选择范围：不自动拿列表充数」；按钮文案明确为「用当前页已加载的 N 张（不是全库）」，点击后才限定处理该页。
+- **「准备与交付」路径**：Culling 页标题下加说明；选片台弹窗右侧栏真正加入「准备与交付」分区（给本批打分 / RAW+JPEG 配对（先预演再确认）/ 修正拍摄时间（时区），时区弹窗可从弹窗内直达），表情未算时该栏 AI 区显示「运行人脸模型」按钮。左侧栏「收件箱」改名为「待整理（新采集）」，提示写明仅网页采集/上传/粘贴/手机投送进入，本地扫描与批量导入不进。
+- **校验**：`npm run typecheck`（契约 47/55 字段）、`npm run lint`（319 文件 0 错 0 警）、`npm run build` 通过；`test/photo-score.test.mjs`、`test/face-expression.test.mjs`、`test/model-catalog.test.mjs`、`test/face-landmarks.test.mjs` 共 19 项通过；Electron 冒烟确认无范围提示/显式范围文案、选片台新分区与不透明遮罩、专业选片按钮 ComputedStyle（rgb(76,29,149) / 白字 / rgb(196,181,253) 边框）、下载中心出现新表情模型条目、控制台 0 业务报错。**已知边界**：本轮未触发 87MB 表情权重的实际下载与 ViT 推理（仅验证模型条目、打分纯函数与眼点扫描链路），首次下载耗时取决于 hf-mirror 网络；表情分要等下载后点「运行人脸模型」或重新扫脸才会出现。
+
 ## 排期建议
 
 - **P0（立即可做）**：#1 已完成；#2、#3 同属「配对与保护」，一个版本内做完。

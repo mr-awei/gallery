@@ -13,6 +13,7 @@ import { detBytes, recBytes, modelsReady } from './model.js';
 import { countWeakCoverPersons } from './store.js';
 import { REPO, DET_KEY, REC_KEY } from './constants.js';
 import { modelState, scanState, cleanState, rebuildState, getActiveCos } from './state.js';
+import { expressionDownloaded, downloadState as expressionState, expressionReady } from '../lib/face-expression.js';
 
 export function faceStatus() {
   let persons = 0;
@@ -46,6 +47,12 @@ export function faceStatus() {
      * false = 没下载，或只是与本机 sidecar 自洽，不能对外宣称「校验通过」。
      */
     verified: isPinned(DET_KEY) && isPinned(REC_KEY),
+    expressionDownloaded: expressionDownloaded(),
+    expressionReady: expressionReady(),
+    expressionDownloading: expressionState.downloading,
+    expressionProgress: expressionState.progress,
+    expressionMessage: expressionState.message,
+    expressionError: expressionState.error,
     persons,
     faces,
     pending,

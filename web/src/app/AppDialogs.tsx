@@ -495,6 +495,7 @@ export default function AppDialogs(props: Props) {
         <CullTable
           ids={cullTableIds}
           onClose={() => setCullTableIds(null)}
+          onExifShift={(ids) => setExifShiftIds(ids)}
           onDone={() => {
             setSelected(new Set());
             pageRef.current = 1;

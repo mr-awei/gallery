@@ -601,7 +601,7 @@
   inset: 0;
   /* 灯箱里也能开对比：层级要压过灯箱（100+）但不能盖住工具箱（120） */
   z-index: 118;
-  background: rgba(10, 10, 14, 0.92);
+  background: #0b0b10;
   display: flex;
   flex-direction: column;
   outline: none;
@@ -627,6 +627,25 @@
   color: var(--muted);
 }
 .cmp-actions { display: flex; gap: 8px; flex: none; }
+/* 深色遮罩上的高亮按钮用深紫底 + 亮边框，避免亮粉渐变配白字看不清 */
+.pp-overlay .btn.primary,
+.ct-overlay .btn.primary {
+  background: #4c1d95;
+  border-color: #c4b5fd;
+  color: #fff;
+  font-weight: 700;
+}
+.pp-overlay .btn.primary:hover,
+.ct-overlay .btn.primary:hover {
+  background: #5b21b6;
+  border-color: #ddd6fe;
+}
+.pp-overlay .cmp-head .btn.sm:not(.primary),
+.ct-overlay .cmp-head .btn.sm:not(.primary) {
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+}
 .cmp-thumb {
   width: 44px;
   height: 44px;
@@ -1015,6 +1034,12 @@
 .ct-rec { background: rgba(22, 163, 74, 0.92); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 9px; }
 .ct-overall em { color: #f0b429; font-style: normal; font-size: 11.5px; }
 .ct-empty { color: var(--muted); font-size: 12px; }
+.ct-expr-hint { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 7px 8px; border: 1px solid rgba(245, 180, 41, 0.35); border-radius: 6px; background: rgba(245, 180, 41, 0.08); color: #f7d58a; font-size: 11.5px; line-height: 1.5; }
+.ct-expr-hint .btn.sm { color: #fff; background: #4c1d95; border-color: #c4b5fd; }
+.ct-deliver { margin-top: 4px; padding-top: 10px; border-top: 1px dashed rgba(255, 255, 255, 0.14); }
+.ct-deliver-btns { display: flex; flex-direction: column; gap: 6px; }
+.ct-deliver-btns .btn.sm { justify-content: flex-start; }
+.ct-deliver .hint { font-size: 11px; line-height: 1.5; }
 .ct-stars { display: flex; gap: 4px; align-items: center; }
 .ct-star { background: transparent; border: 0; padding: 2px; cursor: pointer; color: #6b7280; border-radius: 4px; display: inline-flex; }
 .ct-star.on { color: #f5b301; }

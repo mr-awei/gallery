@@ -66,8 +66,8 @@ async function runScan({ limit, force, minCos }) {
     const pickBatch = db.prepare('SELECT id, abs_path FROM images WHERE face_scanned = 0 ORDER BY id LIMIT ?');
     const markScanned = db.prepare('UPDATE images SET face_scanned = 1 WHERE id = ?');
     const insertFace = db.prepare(
-      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     for (;;) {
@@ -107,6 +107,7 @@ async function runScan({ limit, force, minCos }) {
                   f.frontalKnown ? f.frontal : -1,
                   0,
                   JSON.stringify(normalizeLandmarks(f.kps, dims.width, dims.height) || []),
+                  Number.isFinite(Number(f.expression)) ? Number(f.expression) : -1,
                   now
                 );
                 // 封面取舍同时看清晰度与尺寸（coverRank）：只有 29px 的脸质量分不低，
@@ -175,7 +176,9 @@ export async function refreshFaceLandmarks(imageIds) {
   let scanned = 0;
   let updated = 0;
   const existingStmt = db.prepare('SELECT id, x1, y1, x2, y2 FROM faces WHERE image_id = ?');
-  const updateStmt = db.prepare('UPDATE faces SET landmarks = ? WHERE id = ?');
+  const updateStmt = db.prepare(
+    'UPDATE faces SET landmarks = ?, expression = CASE WHEN ? >= 0 THEN ? ELSE expression END WHERE id = ?'
+  );
   for (const id of ids) {
     const row = db.prepare('SELECT id, abs_path FROM images WHERE id = ?').get(id);
     const existing = row
@@ -187,11 +190,109 @@ export async function refreshFaceLandmarks(imageIds) {
     const matches = matchFaceLandmarks(existing, faces, dims.width, dims.height);
     if (matches.length) {
       withTransaction(() => {
-        for (const match of matches) updateStmt.run(JSON.stringify(match.landmarks), match.id);
+        for (const match of matches) {
+          const detected = faces[match.detectedIndex];
+          const expr = Number.isFinite(Number(detected?.expression)) ? Number(detected.expression) : -1;
+          updateStmt.run(JSON.stringify(match.landmarks), expr, expr, match.id);
+        }
       });
       updated += matches.length;
     }
     await new Promise((resolve) => setImmediate(resolve));
   }
   return { ok: true, scanned, updated };
+}
+
+/**
+ * 专业选片界面「运行人脸模型」：对指定图片立刻跑 SCRFD + 眼点 + 表情模型。
+ * - 已有人脸记录：只刷新关键点/表情，不清空人物归属；
+ * - 还没扫过的图片：照常检测、聚类、入库并标记 face_scanned=1；
+ * - 人脸检测模型未下载直接报错（不偷偷下 191MB）；表情模型未装时 expression 保持 -1，不挡眼点。
+ */
+export async function scanFacesForImages(imageIds) {
+  if (!modelsReady()) throw new Error('人脸模型未下载，请先到「设置 → 下载中心 → 人脸与选片」下载（约 191MB）');
+  const ids = [...new Set((imageIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 10);
+  const existingStmt = db.prepare('SELECT id, x1, y1, x2, y2 FROM faces WHERE image_id = ?');
+  const updateStmt = db.prepare(
+    'UPDATE faces SET landmarks = ?, expression = CASE WHEN ? >= 0 THEN ? ELSE expression END WHERE id = ?'
+  );
+  const markScanned = db.prepare('UPDATE images SET face_scanned = 1 WHERE id = ?');
+  const insertFace = db.prepare(
+    `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, expression, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const scoresInvalidate = db.prepare('DELETE FROM image_scores WHERE image_id = ?');
+  let scanned = 0;
+  let updated = 0;
+  let inserted = 0;
+  loadPersonCache();
+  try {
+    for (const id of ids) {
+      const row = db.prepare('SELECT id, abs_path FROM images WHERE id = ?').get(id);
+      if (!row) continue;
+      const existing = existingStmt.all(id).map((f) => ({
+        id: Number(f.id),
+        box: [Number(f.x1), Number(f.y1), Number(f.x2), Number(f.y2)],
+      }));
+      let result;
+      try {
+        result = await analyzeImage(row.abs_path);
+      } catch (err) {
+        console.warn('[face] 单张运行失败', id, err?.message || err);
+        continue;
+      }
+      const { faces, dims } = result;
+      scanned++;
+      if (existing.length) {
+        const matches = matchFaceLandmarks(existing, faces, dims.width, dims.height);
+        if (matches.length) {
+          withTransaction(() => {
+            for (const match of matches) {
+              const detected = faces[match.detectedIndex];
+              const expr = Number.isFinite(Number(detected?.expression)) ? Number(detected.expression) : -1;
+              updateStmt.run(JSON.stringify(match.landmarks), expr, expr, match.id);
+            }
+          });
+          updated += matches.length;
+        }
+      } else {
+        const usable = faces.filter((f) => f.keep);
+        if (usable.length) {
+          withTransaction(() => {
+            const now = new Date().toISOString();
+            for (const f of usable) {
+              const personId = f.cluster
+                ? assignPerson(f.vec, { imageId: Number(row.id), score: f.score, quality: f.quality })
+                : null;
+              insertFace.run(
+                row.id,
+                personId,
+                f.box[0],
+                f.box[1],
+                f.box[2],
+                f.box[3],
+                f.score,
+                DET_THRESH,
+                Buffer.from(f.vec.buffer, f.vec.byteOffset, f.vec.byteLength),
+                f.quality,
+                f.frontalKnown ? f.frontal : -1,
+                0,
+                JSON.stringify(normalizeLandmarks(f.kps, dims.width, dims.height) || []),
+                Number.isFinite(Number(f.expression)) ? Number(f.expression) : -1,
+                now
+              );
+              inserted++;
+            }
+          });
+        }
+      }
+      markScanned.run(row.id);
+      scoresInvalidate.run(row.id);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    if (inserted) flushPersons();
+  } finally {
+    if (inserted) setPersonCache(null);
+  }
+  return { ok: true, scanned, updated, inserted };
 }
