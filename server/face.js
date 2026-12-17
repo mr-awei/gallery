@@ -36,7 +36,7 @@ export { faceStatus } from './face/status.js';
 export { cancelFaceInstall } from './face/model.js';
 export { analyzeImage } from './face/detect.js';
 export { rebuildPerson } from './face/cluster.js';
-export { cancelFaceScan, startFaceScan } from './face/scan.js';
+export { cancelFaceScan, refreshFaceLandmarks, startFaceScan } from './face/scan.js';
 export { cancelQualityCleanup, startQualityCleanup } from './face/cleanup.js';
 export { cancelPersonRebuild, personRebuildStatus, startPersonRebuild } from './face/rebuild.js';
 export {

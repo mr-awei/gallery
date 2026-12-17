@@ -257,6 +257,8 @@ CREATE TABLE IF NOT EXISTS instance_vec (
   ensureColumn('faces', 'quality', 'quality REAL NOT NULL DEFAULT -1');
   ensureColumn('faces', 'frontal', 'frontal REAL NOT NULL DEFAULT -1');
   ensureColumn('faces', 'hidden', 'hidden INTEGER NOT NULL DEFAULT 0');
+  // SCRFD 五点（前两点为左右眼），归一化 JSON；老数据为空，可在专业选片单张补算。
+  ensureColumn('faces', 'landmarks', "landmarks TEXT NOT NULL DEFAULT ''");
   conn.exec('CREATE INDEX IF NOT EXISTS idx_faces_quality ON faces(person_id, hidden, quality)');
 
   // 封面脸的原图像素短边：0 表示「这个人没有够格当封面的清晰脸」。

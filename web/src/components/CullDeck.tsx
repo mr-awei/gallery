@@ -1,11 +1,6 @@
 /**
- * 去留（探探式滑卡）：全幅逐张过，右滑/→ 留进精选，左滑/← 进回收站（可恢复），↓ 跳过。
- *
- * 设计取舍：
- * - 决策即时落库（留 = favorite，去 = 应用内回收站），不做「最后统一提交」——
- *   选到一半关窗口不该前功尽弃；回收站可恢复，误滑代价低。
- * - 一次只预取当前 + 下一张，几千张的选区也不会一次性把内存吃满。
- * - 结束后可把结果（评分/色标/标签/备注）一键写进 XMP，Lightroom / C1 直接认。
+ * 去留（探探式滑卡）：近全屏逐张过，右滑/→ 留进精选，左滑/← 进回收站（可恢复），↓ 跳过。
+ * 决策先播飞出动画、再落库；失败时原卡回位，不用动画伪装成功。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
@@ -21,6 +16,11 @@ interface Props {
   onToast: (msg: string, kind?: 'info' | 'error') => void;
 }
 
+type Decision = 'keep' | 'drop' | 'skip';
+type Pose = { x: number; y: number };
+const ZERO: Pose = { x: 0, y: 0 };
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   const [queue, setQueue] = useState<ImageItem[]>([]);
   const [index, setIndex] = useState(0);
@@ -28,8 +28,10 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   const [dropped, setDropped] = useState(0);
   const [keptIds, setKeptIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
-  const [dragX, setDragX] = useState(0);
-  const dragRef = useRef<{ x: number; active: boolean }>({ x: 0, active: false });
+  const [pose, setPose] = useState<Pose>(ZERO);
+  const [dragging, setDragging] = useState(false);
+  const [flying, setFlying] = useState<Decision | null>(null);
+  const dragRef = useRef({ x: 0, y: 0, lastX: 0, lastT: 0, vx: 0, active: false });
   const [writingXmp, setWritingXmp] = useState(false);
   const [xmpNote, setXmpNote] = useState('');
 
@@ -52,27 +54,38 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
   const finished = queue.length > 0 && index >= queue.length;
 
   const decide = useCallback(
-    async (kind: 'keep' | 'drop' | 'skip') => {
+    async (kind: Decision, velocity = 0) => {
       if (!item || busy) return;
       setBusy(true);
+      setDragging(false);
+      dragRef.current.active = false;
+      const direction = kind === 'drop' ? -1 : 1;
+      const distance = Math.max(window.innerWidth, 1100) * 1.25;
+      setFlying(kind);
+      setPose(
+        kind === 'skip'
+          ? { x: pose.x * 0.25, y: Math.max(window.innerHeight, 800) }
+          : { x: direction * Math.max(distance, Math.abs(pose.x) + Math.abs(velocity) * 180), y: pose.y - 36 }
+      );
       try {
+        const operation = kind === 'keep' ? api.patch(item.id, { favorite: true }) : kind === 'drop' ? api.remove(item.id) : Promise.resolve(null);
+        await Promise.all([operation, wait(280)]);
         if (kind === 'keep') {
-          await api.patch(item.id, { favorite: true });
           setKept((n) => n + 1);
           setKeptIds((list) => [...list, item.id]);
-        } else if (kind === 'drop') {
-          await api.remove(item.id);
-          setDropped((n) => n + 1);
-        }
+        } else if (kind === 'drop') setDropped((n) => n + 1);
         setIndex((i) => i + 1);
-        setDragX(0);
+        setPose(ZERO);
+        setFlying(null);
       } catch (err) {
+        setPose(ZERO);
+        setFlying(null);
         onToast((err as Error).message, 'error');
       } finally {
         setBusy(false);
       }
     },
-    [item, busy, onToast]
+    [item, busy, onToast, pose]
   );
 
   useEffect(() => {
@@ -108,21 +121,20 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
     }
   };
 
+  const resetDrag = () => {
+    dragRef.current.active = false;
+    setDragging(false);
+    setPose(ZERO);
+  };
+  const strength = Math.min(1, Math.abs(pose.x) / 120);
+  const rotation = flying ? (flying === 'drop' ? -24 : flying === 'keep' ? 24 : 0) : pose.x / 32;
+
   return (
-    <div className="modal-backdrop" style={{ zIndex: 120 }}>
-      <div
-        className="modal-card"
-        style={{
-          width: 'min(960px, 94vw)',
-          height: 'min(760px, 92vh)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        <div className="modal-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+    <div className="modal-backdrop cull-backdrop" style={{ zIndex: 120 }}>
+      <div className="modal-card cull-modal">
+        <div className="modal-head cull-head">
           <strong>{i18n.t('kCullTitle')}</strong>
-          <span style={{ color: 'var(--muted)', fontSize: 13 }}>
+          <span className="cull-progress">
             {queue.length ? `${Math.min(index + 1, queue.length)} / ${queue.length}` : ''}
             {` · ${i18n.t('kCullKept')} ${kept} · ${i18n.t('kCullDropped')} ${dropped}`}
           </span>
@@ -131,72 +143,81 @@ export default function CullDeck({ ids, onClose, onDone, onToast }: Props) {
           </button>
         </div>
 
-        <div style={{ flex: 1, position: 'relative', overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
-          {!queue.length && <span style={{ color: 'var(--muted)' }}>{i18n.t('kCullLoading')}</span>}
+        <div className="cull-stage">
+          {!queue.length && <span className="cull-muted">{i18n.t('kCullLoading')}</span>}
           {finished && (
-            <div style={{ textAlign: 'center', display: 'grid', gap: 12, justifyItems: 'center' }}>
+            <div className="cull-finished">
               <div style={{ fontSize: 18 }}>{i18n.t('kCullFinished', { p0: kept, p1: dropped })}</div>
               <button className="btn primary" onClick={writeXmp} disabled={writingXmp || !keptIds.length}>
                 {writingXmp ? i18n.t('kCullXmpWriting') : i18n.t('kCullXmp')}
               </button>
-              {xmpNote && <span style={{ color: 'var(--muted)' }}>{xmpNote}</span>}
-              <button className="btn" onClick={close}>
-                {i18n.t('kCullClose')}
-              </button>
+              {xmpNote && <span className="cull-muted">{xmpNote}</span>}
+              <button className="btn" onClick={close}>{i18n.t('kCullClose')}</button>
             </div>
           )}
           {item && !finished && (
             <>
-              {/* 下一张垫底，当前张滑走后无需等加载 */}
               {queue[index + 1] && (
-                <img
-                  src={`/api/images/${queue[index + 1].id}/preview`}
-                  alt=""
-                  draggable={false}
-                  style={{ position: 'absolute', maxWidth: '92%', maxHeight: '88%', opacity: 0.6, transform: 'scale(0.96)' }}
-                />
+                <div
+                  className="cull-card cull-next"
+                  style={{ transform: `scale(${0.94 + strength * 0.06}) translateY(${10 - strength * 10}px)`, opacity: 0.55 + strength * 0.45 }}
+                >
+                  <img src={`/api/images/${queue[index + 1].id}/preview`} alt="" draggable={false} />
+                </div>
               )}
-              <img
-                src={`/api/images/${item.id}/preview`}
-                alt={item.title || ''}
-                draggable={false}
+              <div
+                key={item.id}
+                className={`cull-card cull-current${dragging ? ' dragging' : ''}${flying ? ' flying' : ''}`}
+                style={{ transform: `translate3d(${pose.x}px, ${pose.y}px, 0) rotate(${rotation}deg)` }}
                 onPointerDown={(e) => {
-                  dragRef.current = { x: e.clientX, active: true };
-                  (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                  if (busy || e.button !== 0) return;
+                  const now = performance.now();
+                  dragRef.current = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastT: now, vx: 0, active: true };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setFlying(null);
+                  setDragging(true);
                 }}
                 onPointerMove={(e) => {
-                  if (dragRef.current.active) setDragX(e.clientX - dragRef.current.x);
+                  const d = dragRef.current;
+                  if (!d.active) return;
+                  const now = performance.now();
+                  const dt = Math.max(8, now - d.lastT);
+                  d.vx = d.vx * 0.65 + ((e.clientX - d.lastX) / dt) * 0.35;
+                  d.lastX = e.clientX;
+                  d.lastT = now;
+                  setPose({ x: e.clientX - d.x, y: (e.clientY - d.y) * 0.72 });
                 }}
                 onPointerUp={(e) => {
-                  const dx = e.clientX - dragRef.current.x;
-                  dragRef.current.active = false;
-                  if (dx > 120) void decide('keep');
-                  else if (dx < -120) void decide('drop');
-                  else setDragX(0);
+                  const d = dragRef.current;
+                  if (!d.active) return;
+                  d.active = false;
+                  setDragging(false);
+                  const dx = e.clientX - d.x;
+                  const velocity = performance.now() - d.lastT > 90 ? 0 : d.vx;
+                  if (dx > 110 || (dx > 36 && velocity > 0.65)) void decide('keep', velocity);
+                  else if (dx < -110 || (dx < -36 && velocity < -0.65)) void decide('drop', velocity);
+                  else setPose(ZERO);
                 }}
-                style={{
-                  position: 'absolute',
-                  maxWidth: '92%',
-                  maxHeight: '88%',
-                  cursor: 'grab',
-                  touchAction: 'none',
-                  transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)`,
-                  boxShadow: dragX > 120 ? '0 0 0 4px #30a46c' : dragX < -120 ? '0 0 0 4px #e5484d' : undefined,
-                }}
-              />
+                onPointerCancel={resetDrag}
+              >
+                <img src={`/api/images/${item.id}/preview`} alt={item.title || ''} draggable={false} />
+                <span className="cull-stamp keep" style={{ opacity: pose.x > 0 ? strength : 0 }}>{i18n.t('kCullKeep')}</span>
+                <span className="cull-stamp drop" style={{ opacity: pose.x < 0 ? strength : 0 }}>{i18n.t('kCullDrop')}</span>
+                <span className="cull-caption">{item.title}</span>
+              </div>
             </>
           )}
         </div>
 
         {!finished && queue.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 16, padding: 14 }}>
-            <button className="btn" onClick={() => void decide('drop')} disabled={busy} style={{ color: '#e5484d' }}>
+          <div className="cull-actions">
+            <button className="btn cull-action drop" onClick={() => void decide('drop')} disabled={busy}>
               <IconTrash /> {i18n.t('kCullDrop')}
             </button>
-            <button className="btn" onClick={() => void decide('skip')} disabled={busy}>
+            <button className="btn cull-action" onClick={() => void decide('skip')} disabled={busy}>
               {i18n.t('kCullSkip')}
             </button>
-            <button className="btn primary" onClick={() => void decide('keep')} disabled={busy}>
+            <button className="btn primary cull-action keep" onClick={() => void decide('keep')} disabled={busy}>
               <IconHeart /> {i18n.t('kCullKeep')}
             </button>
           </div>

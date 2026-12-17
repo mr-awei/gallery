@@ -30,6 +30,49 @@ import {
   suggestTripGeo,
 } from '../lib/trips.js';
 
+const geoSearchCache = new Map();
+
+// 地点搜索走服务端：Photon 优先（国内可访问、中文结果好），失败再试 Nominatim。
+async function searchPlaceOnline(query) {
+  const providers = [
+    async () => {
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5`, {
+        signal: AbortSignal.timeout(6500),
+        headers: { 'User-Agent': 'TuKuGallery/1.2.47', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+      });
+      if (!r.ok) throw new Error(`photon ${r.status}`);
+      const j = await r.json();
+      return (j.features || [])
+        .map((f) => {
+          const p = f.properties || {};
+          const [lon, lat] = f.geometry?.coordinates || [];
+          const parts = [...new Set([p.name, p.state, p.city, p.district, p.street].filter(Boolean))];
+          return { label: parts.join(' ') || query, lat: Number(lat), lon: Number(lon) };
+        })
+        .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+    },
+    async () => {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=zh-CN&q=${encodeURIComponent(query)}`,
+        { signal: AbortSignal.timeout(6500), headers: { 'User-Agent': 'TuKuGallery/1.2.47' } }
+      );
+      if (!r.ok) throw new Error(`nominatim ${r.status}`);
+      const rows = await r.json();
+      return (rows || [])
+        .map((x) => ({ label: x.display_name || query, lat: Number(x.lat), lon: Number(x.lon) }))
+        .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+    },
+  ];
+  for (const run of providers) {
+    try {
+      return { rows: await run(), offline: false };
+    } catch {
+      /* 换下一个数据源 */
+    }
+  }
+  return { rows: [], offline: true };
+}
+
 function dbFilePath() {
   try {
     return db.prepare('PRAGMA database_list').all().find((r) => r.name === 'main')?.file || '';
@@ -500,6 +543,24 @@ export function register(app, ctx) {
   );
 
   /**
+   * 地点/经纬度搜索：本地解析经纬度由前端完成；地名通过服务端代理 Photon/Nominatim，
+   * 避免浏览器跨域，也避免某一个公共服务超时就完全搜不到地名。
+   */
+  app.get('/api/geo/search', async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    if (!q) return res.status(400).json({ ok: false, error: '缺少搜索词', results: [] });
+    let rows = geoSearchCache.get(q);
+    if (!rows) {
+      const out = await searchPlaceOnline(q);
+      if (out.offline) return res.status(502).json({ ok: false, error: '地点搜索需联网', results: [] });
+      rows = out.rows.slice(0, 5);
+      if (geoSearchCache.size >= 100) geoSearchCache.delete(geoSearchCache.keys().next().value);
+      geoSearchCache.set(q, rows);
+    }
+    res.json({ ok: true, results: rows });
+  });
+
+  /**
    * 3D 回忆地图（#11）：按年份取所有带 GPS 的照片点位（WGS84），地球视图点一次全量拉回，
    * 客户端自己按屏幕空间聚类；年份列表里带张数，year=undated 为没有拍摄时间的 GPS 照片。
    */
@@ -517,10 +578,17 @@ export function register(app, ctx) {
     );
     const years = undatedN > 0 ? [...dated, { year: 'undated', n: undatedN }] : dated;
     let year = String(req.query.year || '').trim();
-    const valid = years.some((y) => y.year === year);
+    const valid = year === 'all' || years.some((y) => y.year === year);
     if (!valid) year = String(years[0]?.year || '');
     let photos = [];
-    if (year === 'undated') {
+    if (year === 'all') {
+      photos = db
+        .prepare(
+          `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt FROM images
+            WHERE ${geoWhere} ORDER BY taken_at ASC, id ASC LIMIT 5000`
+        )
+        .all();
+    } else if (year === 'undated') {
       photos = db
         .prepare(
           `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt FROM images

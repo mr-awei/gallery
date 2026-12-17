@@ -14,6 +14,15 @@ export const MAX_LAT = 85.05112878;
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** 解析「纬度,经度」或「纬度 经度」；无效或越界返回 null。 */
+export function parseLatLon(text: string): { lat: number; lon: number } | null {
+  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)(?:\s*)$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+}
+
 /** 经度归一化到 [-180, 180) */
 export function normalizeLon(lon: number): number {
   return ((((lon + 180) % 360) + 360) % 360) - 180;
@@ -167,7 +176,7 @@ export function gcj02ToWgs84(lat: number, lon: number): { lat: number; lon: numb
 /* ------------------------------ 球面 → 平面衔接 ------------------------------ */
 
 /** 地球视图球面半径系数（与 MemoryGlobe 一致） */
-export const GLOBE_BASE_R = 0.42;
+export const GLOBE_BASE_R = 0.34;
 
 /**
  * 地球视图放大到 gz 倍准备切街道地图时，取一个视觉尺度连续的 Mercator 级别：

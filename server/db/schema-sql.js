@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS faces (
   score REAL NOT NULL DEFAULT 0,
   det REAL NOT NULL DEFAULT 0,
   vec BLOB NOT NULL,
+  landmarks TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL${fkTail('faces')}
 );
 CREATE INDEX IF NOT EXISTS idx_faces_image ON faces(image_id);

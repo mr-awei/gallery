@@ -143,10 +143,11 @@ export async function analyzeImage(absPath) {
     faces.push({
       score: f.score,
       box,
+      kps: f.kps,
       vec: await embedAlign(sess, work, f.kps),
       ...qualityFromWork(work, box, { score: f.score, kps: f.kps }),
       frontalKnown: true,
     });
   }
-  return { width: work.width, height: work.height, faces };
+  return { dims: { width: work.width, height: work.height }, width: work.width, height: work.height, faces };
 }

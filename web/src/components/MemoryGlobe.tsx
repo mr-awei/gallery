@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import i18n from '../i18n';
 import { useEscClose } from '../lib/useEscClose';
+import { useSatelliteGlobe } from './SatelliteGlobe';
 import { LANDMASSES } from '../lib/landmass';
 import {
   clamp,
@@ -22,6 +23,7 @@ import {
   lonToWorldX,
   MAX_LAT,
   normalizeLon,
+  parseLatLon,
   projectGlobe,
   projectRing,
   unprojectGlobe,
@@ -40,6 +42,7 @@ interface PhotoPoint {
   takenAt: string;
 }
 type Mode = 'globe' | 'map';
+type MapLayer = 'sat' | 'road';
 interface ViewState {
   mode: Mode;
   /** 视图中心（WGS84） */
@@ -49,6 +52,7 @@ interface ViewState {
   gz: number;
   /** 街道地图缩放（Web Mercator 级别） */
   mz: number;
+  layer: MapLayer;
 }
 interface Hit {
   x: number;
@@ -66,7 +70,8 @@ interface PaintEnv {
   w: number;
   h: number;
   hits: Hit[];
-  getTile: (z: number, x: number, y: number) => HTMLImageElement | null;
+  textured: boolean;
+  getTile: (z: number, x: number, y: number, layer: MapLayer) => HTMLImageElement | null;
   getThumb: (id: number) => HTMLImageElement | null;
 }
 
@@ -74,33 +79,33 @@ const MAP_MIN_Z = 2.6;
 const MAP_MAX_Z = 19;
 const GLOBE_MAX_GZ = 8;
 
-const tileUrl = (x: number, y: number, z: number) =>
-  `https://wprd0${1 + ((x + y) % 4)}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=${x}&y=${y}&z=${z}`;
+const tileUrl = (x: number, y: number, z: number, layer: MapLayer) =>
+  `https://wprd0${1 + ((x + y) % 4)}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=${layer === 'sat' ? 6 : 8}&x=${x}&y=${y}&z=${z}`;
 
 /* --------------------------------- 地球视图绘制 --------------------------------- */
 
 function paintGlobe(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
   const { ctx, w, h, hits } = env;
   hits.length = 0;
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#f8fafc');
-  bg.addColorStop(1, '#edf2f8');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
   const R = Math.min(w, h) * GLOBE_BASE_R * v.gz;
   const cx = w / 2;
   const cy = h / 2;
   const gv: GlobeView = { lon0: v.lon, lat0: v.lat, cx, cy, R };
+  if (!env.textured) {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#071827');
+    bg.addColorStop(1, '#020911');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
 
-  // 球体投影阴影 + 海洋
-  ctx.save();
+    // 球体投影阴影 + 海洋
+    ctx.save();
   ctx.shadowColor = 'rgba(30, 60, 100, 0.28)';
   ctx.shadowBlur = Math.min(70, 16 + R * 0.08);
   ctx.shadowOffsetY = Math.min(26, 5 + R * 0.03);
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.fillStyle = '#d9e9f7';
+  ctx.fillStyle = '#0b5678';
   ctx.fill();
   ctx.restore();
 
@@ -147,9 +152,9 @@ function paintGlobe(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
     ctx.moveTo(p[0].x, p[0].y);
     for (let i = 1; i < p.length; i++) ctx.lineTo(p[i].x, p[i].y);
     ctx.closePath();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#3f7868';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(120, 145, 175, 0.55)';
+    ctx.strokeStyle = 'rgba(173, 221, 188, 0.62)';
     ctx.lineWidth = Math.max(0.6, Math.min(1.6, R / 260));
     ctx.stroke();
   }
@@ -165,11 +170,12 @@ function paintGlobe(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
   ctx.fill();
   ctx.restore();
 
-  ctx.strokeStyle = 'rgba(120, 150, 185, 0.6)';
+  ctx.strokeStyle = 'rgba(130, 207, 224, 0.72)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
   ctx.stroke();
+  }
 
   // 照片点位（可见半球 + 屏幕内；屏幕空间聚类）
   const clusters = clusterPoints(
@@ -242,7 +248,7 @@ function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
   let drawn = 0;
   for (let ty = ty0; ty <= ty1; ty++) {
     for (let tx = tx0; tx <= tx1; tx++) {
-      const img = env.getTile(zInt, ((tx % n) + n) % n, ty);
+      const img = env.getTile(zInt, ((tx % n) + n) % n, ty, v.layer);
       const sx = halfW + (tx * 256 - cxPx) * scale;
       const sy = halfH + (ty * 256 - cyPx) * scale;
       if (img) {
@@ -354,22 +360,36 @@ function paintMap(env: PaintEnv, v: ViewState, pts: PhotoPoint[]): void {
 export default function MemoryGlobe({
   onClose,
   onOpenPlace,
+  embedded = false,
+  initialMode = 'globe',
+  reloadKey = 0,
+  onDropPhoto,
 }: {
-  onClose: () => void;
+  onClose?: () => void;
   onOpenPlace: (bbox: string, label: string) => void;
+  embedded?: boolean;
+  initialMode?: Mode;
+  reloadKey?: number;
+  onDropPhoto?: (id: number, lat: number, lon: number) => void | Promise<void>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const globeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [years, setYears] = useState<{ year: string; n: number }[]>([]);
   const [year, setYear] = useState('');
-  const [mode, setMode] = useState<Mode>('globe');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [layer, setLayer] = useState<MapLayer>('sat');
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [popup, setPopup] = useState<PopupState | null>(null);
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchNote, setSearchNote] = useState('');
+  const [dropActive, setDropActive] = useState(false);
 
-  const viewRef = useRef<ViewState>({ mode: 'globe', lon: 108, lat: 25, gz: 1, mz: 5 });
+  const viewRef = useRef<ViewState>({ mode: initialMode, lon: 105, lat: initialMode === 'map' ? 34 : 25, gz: 1, mz: 4.2, layer: 'sat' });
   const ptsRef = useRef<PhotoPoint[]>([]);
   const hitsRef = useRef<Hit[]>([]);
   const sizeRef = useRef({ w: 0, h: 0, dpr: 1 });
@@ -378,6 +398,7 @@ export default function MemoryGlobe({
   const tileRef = useRef<Map<string, HTMLImageElement | null>>(new Map());
   const thumbRef = useRef<Map<number, HTMLImageElement | null>>(new Map());
   const failRef = useRef({ fail: 0, ok: 0 });
+  const satellite = useSatelliteGlobe(globeCanvasRef, !embedded);
   const dragRef = useRef<{
     x: number;
     y: number;
@@ -454,8 +475,8 @@ export default function MemoryGlobe({
   );
 
   // 瓦片 / 缩略图按需加载（onload / onerror 只标脏，下一帧 rAF 重绘）
-  const getTile = (z: number, x: number, y: number): HTMLImageElement | null => {
-    const key = `${z}/${x}/${y}`;
+  const getTile = (z: number, x: number, y: number, layer: MapLayer): HTMLImageElement | null => {
+    const key = `${layer}/${z}/${x}/${y}`;
     const cur = tileRef.current.get(key);
     if (cur === null) return null;
     if (cur) return cur.complete && cur.naturalWidth > 0 ? cur : null;
@@ -479,7 +500,7 @@ export default function MemoryGlobe({
       if (failRef.current.fail >= 6 && failRef.current.ok === 0) setOffline(true);
       dirtyRef.current = true;
     };
-    img.src = tileUrl(x, y, z);
+    img.src = tileUrl(x, y, z, layer);
     return null;
   };
 
@@ -508,7 +529,7 @@ export default function MemoryGlobe({
     if (!canvas || !ctx || !w || !h) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const env: PaintEnv = { ctx, w, h, hits: hitsRef.current, getTile, getThumb };
+    const env: PaintEnv = { ctx, w, h, hits: hitsRef.current, textured: satellite.ready, getTile, getThumb };
     const v = viewRef.current;
     if (v.mode === 'globe') paintGlobe(env, v, ptsRef.current);
     else paintMap(env, v, ptsRef.current);
@@ -538,25 +559,14 @@ export default function MemoryGlobe({
   useEffect(() => {
     let alive = true;
     api
-      .geoMemory()
+      .geoMemory(embedded ? 'all' : '')
       .then((r) => {
         if (!alive) return;
         setYears(r.years || []);
-        setYear(r.year || '');
+        setYear(embedded ? 'all' : r.year || '');
         ptsRef.current = r.photos || [];
         setCount(ptsRef.current.length);
-        if (ptsRef.current.length) {
-          // 初始把地球转到照片的重心方向
-          let sl = 0;
-          let sb = 0;
-          for (const p of ptsRef.current) {
-            sl += Math.cos(p.lat * (Math.PI / 180)) * Math.sin(p.lon * (Math.PI / 180));
-            sb += Math.cos(p.lat * (Math.PI / 180)) * Math.cos(p.lon * (Math.PI / 180));
-          }
-          const v = viewRef.current;
-          v.lon = normalizeLon((Math.atan2(sl, sb) * 180) / Math.PI);
-          v.lat = clamp((ptsRef.current.reduce((s, p) => s + p.lat, 0) / ptsRef.current.length) * 0.6, -50, 50);
-        }
+        // 默认固定中国中心；照片只叠加，不再抢走初始视角。
         setLoading(false);
         dirtyRef.current = true;
       })
@@ -568,26 +578,27 @@ export default function MemoryGlobe({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [embedded, reloadKey]);
+
+  useEffect(() => {
+    dirtyRef.current = true;
+  }, [satellite.ready, mode, layer]);
 
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      const v = viewRef.current;
-      // 整球视角且没在拖动 / 没开卡片时缓慢自转
-      if (v.mode === 'globe' && !dragRef.current && !popupRef.current && v.gz <= 1.02) {
-        v.lon = normalizeLon(v.lon + 0.045);
-        dirtyRef.current = true;
-      }
       if (dirtyRef.current) {
         dirtyRef.current = false;
+        const v = viewRef.current;
+        const { w, h } = sizeRef.current;
+        if (v.mode === 'globe' && satellite.ready) satellite.render(v, w, h);
         drawRef.current();
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [satellite.ready, satellite.render]);
 
   // 滚轮：必须 non-passive 才能 preventDefault
   useEffect(() => {
@@ -620,7 +631,7 @@ export default function MemoryGlobe({
 
   useEscClose(() => {
     if (popupRef.current) closePopup();
-    else onClose();
+    else if (!embedded) onClose?.();
   });
 
   /* --------------------------------- 交互事件 --------------------------------- */
@@ -732,6 +743,66 @@ export default function MemoryGlobe({
     }
   };
 
+  const chooseLayer = (next: MapLayer) => {
+    viewRef.current.layer = next;
+    setLayer(next);
+    dirtyRef.current = true;
+  };
+
+  const goChina = () => {
+    closePopup();
+    if (viewRef.current.mode === 'globe') switchToGlobe(25, 105, 1);
+    else switchToMap(34, 105, 4.2);
+  };
+
+  const searchPlace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = query.trim();
+    if (!text || searching) return;
+    setSearchNote('');
+    const coordinates = parseLatLon(text);
+    if (coordinates) {
+      switchToMap(coordinates.lat, coordinates.lon, 13);
+      setSearchNote(`${coordinates.lat.toFixed(5)}, ${coordinates.lon.toFixed(5)}`);
+      return;
+    }
+    setSearching(true);
+    try {
+      const body = await api.geoSearch(text);
+      const rows = body.results || [];
+      const hit = rows[0];
+      const lat = Number(hit?.lat);
+      const lon = Number(hit?.lon);
+      if (!hit || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+        setSearchNote('未找到，可尝试更完整地名或直接输入经纬度');
+        return;
+      }
+      switchToMap(lat, lon, 12);
+      setSearchNote(hit.label || text);
+    } catch {
+      setSearchNote('地点搜索需联网；可直接输入「纬度,经度」');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const dropPoint = (e: React.DragEvent): { lat: number; lon: number } | null => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const v = viewRef.current;
+    if (v.mode === 'globe') {
+      const { w, h } = sizeRef.current;
+      return unprojectGlobe(x, y, { lon0: v.lon, lat0: v.lat, cx: w / 2, cy: h / 2, R: Math.min(w, h) * GLOBE_BASE_R * v.gz });
+    }
+    const z = v.mz;
+    const center = wgs84ToGcj02(v.lat, v.lon);
+    const gx = worldXToLon(lonToWorldX(center.lon, z) + x - sizeRef.current.w / 2, z);
+    const gy = worldYToLat(latToWorldY(center.lat, z) + y - sizeRef.current.h / 2, z);
+    return gcj02ToWgs84(gy, gx);
+  };
+
   const zoomToPhoto = (p: PhotoPoint) => {
     closePopup();
     const v = viewRef.current;
@@ -768,7 +839,26 @@ export default function MemoryGlobe({
   const popTop = popup ? Math.max(64, Math.min(popup.y - 24, Math.max(64, ch - 300))) : 0;
 
   return (
-    <div className="mg-root" ref={rootRef}>
+    <div
+      className={`mg-root${embedded ? ' mg-embedded' : ''}${dropActive ? ' dragover' : ''}`}
+      ref={rootRef}
+      onDragOver={(e) => {
+        if (!onDropPhoto) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropActive(true);
+      }}
+      onDragLeave={() => setDropActive(false)}
+      onDrop={(e) => {
+        if (!onDropPhoto) return;
+        e.preventDefault();
+        setDropActive(false);
+        const id = Number(e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('application/x-tuku-image'));
+        const pt = dropPoint(e);
+        if (Number.isInteger(id) && id > 0 && pt) void onDropPhoto(id, pt.lat, pt.lon);
+      }}
+    >
+      <canvas ref={globeCanvasRef} className="mg-texture-canvas" style={{ visibility: mode === 'globe' && satellite.ready ? 'visible' : 'hidden' }} />
       <canvas
         ref={canvasRef}
         className="mg-canvas"
@@ -782,43 +872,46 @@ export default function MemoryGlobe({
       />
 
       <div className="mg-head">
-        <b className="mg-title">{i18n.t('kMgTitle')}</b>
-        <select
-          className="input mg-year"
-          value={year}
-          onChange={(e) => void onYear(e.target.value)}
-          aria-label={i18n.t('kMgYear')}
-        >
-          {years.length === 0 && <option value="">{i18n.t('kMgNoData')}</option>}
-          {years.map((y) => (
-            <option key={y.year} value={y.year}>
-              {y.year === 'undated' ? i18n.t('kMgUndated') : y.year} · {y.n}
-            </option>
-          ))}
-        </select>
+        {!embedded && <b className="mg-title">{i18n.t('kMgTitle')}</b>}
+        {!embedded && (
+          <select
+            className="input mg-year"
+            value={year}
+            onChange={(e) => void onYear(e.target.value)}
+            aria-label={i18n.t('kMgYear')}
+          >
+            {years.length === 0 && <option value="">{i18n.t('kMgNoData')}</option>}
+            {years.map((y) => (
+              <option key={y.year} value={y.year}>
+                {y.year === 'undated' ? i18n.t('kMgUndated') : y.year} · {y.n}
+              </option>
+            ))}
+          </select>
+        )}
+        <form className="mg-search" onSubmit={searchPlace}>
+          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="地点 或 纬度,经度" aria-label="搜索地点或经纬度" />
+          <button className="btn sm primary" type="submit" disabled={searching || !query.trim()}>{searching ? '搜索中' : '搜索'}</button>
+        </form>
       </div>
+      {searchNote && <div className="mg-search-note" title={searchNote}>{searchNote}</div>}
       <div className="mg-hintbar">
-        {mode === 'globe' ? i18n.t('kMgHintGlobe') : i18n.t('kMgHintMap')}
+        {embedded ? '拖动平移 · 滚轮缩放 · 从右侧拖入照片补 GPS · 双击放大' : mode === 'globe' ? i18n.t('kMgHintGlobe') : i18n.t('kMgHintMap')}
       </div>
       <div className="mg-actions">
-        <button className="btn sm" onClick={() => switchToGlobe()} title={i18n.t('kMgEarth')}>
-          🌍
-        </button>
-        <button className="btn sm" onClick={() => zoomBy(1)} title={i18n.t('kMgZoomIn')}>
-          ＋
-        </button>
-        <button className="btn sm" onClick={() => zoomBy(-1)} title={i18n.t('kMgZoomOut')}>
-          －
-        </button>
-        <button className="btn sm" onClick={onClose} title={i18n.t('kMgClose')}>
-          ✕
-        </button>
+        {!embedded && <button className="btn sm" onClick={() => switchToGlobe()} title={i18n.t('kMgEarth')}>🌍</button>}
+        <button className={`btn sm${layer === 'sat' ? ' primary' : ''}`} onClick={() => chooseLayer('sat')}>卫星</button>
+        <button className={`btn sm${layer === 'road' ? ' primary' : ''}`} onClick={() => chooseLayer('road')}>路网</button>
+        <button className="btn sm" onClick={goChina} title="回到中国">中国</button>
+        <button className="btn sm" onClick={() => zoomBy(1)} title={i18n.t('kMgZoomIn')}>＋</button>
+        <button className="btn sm" onClick={() => zoomBy(-1)} title={i18n.t('kMgZoomOut')}>－</button>
+        {!embedded && <button className="btn sm" onClick={onClose} title={i18n.t('kMgClose')}>✕</button>}
       </div>
 
       <div className="mg-legend">{i18n.t('kMgCount', { p0: count })}</div>
       {offline && <div className="mg-offline">{i18n.t('kMgOffline')}</div>}
+      {dropActive && <div className="mg-drop-tip">松手，把照片放在这里</div>}
       {loading && <div className="mg-empty">{i18n.t('k8b5015f0')}</div>}
-      {!loading && !error && count === 0 && <div className="mg-empty">{i18n.t('kMgEmpty')}</div>}
+      {!embedded && !loading && !error && count === 0 && <div className="mg-empty mg-no-data">{i18n.t('kMgEmpty')}</div>}
       {error && <div className="mg-empty">{error}</div>}
 
       {popup && p0 && (
@@ -843,7 +936,7 @@ export default function MemoryGlobe({
                     `${p0.lat - d},${p0.lon - d},${p0.lat + d},${p0.lon + d}`,
                     `${p0.lat.toFixed(3)}°, ${p0.lon.toFixed(3)}°`
                   );
-                  onClose();
+                  onClose?.();
                 }}
               >
                 {i18n.t('kMgOpenGallery')}

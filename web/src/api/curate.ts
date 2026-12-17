@@ -322,6 +322,11 @@ export const curateAPI = {
       year: string;
       photos: { id: number; title: string; lat: number; lon: number; takenAt: string }[];
     }>(`/api/geo/memory${year ? `?year=${encodeURIComponent(year)}` : ''}`),
+  /** 地名搜索（服务端代理由 Photon/Nominatim 合并返回） */
+  geoSearch: (q: string) =>
+    request<{ ok: boolean; results: { label: string; lat: number; lon: number }[] }>(
+      `/api/geo/search?q=${encodeURIComponent(q)}`
+    ),
   /** 从 XMP sidecar 拉回元数据（用 Lightroom / digiKam 改完标签再拷回来时用） */
   maintenanceXmpImport: (limit = 500, beforeId = 0) =>
     request<{ ok: boolean; scanned: number; updated: number; nextBeforeId: number }>('/api/maintenance/xmp-import', {

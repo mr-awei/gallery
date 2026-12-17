@@ -3,9 +3,8 @@
  *
  * 设计取舍（ponytail：复用已有能力，不引新模型）：
  * - 并排同步缩放：复用 CompareView 的 view 模型（一份 {s,x,y} 同时喂两侧），滚轮缩放以光标为锚点。
- * - 眼神对焦：人脸框来自库里已有的人脸检测结果（faces 表，归一化坐标），
- *   框内 38% 高度处画「眼位」十字；点人脸框 → 计算缩放/平移把该脸放到窗格中央（约窗格宽 42%），
- *   1:1 以上直接看清瞳孔是否实焦。没跑过人脸检测也能手动滚轮放大。
+ * - 眼神对焦：人脸框与 SCRFD 左右眼关键点来自本地人脸检测；点人脸框按双眼中点/瞳距放大，
+ *   旧数据可用「补算眼位」只刷新当前两张。没有真实关键点时不画估算眼位。
  * - 过曝死白标出：纯前端 canvas 扫像素（R/G/B 均 ≥250 标红半透明），不传图不上服务器，离线可用；
  *   裁到 ≤900px 宽再放大贴回，缩放后仍清晰。
  * - 逐张过：候选队列 = 打开时选中的一批 id；→/K 保留（收藏），←/X/Delete 淘汰（进回收站，可恢复），
@@ -34,6 +33,8 @@ interface Face {
   id: number;
   /** 归一化 [x1, y1, x2, y2]，0~1 */
   box: number[];
+  /** SCRFD 左右眼归一化坐标；旧数据为空 */
+  eyes: number[][];
 }
 
 const RESET: View = { s: 1, x: 0, y: 0 };
@@ -162,14 +163,18 @@ function Pane({ item, role, view, setView, faces, showFaces, showClip, badge }: 
     dragRef.current = null;
   };
 
-  /** 放大到人脸：让该脸中心落在窗格中央、脸宽约占窗格宽 42% */
+  /** 放大到双眼：真实关键点存在时以双眼中点和瞳距计算，否则退到人脸中心。 */
   const zoomToFace = (f: Face) => {
     if (!dw || !dh || !size.w || !size.h) return;
     const [x1, y1, x2, y2] = f.box;
-    const fx = ((x1 + x2) / 2) * dw;
-    const fy = ((y1 + y2) / 2) * dh;
+    const hasEyes = f.eyes.length >= 2;
+    const ex = hasEyes ? (f.eyes[0][0] + f.eyes[1][0]) / 2 : (x1 + x2) / 2;
+    const ey = hasEyes ? (f.eyes[0][1] + f.eyes[1][1]) / 2 : (y1 + y2) / 2;
+    const fx = ex * dw;
+    const fy = ey * dh;
     const faceW = Math.max(1, (x2 - x1) * dw);
-    const s = clamp((0.42 * size.w) / faceW, 1.5, MAX_S);
+    const eyeDistance = hasEyes ? Math.max(1, Math.hypot((f.eyes[1][0] - f.eyes[0][0]) * dw, (f.eyes[1][1] - f.eyes[0][1]) * dh)) : faceW;
+    const s = clamp(hasEyes ? (0.2 * size.w) / eyeDistance : (0.42 * size.w) / faceW, 1.5, MAX_S);
     setView({ s, x: size.w / 2 - ox - fx * s, y: size.h / 2 - oy - fy * s });
   };
 
@@ -227,8 +232,16 @@ function Pane({ item, role, view, setView, faces, showFaces, showClip, badge }: 
                   zoomToFace(f);
                 }}
               >
-                {/* 眼位落点：人脸框 38% 高度处（双眼大致位置） */}
-                <span className="pp-eye" />
+                {f.eyes.slice(0, 2).map((eye, eyeIndex) => (
+                  <span
+                    key={eyeIndex}
+                    className="pp-eye"
+                    style={{
+                      left: `${((eye[0] - f.box[0]) / Math.max(0.0001, f.box[2] - f.box[0])) * 100}%`,
+                      top: `${((eye[1] - f.box[1]) / Math.max(0.0001, f.box[3] - f.box[1])) * 100}%`,
+                    }}
+                  />
+                ))}
               </button>
             ))}
         </div>
@@ -248,6 +261,7 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
   const [showFaces, setShowFaces] = useState(true);
   const [showClip, setShowClip] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [eyeBusy, setEyeBusy] = useState(false);
   const [decided, setDecided] = useState<Record<number, 'keep' | 'drop'>>({});
   const [view, setView] = useState<View>(RESET);
 
@@ -283,7 +297,7 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
           if (alive)
             setFacesMap((m) => ({
               ...m,
-              [it.id]: r.faces.filter((f) => !f.hidden).map((f) => ({ id: f.id, box: f.box })),
+              [it.id]: r.faces.filter((f) => !f.hidden).map((f) => ({ id: f.id, box: f.box, eyes: f.eyes || [] })),
             }));
         })
         .catch(() => {
@@ -294,6 +308,25 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
       alive = false;
     };
   }, [refItem, candItem, facesMap]);
+
+  const refreshEyes = async () => {
+    const refreshIds = [...new Set([refItem?.id, candItem?.id].filter((id): id is number => Number.isInteger(id)))];
+    if (!refreshIds.length || eyeBusy) return;
+    setEyeBusy(true);
+    try {
+      const r = await api.refreshFaceLandmarks(refreshIds);
+      setFacesMap((current) => {
+        const next = { ...current };
+        for (const id of refreshIds) delete next[id];
+        return next;
+      });
+      onToast(r.updated ? `已补算 ${r.updated} 张人脸的真实眼位` : '未匹配到眼位；请先确认这张图已完成人脸扫描');
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setEyeBusy(false);
+    }
+  };
 
   const step = useCallback(
     (from: number, dir: 1 | -1, skipId?: number, skipKind?: 'keep' | 'drop') => {
@@ -433,6 +466,7 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
   const candFaces = candItem ? facesMap[candItem.id] : undefined;
   const refFaces = refItem ? (facesMap[refItem.id] ?? []) : [];
   const candBadge = candItem ? decided[candItem.id] : undefined;
+  const needsEyes = [...refFaces, ...(candFaces ?? [])].some((f) => f.eyes.length < 2);
 
   return (
     <div className="cmp-overlay pp-overlay" onDoubleClick={(e) => e.stopPropagation()}>
@@ -443,6 +477,11 @@ export default function ProPickView({ ids, onClose, onDone, onToast }: Props) {
           {` · ${i18n.t('kProKept', { p0: keepCount })} · ${i18n.t('kProDropped', { p0: dropCount })}`}
         </span>
         <div className="cmp-actions">
+          {needsEyes && (
+            <button className="btn sm" onClick={() => void refreshEyes()} disabled={eyeBusy} title="用本地 SCRFD 为当前两张照片补算左右眼坐标，不重新聚类">
+              {eyeBusy ? '补算中…' : '补算眼位'}
+            </button>
+          )}
           <button
             className={`btn sm${showFaces ? ' primary' : ''}`}
             onClick={() => setShowFaces((v) => !v)}

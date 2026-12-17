@@ -517,6 +517,8 @@ export const smartAPI = {
         personId: number | null;
         name: string;
         box: number[];
+        /** SCRFD 左右眼的归一化坐标；老数据为空，可单独补算 */
+        eyes: number[][];
         score: number;
         quality: number;
         hidden: boolean;
@@ -524,6 +526,12 @@ export const smartAPI = {
         soft: boolean;
       }[];
     }>(`/api/images/${imageId}/faces`),
+  /** 给旧人脸记录补真实双眼关键点；不清空人物分组 */
+  refreshFaceLandmarks: (ids: number[]) =>
+    request<{ ok: boolean; scanned: number; updated: number }>('/api/face/landmarks/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   /** 存量质量重算 + 重选封面（后台任务，进度走 faceStatus 轮询） */
   faceQualityCleanup: () => request<FaceStatus & { ok: boolean; busy?: boolean }>('/api/face/quality/cleanup', { method: 'POST' }),
   faceQualityCancel: () => request<{ ok: boolean }>('/api/face/quality/cancel', { method: 'POST' }),

@@ -7,6 +7,7 @@ import {
   latToWorldY,
   lonToWorldX,
   outOfChina,
+  parseLatLon,
   projectGlobe,
   projectRing,
   unprojectGlobe,
@@ -114,6 +115,15 @@ test('globeToMapZ：地球放大到上限切街道地图时，Mercator 级别落
   assert.ok(z6 < z8, '球面放大越多，切过去的级别越高');
   assert.ok(globeToMapZ(800, 500, 8, 23) >= 2.6);
   assert.ok(globeToMapZ(1920, 1080, 8, 0) <= 8);
+});
+
+test('parseLatLon：支持逗号/中文逗号/空格，拒绝地名与越界坐标', () => {
+  assert.deepEqual(parseLatLon('23.02067,113.7518'), { lat: 23.02067, lon: 113.7518 });
+  assert.deepEqual(parseLatLon('23.02067，113.7518'), { lat: 23.02067, lon: 113.7518 });
+  assert.deepEqual(parseLatLon('-33.8688 151.2093'), { lat: -33.8688, lon: 151.2093 });
+  assert.equal(parseLatLon('广州塔'), null);
+  assert.equal(parseLatLon('91,113'), null);
+  assert.equal(parseLatLon('23,181'), null);
 });
 
 test('clusterPoints：近点并簇、远点分簇、null 剔除、大簇排前且坐标取均值', () => {

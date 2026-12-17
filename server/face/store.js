@@ -11,6 +11,7 @@ import { decodableImageInput } from '../lib/decodable-image.js';
 import { coverRank, QUALITY_GATES, SOFT_QUALITY } from '../lib/face-quality.js';
 import { DIM, FACE_PX_EXPR } from './constants.js';
 import { rebuildPerson, getPersonCache, clearPersonCache } from './cluster.js';
+import { parseLandmarks } from './landmarks.js';
 
 /* --------------------------------- 查询 --------------------------------- */
 
@@ -18,7 +19,7 @@ import { rebuildPerson, getPersonCache, clearPersonCache } from './cluster.js';
 export function facesOfImage(imageId) {
   return db
     .prepare(
-      `SELECT f.id, f.person_id, f.x1, f.y1, f.x2, f.y2, f.score, f.quality, f.hidden, p.name
+      `SELECT f.id, f.person_id, f.x1, f.y1, f.x2, f.y2, f.score, f.quality, f.hidden, f.landmarks, p.name
        FROM faces f LEFT JOIN persons p ON p.id = f.person_id
        WHERE f.image_id = ? ORDER BY f.hidden ASC, f.quality DESC, f.score DESC`
     )
@@ -28,6 +29,7 @@ export function facesOfImage(imageId) {
       personId: r.person_id == null ? null : Number(r.person_id),
       name: String(r.name || ''),
       box: [Number(r.x1), Number(r.y1), Number(r.x2), Number(r.y2)],
+      eyes: parseLandmarks(r.landmarks)?.slice(0, 2) || [],
       score: Number(r.score),
       quality: Number(r.quality) || 0,
       hidden: Number(r.hidden) === 1,

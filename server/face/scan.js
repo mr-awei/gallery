@@ -13,6 +13,7 @@ import { assignPerson, flushPersons, loadPersonCache, getPersonCache, markPerson
 import { faceStatus } from './status.js';
 import { modelsReady } from './model.js';
 import { DET_THRESH, MATCH_COS } from './constants.js';
+import { matchFaceLandmarks, normalizeLandmarks } from './landmarks.js';
 import { scanState, setActiveCos } from './state.js';
 
 export function cancelFaceScan() {
@@ -65,8 +66,8 @@ async function runScan({ limit, force, minCos }) {
     const pickBatch = db.prepare('SELECT id, abs_path FROM images WHERE face_scanned = 0 ORDER BY id LIMIT ?');
     const markScanned = db.prepare('UPDATE images SET face_scanned = 1 WHERE id = ?');
     const insertFace = db.prepare(
-      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO faces (image_id, person_id, x1, y1, x2, y2, score, det, vec, quality, frontal, hidden, landmarks, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     for (;;) {
@@ -78,7 +79,7 @@ async function runScan({ limit, force, minCos }) {
       for (const row of batch) {
         if (scanState.cancelled) break;
         try {
-          const { faces } = await analyzeImage(row.abs_path);
+          const { faces, dims } = await analyzeImage(row.abs_path);
           // 质量硬门槛（模糊 / 太小 / 无纹理 / 疑似后脑勺）直接排除，连库都不进
           const usable = faces.filter((f) => f.keep);
           if (usable.length) {
@@ -105,6 +106,7 @@ async function runScan({ limit, force, minCos }) {
                   f.quality,
                   f.frontalKnown ? f.frontal : -1,
                   0,
+                  JSON.stringify(normalizeLandmarks(f.kps, dims.width, dims.height) || []),
                   now
                 );
                 // 封面取舍同时看清晰度与尺寸（coverRank）：只有 29px 的脸质量分不低，
@@ -164,4 +166,32 @@ async function runScan({ limit, force, minCos }) {
     scanState.cancelled = false;
     setPersonCache(null);
   }
+}
+
+/** 为旧人脸记录补 SCRFD 双眼/五点关键点；不清空人物，也不重新聚类。 */
+export async function refreshFaceLandmarks(imageIds) {
+  if (!modelsReady()) throw new Error('人脸模型未安装，请先到「设置 → 人脸识别」下载');
+  const ids = [...new Set((imageIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 20);
+  let scanned = 0;
+  let updated = 0;
+  const existingStmt = db.prepare('SELECT id, x1, y1, x2, y2 FROM faces WHERE image_id = ?');
+  const updateStmt = db.prepare('UPDATE faces SET landmarks = ? WHERE id = ?');
+  for (const id of ids) {
+    const row = db.prepare('SELECT id, abs_path FROM images WHERE id = ?').get(id);
+    const existing = row
+      ? existingStmt.all(id).map((f) => ({ id: Number(f.id), box: [Number(f.x1), Number(f.y1), Number(f.x2), Number(f.y2)] }))
+      : [];
+    if (!row || !existing.length) continue;
+    const { faces, dims } = await analyzeImage(row.abs_path);
+    scanned++;
+    const matches = matchFaceLandmarks(existing, faces, dims.width, dims.height);
+    if (matches.length) {
+      withTransaction(() => {
+        for (const match of matches) updateStmt.run(JSON.stringify(match.landmarks), match.id);
+      });
+      updated += matches.length;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { ok: true, scanned, updated };
 }
