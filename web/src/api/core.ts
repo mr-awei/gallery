@@ -165,6 +165,17 @@ export async function revealFile(path: string) {
   });
 }
 
+/**
+ * 一键在外部程序中打开素材（PS / Lightroom / 系统默认）。
+ * 仅桌面端可用；网页端没有启动本机程序的能力，抛错让调用方隐藏入口。
+ */
+export async function openWith(path: string, app: 'default' | 'photoshop' | 'lightroom' = 'default') {
+  if (!desktop?.openWith) throw new Error('当前环境不支持外部程序打开');
+  const res = await desktop.openWith(path, app);
+  if (!res?.ok) throw new Error(res?.error || '打开失败');
+  return res;
+}
+
 export async function pickFolder() {
   if (!desktop) return null;
   return desktop.pickFolder();

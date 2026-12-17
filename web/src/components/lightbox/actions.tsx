@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import type { ImageItem } from '../../types';
 import type { ToolkitTab } from '../ImageToolkit';
-import { BASE, copyImageToClipboard, revealFile } from '../../api';
+import { BASE, copyImageToClipboard, isDesktop, openWith, revealFile } from '../../api';
 import i18n from '../../i18n';
 import {
   IconClock,
@@ -323,6 +323,36 @@ export function buildLbActions(ctx: LbActionCtx): LbAction[] {
         revealFile(item.path).catch((err: Error) =>
           onChangeToast?.(i18n.t('k22c7225f', { p0: err.message }))
         ),
+    },
+    {
+      key: 'open-default',
+      label: i18n.t('kOwDefault'),
+      icon: <IconGlobe />,
+      title: i18n.t('kOwDefault'),
+      group: 'io',
+      show: isDesktop,
+      run: () =>
+        openWith(item.path, 'default').catch((err: Error) => onChangeToast?.(err.message)),
+    },
+    {
+      key: 'open-ps',
+      label: i18n.t('kOwPs'),
+      icon: <IconPencil />,
+      title: i18n.t('kOwPs'),
+      group: 'io',
+      show: isDesktop,
+      run: () =>
+        openWith(item.path, 'photoshop').catch((err: Error) => onChangeToast?.(err.message)),
+    },
+    {
+      key: 'open-lr',
+      label: i18n.t('kOwLr'),
+      icon: <IconSliders />,
+      title: i18n.t('kOwLr'),
+      group: 'io',
+      show: isDesktop,
+      run: () =>
+        openWith(item.path, 'lightroom').catch((err: Error) => onChangeToast?.(err.message)),
     },
     {
       key: 'slideshow',

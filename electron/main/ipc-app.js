@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { buildDiagnosticsZip } from '../diagnostics.js';
+import { openWithApp } from './external-apps.js';
 import { getLogDir } from '../logger.js';
 import { isPathInsideAny, parseExportPayload } from '../lib/pure.js';
 import { getSettingsSnapshot as getSettings, setSettingsCache } from '../settings-cache.js';
@@ -257,6 +258,17 @@ export function registerAppIpc() {
         ? { ok: false, error: err }
         : { ok: true, error: '已打开所在文件夹，但未能选中文件' };
     }
+  });
+
+  /* 一键在 Photoshop / Lightroom / 系统默认应用中打开素材。
+   * 与 reveal-file 同一套白名单与存在性校验；未安装目标软件时返回明确错误，
+   * 由前端 toast 告知，不静默降级成别的程序。 */
+  handleIpc('open-with', async (_e, p, appId) => {
+    if (!pathAllowed(p, await currentRoots())) {
+      return { ok: false, error: '路径不在应用管理的目录内，已拒绝打开' };
+    }
+    if (!fs.existsSync(p)) return { ok: false, error: '文件不存在或已被移动' };
+    return openWithApp(p, String(appId || 'default'));
   });
 
   /* 原生拖拽导出（Eagle 核心用法）：把卡片拖到桌面 / 微信 / PS 直接落成文件。

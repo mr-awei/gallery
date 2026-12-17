@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   openFolder: (p) => ipcRenderer.invoke('open-folder', p),
   revealFile: (p) => ipcRenderer.invoke('reveal-file', p),
+  openWith: (p, appId) => ipcRenderer.invoke('open-with', p, appId),
   // 走 Electron 下载管理器（弹「另存为」），避免 window.open 产生空白窗口
   download: (url) => ipcRenderer.invoke('download-file', url),
   // 原生拖拽导出：把卡片拖到资源管理器/微信/PS 时落成真实文件（不是 URL）

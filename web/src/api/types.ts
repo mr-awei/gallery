@@ -143,6 +143,8 @@ export interface DesktopAPI {
   openAppDir?: (key: 'userData' | 'logs' | 'crashDumps') => Promise<string>;
   /** 定位文件；主进程返回结构化结果，失败时带可读 error（旧版桥接返回 boolean） */
   revealFile: (path: string) => Promise<{ ok: boolean; error?: string } | boolean>;
+  /** 用外部应用打开素材：default = 系统默认；photoshop / lightroom 未安装时返回可读 error */
+  openWith?: (path: string, app: 'default' | 'photoshop' | 'lightroom') => Promise<{ ok: boolean; error?: string }>;
   download: (url: string) => Promise<boolean>;
   /** 多窗口浏览：再开一个窗口看同一份图库 */
   openNewWindow?: () => Promise<{ ok: boolean; error?: string }>;
