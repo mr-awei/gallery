@@ -6,7 +6,6 @@ import type { Ref } from 'react';
 import type { View } from '../types';
 import {
   IconBook,
-  IconBrain,
   IconChevronDown,
   IconDownload,
   IconGear,
@@ -41,8 +40,6 @@ interface Props {
   onDeblur: () => void;
   /** 对当前选中的图片做格式转换（与批量条、右键菜单同一个弹窗）；不传则不露出这一项 */
   onConvert?: () => void;
-  /** 图库「AI 评分全部」：离线给所有未评分图片打分；只在图库页露出 */
-  onScoreAll?: () => void;
 }
 
 export default function TopBar({
@@ -60,7 +57,6 @@ export default function TopBar({
   onShareLink,
   onDeblur,
   onConvert,
-  onScoreAll,
 }: Props) {
   return (
     <header className="topbar" data-tour="topbar">
@@ -121,25 +117,20 @@ export default function TopBar({
                   <span>{i18n.t('k238b590a')}</span>
                 </button>
               )}
-              {onScoreAll && (
-                <button
-                  className="tools-item"
-                  title={i18n.t('kAiScoreAllTip')}
-                  onClick={() => {
-                    onScoreAll();
-                    onToolsOpen(false);
-                  }}
-                >
-                  <IconBrain />
-                  <span>{i18n.t('kAiScoreAll')}</span>
-                </button>
-              )}
+              <button
+                className="tools-item"
+                title={i18n.t('ka652cfaf')}
+                onClick={() => {
+                  onDeblur();
+                  onToolsOpen(false);
+                }}
+              >
+                <IconHighlight />
+                <span>{i18n.t('ka652cfaf')}</span>
+              </button>
             </div>
           )}
         </div>
-        <button className="icon-btn" onClick={onDeblur} title={i18n.t('ka652cfaf')}>
-          <IconHighlight />
-        </button>
         <button className="icon-btn" onClick={onBookmark} title={i18n.t('kdc09b8c4')}>
           <IconLink />
         </button>

@@ -3,11 +3,11 @@ import { api, quiet } from '../api';
 import { confirmDialog } from '../components/Dialogs';
 import { IconEye, IconHeart, IconImages, IconStar, IconWand } from '../components/Icons';
 import i18n from '../i18n';
-import type { ImageItem } from '../types';
+import { DEFAULT_FILTERS } from '../lib/route';
 
 interface Props {
   selected: Set<number>;
-  items: ImageItem[];
+  pendingCounts?: { inbox: number } | null;
   onOpenTable: (ids: number[]) => void;
   onOpenDeck: (ids: number[]) => void;
   onOpenPro: (ids: number[]) => void;
@@ -23,7 +23,7 @@ type ScoreInfo = { total: number; scored: number; recommend: number; unscored: n
 /** 选片工作流唯一入口；图库只负责浏览和建立选区。 */
 export default function Culling({
   selected,
-  items,
+  pendingCounts,
   onOpenTable,
   onOpenDeck,
   onOpenPro,
@@ -34,13 +34,27 @@ export default function Culling({
   onLibraryChanged,
 }: Props) {
   const selectedIds = useMemo(() => [...selected], [selected]);
-  const loadedIds = useMemo(() => items.map((it) => it.id), [items]);
-  // 默认不替用户选范围：没在图库勾选时保持「未选择」，绝不悄悄拿当前已加载的一页当范围
-  const [scope, setScope] = useState<'selected' | 'loaded' | null>(selected.size ? 'selected' : null);
+  // 工作范围只有两项：图库选区（未选时按钮负责去图库选图）与待整理（inbox）
+  const [scope, setScope] = useState<'selected' | 'pending'>(selected.size ? 'selected' : 'pending');
+  const [inboxIds, setInboxIds] = useState<number[]>([]);
+  const [inboxLoading, setInboxLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');
   const [scoreInfo, setScoreInfo] = useState<ScoreInfo | null>(null);
-  const ids = scope === 'selected' ? selectedIds : scope === 'loaded' ? loadedIds : [];
+  useEffect(() => {
+    if (selected.size) setScope('selected');
+  }, [selected.size]);
+  useEffect(() => {
+    let cancelled = false;
+    setInboxLoading(true);
+    api.imageIds({ ...DEFAULT_FILTERS, pending: 'inbox' })
+      .then((r) => { if (!cancelled) setInboxIds(r.ids); })
+      .catch(quiet)
+      .finally(() => { if (!cancelled) setInboxLoading(false); });
+    return () => { cancelled = true; };
+  }, [pendingCounts?.inbox]);
+  const inboxCount = pendingCounts?.inbox ?? inboxIds.length;
+  const ids = scope === 'selected' ? selectedIds : inboxIds;
 
   const loadScoreInfo = useCallback(() => {
     api.scoreStats().then(setScoreInfo).catch(quiet);
@@ -107,21 +121,36 @@ export default function Culling({
           <div className="page-sub">{i18n.t('kCullingSub')}</div>
         </div>
         <div className="culling-head-actions">
-          <button className="btn" onClick={onPickFromGallery} title={i18n.t('kCullPickModeHint')}><IconImages /> {i18n.t('kCullingPick')}</button>
           <button className="btn" onClick={onPickFromFavorites} title={i18n.t('kCullPickModeHint')}><IconHeart /> {i18n.t('kCullingFavorites')}</button>
         </div>
       </div>
 
-      <div className={`culling-scope${scope === null ? ' no-scope' : ''}`} aria-label={i18n.t('kCullingScope')}>
+      <div className="culling-scope" aria-label={i18n.t('kCullingScope')}>
         <span>{i18n.t('kCullingScope')}</span>
-        <button className={`btn sm${scope === 'selected' ? ' primary' : ''}`} disabled={!selectedIds.length} onClick={() => setScope('selected')}>
-          {i18n.t('kCullingSelected', { p0: selectedIds.length })}
-        </button>
-        <button className={`btn sm${scope === 'loaded' ? ' primary' : ''}`} disabled={!loadedIds.length} onClick={() => setScope('loaded')}>
-          {i18n.t('kCullingLoaded', { p0: loadedIds.length })}
+        {selectedIds.length ? (
+          <button className={`btn sm${scope === 'selected' ? ' primary' : ''}`} onClick={() => setScope('selected')}>
+            {i18n.t('kCullingSelected', { p0: selectedIds.length })}
+          </button>
+        ) : (
+          <button className="btn sm" onClick={onPickFromGallery} title={i18n.t('kCullPickModeHint')}>
+            <IconImages /> {i18n.t('kCullingPickFromGallery')}
+          </button>
+        )}
+        <button
+          className={`btn sm${scope === 'pending' ? ' primary' : ''}`}
+          disabled={inboxLoading}
+          onClick={() => setScope('pending')}
+        >
+          {i18n.t('kCullingPending', { p0: inboxCount })}
         </button>
         <span className="hint">
-          {scope === null ? i18n.t('kCullingNoScope', { p0: loadedIds.length }) : ids.length ? i18n.t('kCullingWorking', { p0: ids.length }) : i18n.t('kCullingEmpty')}
+          {ids.length
+            ? i18n.t('kCullingWorking', { p0: ids.length })
+            : scope === 'pending' && inboxLoading
+              ? i18n.t('kCullingPendingLoading')
+              : scope === 'pending'
+                ? i18n.t('kCullingPendingEmpty')
+                : i18n.t('kCullingEmpty')}
         </span>
       </div>
 

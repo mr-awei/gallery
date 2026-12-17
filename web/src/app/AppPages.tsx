@@ -158,7 +158,7 @@ export default function AppPages(props: Props) {
         {view === 'culling' && (
           <Culling
             selected={selected}
-            items={items}
+            pendingCounts={pendingCounts}
             onOpenTable={setCullTableIds}
             onOpenDeck={setCullIds}
             onOpenPro={setProPickIds}

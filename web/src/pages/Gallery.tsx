@@ -11,7 +11,7 @@ import type { CropItem } from '../components/BatchCropStudio';
 import MasonryGrid from '../components/MasonryGrid';
 import ActionsPanel from '../components/ActionsPanel';
 import { IconDownload, IconFolder, IconHeart, IconTrash } from '../components/Icons';
-import { IconWarning, IconImages, IconGear, IconRotateCcw, IconGlobe, IconFolderOpen, IconClose, IconPencil, IconCheck, IconStar, IconRefresh, IconSquare } from '../components/Icons';
+import { IconWarning, IconImages, IconGear, IconRotateCcw, IconGlobe, IconFolderOpen, IconClose, IconPencil, IconCheck, IconStar, IconRefresh, IconSquare, IconBrain } from '../components/Icons';
 import Select from '../components/Select';
 import ToolbarCustomizer from '../components/ToolbarCustomizer';
 import { usePinnedActions } from '../lib/pinned';
@@ -295,15 +295,9 @@ function Gallery(props: Props) {
   const [renaming, setRenaming] = useState(false);
   /* 批量元数据（评分 / 标签 / 收藏 / 备注一次改完） */
   const [metadataOpen, setMetadataOpen] = useState(false);
-  /* 图库「AI 评分全部」：入口在顶部「工具箱」菜单，离线逐批跑完所有未评分图片 */
+  /* 图库「AI 评分全部」：入口在图库标题栏，离线逐批跑完所有未评分图片 */
   const [aiScoring, setAiScoring] = useState(false);
   const [aiScoreMsg, setAiScoreMsg] = useState('');
-  const scoreAllRef = useRef<() => void>(() => {});
-  useEffect(() => {
-    const handler = () => scoreAllRef.current();
-    window.addEventListener('tuku:ai-score-all', handler);
-    return () => window.removeEventListener('tuku:ai-score-all', handler);
-  }, []);
   /* 批量导出（Eagle 的导出面板：格式 / 质量 / 最长边，可原样打包） */
   const [exportIds, setExportIds] = useState<number[] | null>(null);
   /* 批量格式转换：与灯箱「更多 → 格式转换」共用同一个对话框 */
@@ -901,9 +895,6 @@ function Gallery(props: Props) {
       setAiScoreMsg('');
     }
   };
-  scoreAllRef.current = () => {
-    void scoreAllImages();
-  };
 
   return (
     <div
@@ -944,6 +935,16 @@ function Gallery(props: Props) {
         <div className="page-head-meta">
           <span className="page-view-badge">{VIEW_LABELS[viewMode]}</span>
           <span className="page-count">共 {total.toLocaleString('zh-CN')} 张</span>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={aiScoring}
+            title={i18n.t('kAiScoreAllTip')}
+            onClick={() => void scoreAllImages()}
+          >
+            <IconBrain size={14} />
+            {aiScoring ? 'AI 评分中…' : i18n.t('kAiScoreAll')}
+          </button>
           {/* 选中的素材直接铺到无限画布上；没选中就只是切过去 */}
           <button
             type="button"
