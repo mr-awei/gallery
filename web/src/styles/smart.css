@@ -1082,6 +1082,52 @@
   .fs-acts { flex-direction: row; flex-wrap: wrap; width: 100%; }
 }
 
+/* ---------------- 足迹地图拖放 + 徒步回放（Places / TrackPlayer） ---------------- */
+.pl-map { position: relative; border-radius: 8px; overflow: hidden; }
+.pl-map.dragover { outline: 2px dashed var(--accent, #e91e63); outline-offset: -2px; }
+.pl-svg { cursor: grab; user-select: none; }
+.pl-svg:active { cursor: grabbing; }
+.pl-dropmask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(233, 30, 99, 0.14);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.pl-nogeo-sec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line, rgba(128, 128, 128, 0.18)); }
+.pl-nogeo { display: flex; flex-wrap: wrap; gap: 6px; max-height: 240px; overflow-y: auto; padding: 2px; }
+.pl-nogeo img {
+  width: 52px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 5px;
+  cursor: grab;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  background: var(--panel-2, rgba(128, 128, 128, 0.15));
+}
+.pl-nogeo img:hover { border-color: var(--accent, #e91e63); }
+.pl-nogeo img:active { cursor: grabbing; }
+
+.tr-wrap { display: flex; flex-direction: column; gap: 8px; }
+.tr-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.tr-time { font-variant-numeric: tabular-nums; color: var(--ink, inherit); font-weight: 600; }
+.tr-svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+.tr-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tr-range { flex: 1; min-width: 160px; accent-color: var(--accent, #e91e63); }
+.tr-speeds { display: flex; gap: 4px; flex-wrap: wrap; }
+.tr-now { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.tr-now img { width: 64px; height: 46px; object-fit: cover; border-radius: 5px; flex: none; background: rgba(128, 128, 128, 0.15); }
+.tr-now div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tr-now b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-now span { color: var(--muted); font-size: 11.5px; }
+.tr-hint { font-size: 11.5px; }
+
 /* 分割 / 重叠两种叠图模式：两张图共用一块舞台，分界线或滑杆控制露出多少 */
 .cmp-modes { display: flex; gap: 6px; flex: none; }
 .cmp-range { width: 140px; accent-color: var(--accent, #e91e63); }

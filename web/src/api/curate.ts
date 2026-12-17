@@ -271,6 +271,27 @@ export const curateAPI = {
       method: 'POST',
       body: JSON.stringify({ limit }),
     }),
+  /** 足迹回放：有 GPS 的日期列表 */
+  geoDays: () =>
+    request<{ ok: boolean; days: { day: string; n: number; startAt: string; endAt: string }[] }>('/api/geo/track/days'),
+  /** 足迹回放：某天（空 = 全部）按拍摄时间升序的轨迹点 */
+  geoTrack: (day = '') =>
+    request<{
+      ok: boolean;
+      day: string;
+      points: { id: number; title: string; lat: number; lon: number; takenAt: string }[];
+    }>(`/api/geo/track${day ? `?day=${encodeURIComponent(day)}` : ''}`),
+  /** 地图拖放落点：把一批素材的库内坐标设为 (lat, lon) */
+  setImageGeo: (ids: number[], lat: number, lon: number) =>
+    request<{ ok: boolean; updated: number; lat: number; lon: number }>('/api/images/geo', {
+      method: 'POST',
+      body: JSON.stringify({ ids, lat, lon }),
+    }),
+  /** 尚未定位的图片（可拖到足迹地图上落点） */
+  imagesNoGeo: (limit = 60) =>
+    request<{ ok: boolean; total: number; items: { id: number; title: string; takenAt: string }[] }>(
+      `/api/images/no-geo?limit=${limit}`
+    ),
   /** 从 XMP sidecar 拉回元数据（用 Lightroom / digiKam 改完标签再拷回来时用） */
   maintenanceXmpImport: (limit = 500, beforeId = 0) =>
     request<{ ok: boolean; scanned: number; updated: number; nextBeforeId: number }>('/api/maintenance/xmp-import', {

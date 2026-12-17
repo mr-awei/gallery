@@ -385,6 +385,83 @@ export function register(app, ctx) {
   );
 
   /**
+   * 足迹回放（#9）：有 GPS + 拍摄时间的日期列表（按天聚合，最近 400 天）。
+   */
+  app.get('/api/geo/track/days', (_req, res) => {
+    const days = db
+      .prepare(
+        `SELECT substr(taken_at, 1, 10) AS day, COUNT(*) AS n, MIN(taken_at) AS startAt, MAX(taken_at) AS endAt
+           FROM images
+          WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND taken_at <> ''
+          GROUP BY day
+          ORDER BY day DESC
+          LIMIT 400`
+      )
+      .all();
+    res.json({ ok: true, days });
+  });
+
+  /**
+   * 足迹回放：某天（?day=YYYY-MM-DD）或全部有 GPS 的素材，按拍摄时间升序的轨迹点。
+   * 回放的小人按这些点的真实时间戳在点之间线性插值，所以「按真实路线走」。
+   */
+  app.get('/api/geo/track', (req, res) => {
+    const day = String(req.query.day || '').trim();
+    const hasDay = /^\d{4}-\d{2}-\d{2}$/.test(day);
+    const rows = db
+      .prepare(
+        `SELECT id, title, gps_lat AS lat, gps_lon AS lon, taken_at AS takenAt
+           FROM images
+          WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND taken_at <> ''
+            ${hasDay ? 'AND substr(taken_at, 1, 10) = ?' : ''}
+          ORDER BY taken_at ASC, id ASC
+          LIMIT 2000`
+      )
+      .all(...(hasDay ? [day] : []));
+    res.json({ ok: true, day: hasDay ? day : '', points: rows });
+  });
+
+  /**
+   * 足迹地图拖放落点：给一批素材写入库内经纬度（gps_lat/gps_lon，gps_checked=1）。
+   * 只改库内坐标、不重写原图 EXIF 字节（避免破坏只读卡/RAW 文件），地图/回放/行程立刻生效。
+   */
+  app.post(
+    '/api/images/geo',
+    asyncRoute(async (req, res) => {
+      const ids = (Array.isArray(req.body?.ids) ? req.body.ids : [])
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const lat = Number(req.body?.lat);
+      const lon = Number(req.body?.lon);
+      if (!ids.length) return res.status(400).json({ ok: false, error: '缺少素材 id' });
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        return res.status(400).json({ ok: false, error: '经纬度不合法' });
+      }
+      const r6 = (v) => Math.round(v * 1e6) / 1e6;
+      const stmt = db.prepare('UPDATE images SET gps_lat = ?, gps_lon = ?, gps_checked = 1 WHERE id = ?');
+      let updated = 0;
+      for (const id of ids.slice(0, 500)) updated += stmt.run(r6(lat), r6(lon), id).changes;
+      res.json({ ok: true, updated, lat: r6(lat), lon: r6(lon) });
+    })
+  );
+
+  /** 待定位：还没有 GPS 的图片（足迹地图右侧可拖到地图上落点） */
+  app.get('/api/images/no-geo', (req, res) => {
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 60));
+    const items = db
+      .prepare(
+        `SELECT id, title, taken_at AS takenAt FROM images
+          WHERE gps_lat IS NULL AND media_kind = 'image'
+          ORDER BY id DESC LIMIT ?`
+      )
+      .all(limit);
+    const total = Number(
+      db.prepare("SELECT COUNT(*) AS n FROM images WHERE gps_lat IS NULL AND media_kind = 'image'").get()?.n || 0
+    );
+    res.json({ ok: true, total, items });
+  });
+
+  /**
    * 从 XMP sidecar 导入元数据。
    *
    * 出去的方向（改标签 → 写 sidecar）在 PATCH 里做完了；这里是回来的方向：
