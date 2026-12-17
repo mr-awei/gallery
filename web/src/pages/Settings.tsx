@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { api, isDesktop, openFolder, pickFolder } from '../api';
 import type { Settings as SettingsType } from '../types';
 import CrawlSection from './settings/CrawlSection';
@@ -218,6 +218,7 @@ export default function Settings({
   onStartTour,
   onOpenTutorial,
   onLibraryChanged,
+  onDirtyChange,
 }: {
   /** 第二个参数用于区分失败提示（红色、停留更久） */
   onToast: (msg: string, kind?: 'info' | 'error') => void;
@@ -226,21 +227,42 @@ export default function Settings({
   /** 打开「使用教程」页（按功能搜索） */
   onOpenTutorial: () => void;
   onLibraryChanged: () => void;
+  /** 通知外层是否有未保存改动，切页前用来拦一下 */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   // 状态、加载与全部写操作都在 useSettingsForm 里；这里只解构渲染真正用到的字段。
   const form = useSettingsForm({ onToast, onLibraryChanged });
   const {
     section, setSection, settings, dirty, save, patch, setDirty,
+    loadErr, retryLoad,
     keywords, newKw, setNewKw, wbLogin, sourceList,
     wbCookieDraft, setWbCookieDraft, importing,
     setTourHint, clearWeiboCookie, toggleSource, weiboLogin,
     addKeyword, toggleKeyword, removeKeyword, runImport, clearAll,
+    netDirty, storageBusy, scanStorageFolder, purgeMissingRecords,
   } = form;
+  const pageDirty = dirty || netDirty;
+
+  useEffect(() => {
+    onDirtyChange?.(pageDirty);
+    return () => onDirtyChange?.(false);
+  }, [pageDirty, onDirtyChange]);
 
   if (!settings) {
     return (
-      <div className="empty">
-        <span className="spinner" />
+      <div className="empty" style={{ flexDirection: 'column', gap: 12 }}>
+        {loadErr ? (
+          <>
+            <span style={{ color: 'var(--err, #e5484d)', fontSize: 13 }}>
+              {i18n.t('kSettingsLoadErr')}{loadErr}
+            </span>
+            <button className="btn" onClick={retryLoad}>
+              {i18n.t('k132c5cdc')}
+            </button>
+          </>
+        ) : (
+          <span className="spinner" />
+        )}
       </div>
     );
   }
@@ -268,11 +290,11 @@ export default function Settings({
         <button
           className="btn primary"
           onClick={save}
-          title={dirty ? i18n.t('k9ac39816') : i18n.t('k2fb8e178')}
-          style={dirty ? { boxShadow: '0 0 0 2px rgba(255,77,141,.35)' } : undefined}
+          title={pageDirty ? i18n.t('k9ac39816') : i18n.t('k2fb8e178')}
+          style={pageDirty ? { boxShadow: '0 0 0 2px rgba(255,77,141,.35)' } : undefined}
         >
           {i18n.t('k4323be72')}
-          {dirty ? ' ●' : ''}
+          {pageDirty ? ' ●' : ''}
         </button>
       </div>
 
@@ -304,7 +326,7 @@ export default function Settings({
               <h2>{current.label}</h2>
               <p>{current.desc}</p>
             </div>
-            {dirty && <span className="settings-badge">{i18n.t('k9ac39816')}</span>}
+            {pageDirty && <span className="settings-badge">{i18n.t('k9ac39816')}</span>}
           </div>
 
           {/* ------------------------------ 通用 ------------------------------ */}
@@ -319,7 +341,7 @@ export default function Settings({
                     const next = e.target.value === 'en-US' ? 'en-US' : 'zh-CN';
                     const prev = currentLocale().startsWith('en') ? 'en-US' : 'zh-CN';
                     if (next === prev) return;
-                    if (dirty) {
+                    if (pageDirty) {
                       const go = await confirmDialog(i18n.t('kLangSwitchDirty'));
                       if (!go) {
                         e.target.value = prev;
@@ -429,23 +451,17 @@ export default function Settings({
                 </button>
                 <button
                   className="btn"
-                  onClick={async () => {
-                    const res = await api.scanFolder();
-                    onToast(res.ok ? i18n.t('k37161a2f', { p0: res.saved ?? 0 }) : res.message || i18n.t('k5ec14542'));
-                    onLibraryChanged();
-                  }}
+                  disabled={!!storageBusy}
+                  onClick={() => void scanStorageFolder()}
                 >
-                  {i18n.t('k7beb581f')}
+                  {storageBusy === 'scan' ? i18n.t('k768bbcdb') : i18n.t('k7beb581f')}
                 </button>
                 <button
                   className="btn"
-                  onClick={async () => {
-                    const res = await api.purgeMissing();
-                    onToast(i18n.t('ka3ca1c0f', { p0: res.removed }));
-                    onLibraryChanged();
-                  }}
+                  disabled={!!storageBusy}
+                  onClick={() => void purgeMissingRecords()}
                 >
-                  {i18n.t('ke87f0fc0')}
+                  {storageBusy === 'purge' ? i18n.t('k768bbcdb') : i18n.t('ke87f0fc0')}
                 </button>
               </div>
               <div className="hint" style={{ marginTop: 12 }}>

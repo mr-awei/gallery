@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { api } from '../../api';
 import type { SettingsForm } from './useSettingsForm';
 import Card from './Card';
@@ -13,7 +13,8 @@ export default function NetworkSection({
   form: SettingsForm;
   onToast: (msg: string, kind?: 'info' | 'error') => void;
 }) {
-  const { net, setNet, netError, setNetError, testingNet, setTestingNet, netModeLabel } = form;
+  const { net, setNet, patchNet, netDirty, setNetDirty, netError, setNetError, testingNet, setTestingNet, netModeLabel } = form;
+  const [savingNet, setSavingNet] = useState(false);
 
   return (
     <Card
@@ -31,7 +32,7 @@ export default function NetworkSection({
           className="select"
           style={{ width: '100%' }}
           value={net?.mode || 'off'}
-          onChange={(v) => setNet((prev) => (prev ? { ...prev, mode: v } : prev))}
+          onChange={(v) => patchNet((prev) => (prev ? { ...prev, mode: v } : prev))}
         >
           {(net?.modes || []).map((m) => (
             <option key={m.key} value={m.key}>
@@ -45,7 +46,7 @@ export default function NetworkSection({
           <div style={{ display: 'flex', gap: 8 }}>
             <div className="field" style={{ flex: 2 }}>
               <label>{i18n.t('k65227369')}</label>
-              <input className="input" value={net.host} onChange={(e) => setNet({ ...net, host: e.target.value })} />
+              <input className="input" value={net.host} onChange={(e) => patchNet((prev) => (prev ? { ...prev, host: e.target.value } : prev))} />
             </div>
             <div className="field" style={{ flex: 1 }}>
               <label>{i18n.t('kc76cfefe')}</label>
@@ -53,7 +54,7 @@ export default function NetworkSection({
                 className="input"
                 type="number"
                 value={net.port}
-                onChange={(e) => setNet({ ...net, port: Number(e.target.value) || 0 })}
+                onChange={(e) => patchNet((prev) => (prev ? { ...prev, port: Number(e.target.value) || 0 } : prev))}
               />
             </div>
           </div>
@@ -63,7 +64,7 @@ export default function NetworkSection({
               <input
                 className="input"
                 value={net.username}
-                onChange={(e) => setNet({ ...net, username: e.target.value })}
+                onChange={(e) => patchNet((prev) => (prev ? { ...prev, username: e.target.value } : prev))}
               />
             </div>
             <div className="field" style={{ flex: 1 }}>
@@ -72,7 +73,7 @@ export default function NetworkSection({
                 className="input"
                 type="password"
                 value={net.password}
-                onChange={(e) => setNet({ ...net, password: e.target.value })}
+                onChange={(e) => patchNet((prev) => (prev ? { ...prev, password: e.target.value } : prev))}
               />
             </div>
           </div>
@@ -81,18 +82,22 @@ export default function NetworkSection({
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button
           className="btn"
-          disabled={testingNet}
+          disabled={testingNet || savingNet}
           onClick={async () => {
-            if (!net) return;
+            if (!net || testingNet || savingNet) return;
             setTestingNet(true);
+            setNetError('');
             try {
-              await api.saveNetwork(net);
+              const saved = await api.saveNetwork(net);
+              setNet(saved);
+              setNetDirty(false);
               const res = await api.testNetwork();
               if (res.ok) onToast(i18n.t('k1fffc589', { p0: res.proxy, p1: res.elapsed }));
-              else onToast(i18n.t('kc9a10633', { p0: res.proxy }));
+              else onToast(i18n.t('kc9a10633', { p0: res.proxy }), 'error');
               setNetError(JSON.stringify(res.results, null, 2));
             } catch (err) {
               setNetError((err as Error).message);
+              onToast(i18n.t('k837dd027', { p0: (err as Error).message }), 'error');
             } finally {
               setTestingNet(false);
             }
@@ -102,14 +107,23 @@ export default function NetworkSection({
         </button>
         <button
           className="btn primary"
+          disabled={savingNet || testingNet}
           onClick={async () => {
-            if (!net) return;
-            const saved = await api.saveNetwork(net);
-            setNet(saved);
-            onToast(saved.applied ? i18n.t('ka33117e3') : i18n.t('kcddb3839'));
+            if (!net || savingNet || testingNet) return;
+            setSavingNet(true);
+            try {
+              const saved = await api.saveNetwork(net);
+              setNet(saved);
+              setNetDirty(false);
+              onToast(saved.applied ? i18n.t('ka33117e3') : i18n.t('kcddb3839'), saved.applied ? 'info' : 'error');
+            } catch (err) {
+              onToast(i18n.t('k837dd027', { p0: (err as Error).message }), 'error');
+            } finally {
+              setSavingNet(false);
+            }
           }}
         >
-          {i18n.t('k708d9d9d')}
+          {savingNet ? i18n.t('k768bbcdb') : `${i18n.t('k708d9d9d')}${netDirty ? ' ●' : ''}`}
         </button>
       </div>
       {netError && <div className="ai-result">{netError}</div>}

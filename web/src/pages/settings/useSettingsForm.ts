@@ -53,6 +53,8 @@ export function useSettingsForm({
   const [settings, setSettings] = useState<SettingsType | null>(null);
   // 脏标记：改动只在「保存设置」时落盘，离开页面 / 关窗口前必须提醒，否则静默丢掉
   const [dirty, setDirty] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
+  const [loadRetry, setLoadRetry] = useState(0);
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [newKw, setNewKw] = useState('');
   const [wbLogin, setWbLogin] = useState(false);
@@ -71,8 +73,11 @@ export function useSettingsForm({
   const [customModel, setCustomModel] = useState(false);
   const [customVision, setCustomVision] = useState(false);
   const [net, setNet] = useState<NetworkConfig | null>(null);
+  const [netDirty, setNetDirty] = useState(false);
   const [netError, setNetError] = useState('');
   const [testingNet, setTestingNet] = useState(false);
+  const [storageBusy, setStorageBusy] = useState('');
+  const retryLoad = () => setLoadRetry((n) => n + 1);
 
   const provider = settings?.ai?.provider || '';
   const modelOptions = useMemo(
@@ -85,16 +90,44 @@ export function useSettingsForm({
   );
 
   useEffect(() => {
-    api.settings().then(setSettings);
-    api.keywords().then(setKeywords);
+    let alive = true;
+    setLoadErr('');
+    // 设置页面骨架依赖这份配置：失败必须显示错误+重试，不能永远转圈
+    api
+      .settings()
+      .then((s) => {
+        if (alive) setSettings(s);
+      })
+      .catch((err: Error) => {
+        if (alive) setLoadErr(err.message || i18n.t('k7620acaa'));
+      });
+    api
+      .keywords()
+      .then((k) => {
+        if (alive) setKeywords(k);
+      })
+      .catch((err: Error) => {
+        if (alive) onToast(i18n.t('k837dd027', { p0: err.message }), 'error');
+      });
     api.aiPresets().then(setPresets).catch(quiet);
     api.aiStatus().then(setAiStatus).catch(quiet);
-    api.network().then(setNet).catch(quiet);
+    api
+      .network()
+      .then((n) => {
+        if (alive) setNet(n);
+        setNetDirty(false);
+      })
+      .catch((err: Error) => {
+        if (alive) setNetError(err.message);
+      });
     api
       .crawlConfig()
       .then((c) => setSourceList(c.sources.filter((s) => s.kind === 'crawl')))
       .catch(quiet);
-  }, []);
+    return () => {
+      alive = false;
+    };
+  }, [loadRetry, onToast]);
 
   // 任务进度推送（本地导入）→ 订阅 job 事件（原 1.2~1.5s 轮询；sr/aiUp 订阅已迁至 settings/EnhanceSection.tsx）
   const importingRef = useRef(false);
@@ -196,6 +229,41 @@ export function useSettingsForm({
     setDirty(true);
   };
 
+  /** 网络配置走独立接口，但用户习惯点页面顶部「保存设置」：这里标脏并让 save 一并提交 */
+  const patchNet = (updater: (prev: NetworkConfig | null) => NetworkConfig | null) => {
+    setNet(updater);
+    setNetDirty(true);
+  };
+
+  const scanStorageFolder = async () => {
+    if (storageBusy) return;
+    setStorageBusy('scan');
+    try {
+      const res = await api.scanFolder();
+      onToast(res.ok ? i18n.t('k37161a2f', { p0: res.saved ?? 0 }) : res.message || i18n.t('k5ec14542'), res.ok ? 'info' : 'error');
+      if (res.ok) onLibraryChanged();
+    } catch (err) {
+      onToast(i18n.t('k837dd027', { p0: (err as Error).message }), 'error');
+    } finally {
+      setStorageBusy('');
+    }
+  };
+
+  const purgeMissingRecords = async () => {
+    if (storageBusy) return;
+    if (!(await confirmDialog(i18n.t('kPurgeMissingConfirm')))) return;
+    setStorageBusy('purge');
+    try {
+      const res = await api.purgeMissing();
+      onToast(i18n.t('ka3ca1c0f', { p0: res.removed }));
+      onLibraryChanged();
+    } catch (err) {
+      onToast(i18n.t('k837dd027', { p0: (err as Error).message }), 'error');
+    } finally {
+      setStorageBusy('');
+    }
+  };
+
   /* 教程开关是「应用级偏好」，改完立刻落盘：用户点完这个按钮多半就直接关设置了，
      走统一保存的话很容易忘了按「保存设置」，下次启动又弹一遍反而更烦 */
   const setTourHint = async (done: boolean) => {
@@ -220,6 +288,12 @@ export function useSettingsForm({
     const prevDir = settings.storageDir;
     try {
       const saved = await api.saveSettings(payload);
+      // 顶部保存也把未单独点「保存网络设置」的代理改动一起落盘，避免切页/重开后才发现没存
+      if (netDirty && net) {
+        const savedNet = await api.saveNetwork(net);
+        setNet(savedNet);
+        setNetDirty(false);
+      }
       setSettings(saved);
       setDirty(false);
       if (draft) setWbCookieDraft('');
@@ -257,6 +331,7 @@ export function useSettingsForm({
 
   /** 清除服务端已保存的微博 Cookie（显式指令，区别于「留空不改」） */
   const clearWeiboCookie = async () => {
+    if (!(await confirmDialog(i18n.t('kClearWeiboCookieConfirm')))) return;
     try {
       const saved = await api.saveSettings({ weiboCookieClear: true });
       mergeSavedFields(saved, ['weiboCookie', 'hasWeiboCookie']);
@@ -269,6 +344,7 @@ export function useSettingsForm({
 
   /** 清除服务端已保存的 AI API Key */
   const clearAiApiKey = async () => {
+    if (!(await confirmDialog(i18n.t('kClearAiKeyConfirm')))) return;
     try {
       await api.saveSettings({ aiApiKeyClear: true });
       // 只清密钥，不动用户正在改的模型 / Base URL / 提示词
@@ -334,6 +410,8 @@ export function useSettingsForm({
   };
 
   const removeKeyword = async (id: number) => {
+    const kw = keywords.find((k) => k.id === id);
+    if (!(await confirmDialog(i18n.t('kCrawlDelKwConfirm', { p0: kw?.text || '' })))) return;
     try {
       const res = await api.deleteKeyword(id);
       setKeywords(res.keywords);
@@ -376,13 +454,15 @@ export function useSettingsForm({
 
   return {
     section, setSection, settings, setSettings, dirty, setDirty,
+    loadErr, retryLoad,
     keywords, setKeywords, newKw, setNewKw, wbLogin, setWbLogin,
     sourceList, setSourceList, wbCookieDraft, setWbCookieDraft,
     aiKeyDraft, setAiKeyDraft, importing, setImporting,
     presets, setPresets, models, setModels, aiStatus, setAiStatus,
     testing, setTesting, aiError, setAiError,
     customModel, setCustomModel, customVision, setCustomVision,
-    net, setNet, netError, setNetError, testingNet, setTestingNet,
+    net, setNet, patchNet, netDirty, setNetDirty, netError, setNetError, testingNet, setTestingNet,
+    storageBusy, scanStorageFolder, purgeMissingRecords,
     provider, modelOptions, visionOptions, netModeLabel,
     applyPreset, testAi, fetchModels, patch, setTourHint, save,
     clearWeiboCookie, clearAiApiKey, toggleSource, weiboLogin,

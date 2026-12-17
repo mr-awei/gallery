@@ -27,6 +27,8 @@ export default function ScreenshotOverlay({ onImported, onToast }: Props) {
   // 主进程抓完屏会把窗口切到全屏，视口尺寸会变；跟着 resize 更新，换算才不会错位
   const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  /** 同步上锁：连按 Enter 时 state 还没刷新，单靠 busy 挡不住重复上传 */
+  const savingRef = useRef(false);
 
   useEffect(() => {
     const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
@@ -92,7 +94,7 @@ export default function ScreenshotOverlay({ onImported, onToast }: Props) {
   /** 选区（视口坐标）→ 原图物理像素裁剪 → PNG 文件入库 */
   const save = useCallback(
     async (area?: Rect) => {
-      if (!shot) return;
+      if (!shot || savingRef.current) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const target: Rect = area ?? { x: 0, y: 0, w: vw, h: vh };
@@ -100,6 +102,7 @@ export default function ScreenshotOverlay({ onImported, onToast }: Props) {
         onToast?.(i18n.t('k73391509'));
         return;
       }
+      savingRef.current = true;
       setBusy(true);
       try {
         const scaleX = shot.w / vw;
@@ -141,6 +144,7 @@ export default function ScreenshotOverlay({ onImported, onToast }: Props) {
       } catch (err) {
         onToast?.(i18n.t('k8676af8d', { p0: (err as Error).message }));
       } finally {
+        savingRef.current = false;
         setBusy(false);
       }
     },
@@ -153,9 +157,10 @@ export default function ScreenshotOverlay({ onImported, onToast }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        close();
+        if (!savingRef.current) close();
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        if (e.repeat) return;
         void save(rect && rect.w > MIN_SIZE ? rect : undefined);
       }
     };

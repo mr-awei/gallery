@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, downloadFile, formatSize, pickFolder } from '../../api';
 import { confirmDialog } from '../../components/Dialogs';
 import Card from './Card';
+import DebouncedInput from './DebouncedInput';
 import i18n from '../../i18n';
 
 interface Props {
@@ -376,24 +377,24 @@ export default function DataTransferCard({ onLibraryChanged, onToast }: Props) {
             {autoBackup?.dir ? i18n.t('kc84af357') : i18n.t('k33b9b7b1')}
           </button>
           <span className="hint">{i18n.t('ka7e221ca')}</span>
-          <input
+          <DebouncedInput
             className="input sm"
             style={{ width: 64 }}
             type="number"
             min={1}
             max={90}
             value={autoBackup?.everyDays ?? 7}
-            onChange={(e) => void saveAuto({ everyDays: Number(e.target.value) || 7 })}
+            onCommit={(v) => void saveAuto({ everyDays: Math.min(90, Math.max(1, Math.round(Number(v) || 7))) })}
           />
           <span className="hint">{i18n.t('k26e9c4ce')}</span>
-          <input
+          <DebouncedInput
             className="input sm"
             style={{ width: 64 }}
             type="number"
             min={1}
             max={30}
             value={autoBackup?.keep ?? 3}
-            onChange={(e) => void saveAuto({ keep: Number(e.target.value) || 3 })}
+            onCommit={(v) => void saveAuto({ keep: Math.min(30, Math.max(1, Math.round(Number(v) || 3))) })}
           />
           <span className="hint">{i18n.t('k2a5da6a0')}</span>
           <button className="btn sm ghost" disabled={!!busy || !autoBackup?.dir} onClick={() => void runAutoNow()}>

@@ -60,6 +60,8 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
   const [model, setModel] = useState('');
   const [processing, setProcessing] = useState<Set<number>>(new Set());
   const [job, setJob] = useState<EnhanceJobStatus | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
 
   const isAi = model.startsWith('ai-');
 
@@ -274,16 +276,33 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
   };
 
   const cancelJob = async () => {
-    const st = await api.enhanceJobCancel();
-    setJob(st);
-    onToast(i18n.t('k7156f40a'));
+    if (cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      const st = await api.enhanceJobCancel();
+      setJob(st);
+      onToast(i18n.t('k7156f40a'));
+    } catch (err) {
+      onToast(i18n.t('kd96e3f54', { p0: (err as Error).message }), 'error');
+    } finally {
+      setCancelBusy(false);
+    }
   };
 
   const installAi = async () => {
-    await api.aiUpscaleInstall();
-    const st = await api.aiUpscaleStatus();
-    setAiStatus(st);
-    onToast(i18n.t('k1ee08f4b'));
+    if (aiBusy || aiStatus?.downloading) return;
+    setAiBusy(true);
+    try {
+      await api.aiUpscaleInstall();
+      const st = await api.aiUpscaleStatus();
+      setAiStatus(st);
+      onToast(i18n.t('k1ee08f4b'));
+    } catch (err) {
+      // 启动下载失败（磁盘/网络/服务未响应）不能静默：按钮恢复后用户要看到原因
+      onToast(i18n.t('kd96e3f54', { p0: (err as Error).message }), 'error');
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const standardLabel = standards.find((s) => s.key === target)?.label || target;
@@ -389,8 +408,8 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
             <IconRefresh /> {i18n.t('k694fc5ef')}
           </button>
           {job?.running ? (
-            <button className="btn danger" onClick={cancelJob}>
-              {i18n.t('k1f8868a5')}
+            <button className="btn danger" disabled={cancelBusy} onClick={cancelJob}>
+              {cancelBusy ? i18n.t('k768bbcdb') : i18n.t('k1f8868a5')}
             </button>
           ) : (
             <button
@@ -414,7 +433,7 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
           <div className="missing-banner-actions">
             <button
               className="btn sm primary"
-              disabled={aiStatus?.downloading}
+              disabled={aiBusy || aiStatus?.downloading}
               title={aiStatus?.downloading ? i18n.t('ka5c35bc3') : i18n.t('k1cda8bff')}
               onClick={installAi}
             >
@@ -422,7 +441,9 @@ export default function Enhance({ onToast, onLibraryChanged }: Props) {
                 ? aiStatus.progress >= 0
                   ? i18n.t('ke8ffc780', { p0: aiStatus.progress })
                   : i18n.t('k0164eeb4')
-                : i18n.t('kf2109a17')}
+                : aiBusy
+                  ? i18n.t('k768bbcdb')
+                  : i18n.t('kf2109a17')}
             </button>
           </div>
         </div>

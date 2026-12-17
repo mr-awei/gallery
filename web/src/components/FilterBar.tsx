@@ -390,6 +390,12 @@ export default function FilterBar({
       .join('、');
     chips.push({ label: `${i18n.t('k7c3f1b03')} · ${names}`, clear: () => onChange({ colorLabel: '' }) });
   }
+  if (filters.tag) {
+    chips.push({
+      label: `${i18n.t('k14d34236')} · ${filters.tag}`,
+      clear: () => onChange({ tag: '' }),
+    });
+  }
   if (filters.recommend) {
     chips.push({
       label: i18n.t(filters.recommend === 'yes' ? 'kRecommendYes' : 'kRecommendNo'),
@@ -399,6 +405,8 @@ export default function FilterBar({
 
   const resetAll = () =>
     onChange({
+      q: '',
+      tag: '',
       favorite: 'all',
       source: [],
       bucket: [],
@@ -407,6 +415,7 @@ export default function FilterBar({
       minRating: 0,
       hue: '',
       colorHex: '',
+      colorTol: 48,
       kind: 'all',
       pending: '',
       bbox: '',

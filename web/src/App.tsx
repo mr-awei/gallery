@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import i18n from './i18n';
 
 import { api, isDesktop, openFolder, openFolderById, quiet } from './api';
@@ -6,6 +7,7 @@ import type { Filters, ImageItem, View, ViewMode } from './types';
 import GlobalImport from './components/GlobalImport';
 import ScreenshotOverlay from './components/ScreenshotOverlay';
 import LibraryLockScreen from './components/LibraryLockScreen';
+import { confirmDialog } from './components/Dialogs';
 import { THUMB_DEFAULT, clampThumbWidth } from './lib/thumb-size';
 import { parseRoute, type RouteState } from './lib/route';
 import TopBar from './layout/TopBar';
@@ -86,7 +88,32 @@ export default function App() {
   // 所以这份 state 仍由 App 持有（与拆分前一致），库会话 hook 拿到的是同一份 state
   const [activeLibId, setActiveLibId] = useState<number | null>(null);
 
-  const [view, setView] = useState<View>(initialRoute.view);
+  const [view, setViewRaw] = useState<View>(initialRoute.view);
+  // 设置页有未保存改动时，任何切页动作（侧栏/顶栏/命令面板/快捷键/跳转按钮）都先确认，避免直接丢改动
+  const viewRef = useRef<View>(initialRoute.view);
+  viewRef.current = view;
+  const settingsDirtyRef = useRef(false);
+  const settingsLeavePendingRef = useRef(false);
+  const onSettingsDirty = useCallback((next: boolean) => {
+    settingsDirtyRef.current = next;
+  }, []);
+  const setView = useCallback<Dispatch<SetStateAction<View>>>((action) => {
+    const prev = viewRef.current;
+    const next = typeof action === 'function' ? (action as (p: View) => View)(prev) : action;
+    if (next === prev) return;
+    if (prev === 'settings' && next !== 'settings' && settingsDirtyRef.current) {
+      if (settingsLeavePendingRef.current) return;
+      settingsLeavePendingRef.current = true;
+      void confirmDialog(i18n.t('kSettingsUnsavedLeave')).then((ok) => {
+        settingsLeavePendingRef.current = false;
+        if (!ok) return;
+        settingsDirtyRef.current = false;
+        setViewRaw(next);
+      });
+      return;
+    }
+    setViewRaw(next);
+  }, []);
   const [filters, setFilters] = useState<Filters>(defaultFilters);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const v = localStorage.getItem('tuku:view-mode');
@@ -525,6 +552,7 @@ export default function App() {
               tourDone={tourDone === true}
               showToast={showToast}
               setView={setView}
+              onSettingsDirty={onSettingsDirty}
               setLb={setLb}
               setStackViewId={dialogs.setStackViewId}
               setQuickClassifyIds={dialogs.setQuickClassifyIds}

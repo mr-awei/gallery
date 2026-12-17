@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, withToken } from '../../api';
 import type { LanSelfCheck, LanShare, LanStatus } from '../../types';
 import Card from './Card';
+import { confirmDialog } from '../../components/Dialogs';
 import i18n from '../../i18n';
 
 interface Props {
@@ -58,7 +59,14 @@ export default function LanSection({ onToast }: Props) {
 
   const selectIp = async (next: string) => {
     setIp(next);
-    if (status?.enabled) setQrUrl(await qrSrc(status, next));
+    if (!status?.enabled) return;
+    try {
+      setQrUrl(await qrSrc(status, next));
+    } catch (err) {
+      // 二维码生成失败要提示并清掉旧图，否则会继续展示上一个 IP 的二维码
+      setQrUrl('');
+      onToast(i18n.t('kf97c1cd6', { p0: (err as Error).message }), 'error');
+    }
   };
 
   const act = async (fn: () => Promise<LanStatus>, okMsg: string) => {
@@ -272,6 +280,7 @@ export default function LanSection({ onToast }: Props) {
                       disabled={busy}
                       onClick={() =>
                         void (async () => {
+                          if (!(await confirmDialog(i18n.t('kLanRevokeAllConfirm', { p0: shares.length })))) return;
                           setBusy(true);
                           try {
                             const r = await api.revokeLanShares();

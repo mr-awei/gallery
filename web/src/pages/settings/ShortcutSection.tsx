@@ -9,6 +9,7 @@ import {
   type KeyAction,
 } from '../../lib/keymap';
 import Card from './Card';
+import { confirmDialog } from '../../components/Dialogs';
 import i18n from '../../i18n';
 
 /**
@@ -95,7 +96,15 @@ export default function ShortcutSection() {
       {error && <div className="settings-desc" style={{ color: 'var(--err)', marginTop: 10 }}>{error}</div>}
 
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="btn" onClick={reset} title={i18n.t('k21bf7024')}>
+        <button
+          className="btn"
+          title={i18n.t('k21bf7024')}
+          onClick={async () => {
+            if (!(await confirmDialog(i18n.t('kShortcutResetConfirm')))) return;
+            reset();
+            setError('');
+          }}
+        >
           {i18n.t('ka09e58c6')}
         </button>
       </div>

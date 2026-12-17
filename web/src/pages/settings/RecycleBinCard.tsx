@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, formatSize as fmtSize } from '../../api';
 import { confirmDialog } from '../../components/Dialogs';
 import type { TrashItem } from '../../types';
@@ -31,23 +31,35 @@ export default function RecycleBinCard({ onLibraryChanged, onToast }: Props) {
   const [q, setQ] = useState('');
   /* 服务端分页：每页 50 条，可继续加载。以前是把整个 trash 表一次读进渲染进程。 */
   const [loadingMore, setLoadingMore] = useState(false);
+  /* 不带搜索条件的总数：搜索时 total 是命中数，清空按钮实际清的是整个回收站，确认文案不能用命中数 */
+  const [allTotal, setAllTotal] = useState(0);
+  const [emptyBusy, setEmptyBusy] = useState(false);
+  const seqRef = useRef(0);
 
   /* 读取失败必须说清楚：否则列表为空会被当成「回收站里没东西」 */
   const [loadErr, setLoadErr] = useState('');
   const loadTrash = useCallback(
     (offset = 0, append = false) => {
+      const my = ++seqRef.current;
       if (append) setLoadingMore(true);
+      const kw = q.trim();
       return api
-        .trash({ limit: PAGE, offset, q: q.trim() })
+        .trash({ limit: PAGE, offset, q: kw })
         .then((r) => {
+          if (my !== seqRef.current) return; // 旧查询的响应晚到，不能覆盖新搜索
           const page = Array.isArray(r) ? r : r.items;
           const all = Array.isArray(r) ? r.length : r.total;
           setTrash((prev) => (append ? [...prev, ...page] : page));
           setTotal(all);
+          if (!kw) setAllTotal(all);
           setLoadErr('');
         })
-        .catch((err) => setLoadErr((err as Error).message))
-        .finally(() => setLoadingMore(false));
+        .catch((err) => {
+          if (my === seqRef.current) setLoadErr((err as Error).message);
+        })
+        .finally(() => {
+          if (my === seqRef.current) setLoadingMore(false);
+        });
     },
     [q]
   );
@@ -91,11 +103,11 @@ export default function RecycleBinCard({ onLibraryChanged, onToast }: Props) {
           </button>
         </div>
       )}
-      {!trash.length && !loadErr && (
+      {!trash.length && !loadErr && !q.trim() && total === 0 && (
         <span style={{ color: 'var(--muted)', fontSize: 13 }}>{i18n.t('kc625167b')}</span>
       )}
 
-      {trash.length > 0 && (
+      {(trash.length > 0 || !!q.trim()) && (
         <div className="kw-row" style={{ marginBottom: 8 }}>
           <input
             className="input"
@@ -134,7 +146,7 @@ export default function RecycleBinCard({ onLibraryChanged, onToast }: Props) {
             </button>
           </div>
         ))}
-        {!trash.length && total > 0 && !loadErr && (
+        {!trash.length && !!q.trim() && !loadErr && (
           <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>{i18n.t('kf7d44a46')}</span>
         )}
       </div>
@@ -151,12 +163,16 @@ export default function RecycleBinCard({ onLibraryChanged, onToast }: Props) {
         </button>
       )}
 
-      {total > 0 && (
+      {(total > 0 || !!q.trim()) && (
         <button
           className="btn danger"
           style={{ marginTop: 10 }}
+          disabled={emptyBusy || allTotal === 0}
           onClick={async () => {
-            if (!(await confirmDialog(i18n.t('k0ad9b2ad', { p0: total })))) return;
+            if (emptyBusy) return;
+            const n = allTotal || total;
+            if (!(await confirmDialog(i18n.t('k0ad9b2ad', { p0: n })))) return;
+            setEmptyBusy(true);
             try {
               const res = await api.emptyTrash();
               if (res.failed?.length) {
@@ -167,13 +183,16 @@ export default function RecycleBinCard({ onLibraryChanged, onToast }: Props) {
               } else {
                 onToast(i18n.t('ka1996aba', { p0: res.removed }));
               }
-              loadTrash();
+              setQ('');
+              loadTrash(0, false);
             } catch (err) {
               onToast((err as Error).message, 'error');
+            } finally {
+              setEmptyBusy(false);
             }
           }}
         >
-          {i18n.t('k8cd6bc18')}
+          {emptyBusy ? i18n.t('k768bbcdb') : i18n.t('k8cd6bc18')}
         </button>
       )}
     </Card>

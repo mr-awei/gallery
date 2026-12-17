@@ -70,8 +70,9 @@ export default function LiveWallpaperExtras({
       onToast(i18n.t('kcc9c080e', { p0: (err as Error).message }), 'error');
     }
   };
-  const saverDebounced = useDebouncedCommit<ScreensaverConfig>(saveSaver, 300);
-  const pushSaver = (p: Partial<ScreensaverConfig>) => saverDebounced.push({ ...saver, ...p });
+  // 队列里只放增量 patch：连续改两个开关时按最新 pending 合并，不能用渲染时的旧 saver 互相覆盖
+  const saverDebounced = useDebouncedCommit<Partial<ScreensaverConfig>>(saveSaver, 300);
+  const pushSaver = (p: Partial<ScreensaverConfig>) => saverDebounced.push(p);
 
   return (
     <>

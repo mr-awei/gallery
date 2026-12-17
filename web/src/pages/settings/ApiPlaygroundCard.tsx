@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, isDesktop } from '../../api';
 import Card from './Card';
+import { confirmDialog } from '../../components/Dialogs';
 import i18n from '../../i18n';
 
 /**
@@ -82,8 +83,8 @@ export default function ApiPlaygroundCard({ onToast }: { onToast: (msg: string, 
   }, [current]);
 
   const send = useCallback(async () => {
-    if (!current) return;
-    if (isWrite && !window.confirm(i18n.t('kd79f1ca0', { p0: current.method, p1: current.path }))) return;
+    if (!current || busy) return;
+    if (isWrite && !(await confirmDialog(i18n.t('kd79f1ca0', { p0: current.method, p1: current.path })))) return;
     setBusy(true);
     const t0 = performance.now();
     try {
@@ -95,7 +96,7 @@ export default function ApiPlaygroundCard({ onToast }: { onToast: (msg: string, 
     } finally {
       setBusy(false);
     }
-  }, [current, isWrite, body, resolvedPath]);
+  }, [current, isWrite, body, resolvedPath, busy]);
 
   /**
    * 三份示例：curl / JavaScript / Python。

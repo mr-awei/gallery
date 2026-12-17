@@ -56,10 +56,18 @@ export default function JobsSection({ onToast }: Props) {
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [ops, setOps] = useState<OpLogItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
 
-  const refresh = useCallback(() => {
-    api.jobs('', 20).then(setJobs).catch(quiet);
-    api.ops(20).then(setOps).catch(quiet);
+  const refresh = useCallback(async () => {
+    try {
+      const [j, o] = await Promise.all([api.jobs('', 20), api.ops(20)]);
+      setJobs(j);
+      setOps(o);
+      setLoadErr('');
+    } catch (err) {
+      // 接口挂了不能伪装成「没有任务 / 没有操作记录」
+      setLoadErr((err as Error).message);
+    }
   }, []);
 
   useEffect(() => {
@@ -127,11 +135,19 @@ export default function JobsSection({ onToast }: Props) {
 
   return (
     <>
+      {loadErr && (
+        <div style={{ color: 'var(--err, #e5484d)', fontSize: 12.5, marginBottom: 8 }}>
+          {i18n.t('kJobsLoadErr')}{loadErr}
+          <button className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => void refresh()}>
+            {i18n.t('k132c5cdc')}
+          </button>
+        </div>
+      )}
       <Card
         title={i18n.t('k8ac876fb')}
         desc={i18n.t('keb225fe4')}
       >
-        {jobs.length === 0 && <div className="hint">{i18n.t('k617432fa')}</div>}
+        {jobs.length === 0 && !loadErr && <div className="hint">{i18n.t('k617432fa')}</div>}
         {jobs.map((j) => {
           const live = j.status === 'running' || j.status === 'queued';
           return (
@@ -180,7 +196,7 @@ export default function JobsSection({ onToast }: Props) {
         title={i18n.t('k004f1d61')}
         desc={i18n.t('k6aa47ed1')}
       >
-        {ops.length === 0 && <div className="hint">{i18n.t('keaa7b798')}</div>}
+        {ops.length === 0 && !loadErr && <div className="hint">{i18n.t('keaa7b798')}</div>}
         {ops.map((o) => (
           <div
             key={o.id}

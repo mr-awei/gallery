@@ -62,6 +62,7 @@ type Props = {
   tourDone: boolean;
   showToast: Toast;
   setView: Dispatch<SetStateAction<View>>;
+  onSettingsDirty: (dirty: boolean) => void;
   setLb: Dispatch<SetStateAction<LightboxState>>;
   setStackViewId: Dispatch<SetStateAction<number | null>>;
   setQuickClassifyIds: Dispatch<SetStateAction<number[] | null>>;
@@ -125,7 +126,7 @@ export default function AppPages(props: Props) {
     view, viewMode, loadError, stats, filters, effectiveFilters, folderId, folders, items, total,
     hasMore, loading, selected, annotationCounts, dupeCounts, tags, pendingCounts, importProgress,
     missingCount, refreshSeq, refreshing, importing, colWidth, hoverIdRef, activeFolder, activeLibName,
-    peopleFocus, tourDone, showToast, setView, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, setCullTableIds, reloadTags,
+    peopleFocus, tourDone, showToast, setView, onSettingsDirty, setLb, setStackViewId, setQuickClassifyIds, setCullIds, setExifShiftIds, setProPickIds, setCullTableIds, reloadTags,
     openItem, onFiltersChange, loadMore, toggleSelect, paintSelect, clearSelection, selectAll, bulk, openFromGrid,
     toggleFavorite, download, patchItem, deleteFromGrid, changeViewMode, changeColWidth, startCrawl,
     refreshGallery, undoFromGrid, relocateMissing, purgeMissing, addToPlaylist, addToFolder,
@@ -329,6 +330,7 @@ export default function AppPages(props: Props) {
               onStartTour={startTour}
               onOpenTutorial={() => setView('tutorial')}
               onLibraryChanged={onLibraryChanged}
+              onDirtyChange={onSettingsDirty}
             />
           </Suspense>
         )}

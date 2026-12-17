@@ -100,6 +100,7 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
   const refreshHot = () => desktop?.hotfixState?.().then(setHot).catch(quiet);
 
   const checkHotfix = async () => {
+    if (hotBusy) return;
     setHotBusy(true);
     setHotMsg('');
     try {
@@ -109,12 +110,15 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
       else if (r.applied === false) setHotMsg(r.error || i18n.t('kd0c8a173'));
       else setHotMsg(i18n.t('kee6d1206', { p0: r.seq, p1: r.notes ? `（${r.notes}）` : '' }));
       await refreshHot();
+    } catch (err) {
+      setHotMsg((err as Error).message || i18n.t('k7620acaa'));
     } finally {
       setHotBusy(false);
     }
   };
 
   const importHotfix = async () => {
+    if (hotBusy) return;
     setHotBusy(true);
     setHotMsg('');
     try {
@@ -122,12 +126,15 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
       if (r?.ok) setHotMsg(i18n.t('kee6d1206', { p0: r.seq, p1: r.notes ? `（${r.notes}）` : '' }));
       else setHotMsg(r?.error || i18n.t('kfddcd7c6'));
       await refreshHot();
+    } catch (err) {
+      setHotMsg((err as Error).message || i18n.t('kfddcd7c6'));
     } finally {
       setHotBusy(false);
     }
   };
 
   const check = async () => {
+    if (busy) return;
     setBusy(true);
     setMsg('');
     setWebUrl('');
@@ -155,25 +162,38 @@ export default function AboutSection({ settings, patch, onToast, onOpenTutorial 
           i18n.t('k101343db', { p0: r.latest, p1: r.current }),
         );
       else setMsg(i18n.t('k49e4f46d', { p0: r.current }));
+    } catch (err) {
+      setMsg((err as Error).message || i18n.t('k7620acaa'));
     } finally {
       setBusy(false);
     }
   };
 
   const download = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const r = await desktop?.updateDownload?.();
       if (!r?.ok) setMsg(r?.msg || i18n.t('kdd26574f'));
       else onToast(i18n.t('k4c654082'));
+    } catch (err) {
+      setMsg((err as Error).message || i18n.t('kdd26574f'));
     } finally {
       setBusy(false);
     }
   };
 
   const install = async () => {
-    const r = await desktop?.updateInstall?.();
-    if (!r?.ok) setMsg(r?.msg || i18n.t('k3bdcb2ee'));
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await desktop?.updateInstall?.();
+      if (!r?.ok) setMsg(r?.msg || i18n.t('k3bdcb2ee'));
+    } catch (err) {
+      setMsg((err as Error).message || i18n.t('k3bdcb2ee'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** 诊断信息：用户发给开发者时，版本/环境/路径一次说清，不用来回追问 */

@@ -4765,7 +4765,7 @@
   "kf900d86b": "添加关键词失败：{{p0}}",
   "kf90d66ba": "已用当前筛选更新「{{p0}}」",
   "kf97bd7bc": "删除动作「{{p0}}」失败：{{p1}}",
-  "kf97c1cd6": "操作失败：{{p0}}",
+  "kf97c1cd6": "二维码生成失败：{{p0}}",
   "kf97f8139": "直接覆盖 {{p0}} 张原图，可用「撤销」恢复。",
   "kf9ec1a72": "已把 {{p0}} 张合成一个堆叠",
   "kf9f8fb0e": "已合并 {{p0}} 张人脸",
@@ -5376,5 +5376,15 @@
   "kRemoveRuleConfirm": "删除规则「{{p0}}」？删除后不再参与评分。",
   "kDeleteFeedbackConfirm": "删除这条反馈记录？",
   "kCrawlDelKwConfirm": "删除关键词「{{p0}}」？",
-  "kPlaylistRemoveConfirm": "把这张图片从当前清单移除？"
+  "kPlaylistRemoveConfirm": "把这张图片从当前清单移除？",
+  "kImportBusy": "正在导入图片，请等当前批次完成",
+  "kImportFailed": "导入失败：{{p0}}",
+  "kShortcutResetConfirm": "确定把所有快捷键恢复为默认值吗？当前自定义键位会被覆盖。",
+  "kLanRevokeAllConfirm": "确定撤销全部 {{p0}} 个局域网共享链接吗？已打开的页面会立即失效。",
+  "kSettingsUnsavedLeave": "设置里还有未保存的修改，确定离开吗？",
+  "kClearWeiboCookieConfirm": "确定清除已保存的微博登录 Cookie 吗？清除后需要重新登录才能采集微博。",
+  "kClearAiKeyConfirm": "确定清除已保存的 AI API Key 吗？清除后相关 AI 功能需要重新填写 Key。",
+  "kPurgeMissingConfirm": "确定永久移除所有找不到原文件的图片记录吗？此操作不可恢复。",
+  "kSettingsLoadErr": "设置加载失败：",
+  "kJobsLoadErr": "任务记录读取失败："
 }

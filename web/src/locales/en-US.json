@@ -4765,7 +4765,7 @@
   "kf900d86b": "Failed to add keyword: {{p0}}",
   "kf90d66ba": "Updated \"{{p0}}\" with the current filters",
   "kf97bd7bc": "Failed to delete action \"{{p0}}\": {{p1}}",
-  "kf97c1cd6": "Operation failed: {{p0}}",
+  "kf97c1cd6": "Failed to generate QR code: {{p0}}",
   "kf97f8139": "Directly overwrites {{p0}} original images; use Undo to restore.",
   "kf9ec1a72": "Stacked {{p0}} images",
   "kf9f8fb0e": "Merged {{p0}} faces",
@@ -5376,5 +5376,15 @@
   "kRemoveRuleConfirm": "Delete rule “{{p0}}”? It will no longer affect scoring.",
   "kDeleteFeedbackConfirm": "Delete this feedback record?",
   "kCrawlDelKwConfirm": "Delete keyword “{{p0}}”?",
-  "kPlaylistRemoveConfirm": "Remove this photo from the current playlist?"
+  "kPlaylistRemoveConfirm": "Remove this photo from the current playlist?",
+  "kImportBusy": "Import already in progress. Wait for the current batch to finish.",
+  "kImportFailed": "Import failed: {{p0}}",
+  "kShortcutResetConfirm": "Reset all shortcuts to defaults? Your custom bindings will be overwritten.",
+  "kLanRevokeAllConfirm": "Revoke all {{p0}} LAN share links? Open pages will stop working immediately.",
+  "kSettingsUnsavedLeave": "You have unsaved settings changes. Leave anyway?",
+  "kClearWeiboCookieConfirm": "Clear the saved Weibo login cookie? You will need to sign in again to crawl Weibo.",
+  "kClearAiKeyConfirm": "Clear the saved AI API key? AI features will need a new key.",
+  "kPurgeMissingConfirm": "Permanently remove all image records whose source files are missing? This cannot be undone.",
+  "kSettingsLoadErr": "Failed to load settings: ",
+  "kJobsLoadErr": "Failed to load jobs: "
 }

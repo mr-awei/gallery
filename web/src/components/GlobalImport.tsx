@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { UPLOAD_HINT, filesFromDataTransfer, importFiles, type ImportProgress } from '../lib/importer';
 import i18n from '../i18n';
 
@@ -20,25 +20,37 @@ interface Props {
 export default function GlobalImport({ onImported, onToast }: Props) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState<ImportProgress | null>(null);
+  const busyRef = useRef(false);
 
   const run = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
+      if (busyRef.current) {
+        onToast?.(i18n.t('kImportBusy'));
+        return;
+      }
+      busyRef.current = true;
       setBusy({ done: 0, total: files.length, saved: 0, failed: 0 });
-      const r = await importFiles(files, setBusy);
-      setBusy(null);
-      if (r.saved) {
-        onImported(r.saved);
-        // 有失败时把第一条原因带上，否则用户只知道「失败了」却无从下手
-        onToast?.(
-          r.failed
-            ? i18n.t('k114b20a0', { p0: r.saved, p1: r.failed, p2: r.firstError ? `（${r.firstError}）` : '' })
-            : i18n.t('k092eb236', { p0: r.saved })
-        );
-      } else if (r.skipped) {
-        onToast?.(i18n.t('kfad63985', { p0: UPLOAD_HINT }));
-      } else if (r.failed) {
-        onToast?.(i18n.t('k199695f7', { p0: r.failed, p1: r.firstError ? `（${r.firstError}）` : '' }));
+      try {
+        const r = await importFiles(files, setBusy);
+        if (r.saved) {
+          onImported(r.saved);
+          // 有失败时把第一条原因带上，否则用户只知道「失败了」却无从下手
+          onToast?.(
+            r.failed
+              ? i18n.t('k114b20a0', { p0: r.saved, p1: r.failed, p2: r.firstError ? `（${r.firstError}）` : '' })
+              : i18n.t('k092eb236', { p0: r.saved })
+          );
+        } else if (r.skipped) {
+          onToast?.(i18n.t('kfad63985', { p0: UPLOAD_HINT }));
+        } else if (r.failed) {
+          onToast?.(i18n.t('k199695f7', { p0: r.failed, p1: r.firstError ? `（${r.firstError}）` : '' }));
+        }
+      } catch (err) {
+        onToast?.(i18n.t('kImportFailed', { p0: (err as Error).message }), 'error');
+      } finally {
+        busyRef.current = false;
+        setBusy(null);
       }
     },
     [onImported, onToast]

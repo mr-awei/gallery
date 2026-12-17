@@ -77,14 +77,25 @@ export default function DialogHost() {
   const [req, setReq] = useState<DialogReq | null>(null);
   const [val, setVal] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const reqRef = useRef<DialogReq | null>(null);
+  const queueRef = useRef<DialogReq[]>([]);
 
   useEffect(() => {
-    pushDialog = (r) => {
+    const show = (r: DialogReq) => {
+      reqRef.current = r;
       setReq(r);
       setVal(r.value);
     };
+    pushDialog = (r) => {
+      // 已有弹窗时排队，不能直接覆盖：被覆盖的 Promise 永远不 resolve，调用方会永久卡住
+      if (reqRef.current) queueRef.current.push(r);
+      else show(r);
+    };
     return () => {
       pushDialog = null;
+      queueRef.current.forEach((r) => r.resolve(r.kind === 'prompt' ? null : false));
+      queueRef.current = [];
+      reqRef.current = null;
     };
   }, []);
 
@@ -98,8 +109,13 @@ export default function DialogHost() {
   if (!req) return null;
 
   const close = (v: string | boolean | null) => {
-    req.resolve(v);
-    setReq(null);
+    const cur = reqRef.current;
+    if (!cur) return;
+    cur.resolve(v);
+    const next = queueRef.current.shift() || null;
+    reqRef.current = next;
+    setReq(next);
+    if (next) setVal(next.value);
   };
 
   const isPrompt = req.kind === 'prompt';
@@ -119,9 +135,13 @@ export default function DialogHost() {
       className="modal-backdrop"
       onClick={() => close(dismiss)}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') close(dismiss);
         // 硬件门槛不用回车做「仍然继续」：那是用户不想要的默认动作
         if (e.key === 'Enter') {
+          // 焦点在按钮上（如 Tab 到「取消」再按回车）时交给按钮自己的 click，不能在这里再确认一遍
+          const tag = (e.target as HTMLElement | null)?.tagName;
+          if (tag === 'BUTTON' || tag === 'A') return;
           e.preventDefault();
           if (isHardware) close(dismiss);
           else close(isPrompt ? val.trim() : true);

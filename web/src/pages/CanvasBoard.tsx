@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, quiet } from '../api';
 import type { ImageItem } from '../types';
-import { promptDialog } from '../components/Dialogs';
+import { confirmDialog, promptDialog } from '../components/Dialogs';
 import { DEFAULT_FILTERS } from '../lib/route';
 import {
   CARD_MAX_W,
@@ -520,20 +520,21 @@ export default function CanvasBoard({
     );
   }, [store]);
 
-  const deleteBoard = useCallback(() => {
+  const deleteBoard = useCallback(async () => {
+    const cur = store?.boards.find((b) => b.id === store.activeId);
+    if (!cur) return;
+    // 确认框放在 state updater 之外：updater 可能被重复调用，且取消时不能顺手清空选区
+    if (!(await confirmDialog(i18n.t('k7c3f1a57', { p0: cur.name })))) return;
     setStore((prev) => {
       if (!prev) return prev;
-      const cur = prev.boards.find((b) => b.id === prev.activeId);
-      if (!cur) return prev;
-      if (!window.confirm(i18n.t('k7c3f1a57', { p0: cur.name }))) return prev;
       let boards = prev.boards.filter((b) => b.id !== cur.id);
       if (!boards.length) {
         boards = [{ id: makeBoardId(), name: i18n.t('k7c3f1a5a'), doc: emptyDoc() }];
       }
-      return { ...prev, boards, activeId: boards[0].id };
+      return { ...prev, boards, activeId: boards.some((b) => b.id === prev.activeId) ? prev.activeId : boards[0].id };
     });
     setSelected(new Set());
-  }, []);
+  }, [store]);
 
   /**
    * 选择框确认：把待加入的素材放到指定画布（或新建一张）。
@@ -619,10 +620,10 @@ export default function CanvasBoard({
     onToast(i18n.t('k7c3f1a42'));
   }, [selected, onToast]);
 
-  const clearBoard = useCallback(() => {
+  const clearBoard = useCallback(async () => {
     const d = docRef.current;
     if (!d || (!d.cards.length && !d.notes.length && !d.shapes.length && !d.links.length && !d.arrows.length)) return;
-    if (!window.confirm(i18n.t('k7c3f1a3d'))) return;
+    if (!(await confirmDialog(i18n.t('k7c3f1a3d')))) return;
     // 清空是「整张画布」：便签/形状/链接/连线一起清，避免留下孤立的线
     setDoc((prev) => ({ ...prev, cards: [], notes: [], shapes: [], links: [], arrows: [] }));
     setSelected(new Set());

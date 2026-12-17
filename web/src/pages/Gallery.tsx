@@ -158,6 +158,7 @@ const RESET_FILTERS: Partial<Filters> = {
   pending: '',
   colorLabel: '',
   bbox: '',
+  recommend: '',
 };
 
 /** 批量条默认露出的动作（其余收在「更多」里，用户可在面板里自由调整） */
@@ -856,6 +857,7 @@ function Gallery(props: Props) {
       f.hue ||
       f.colorHex ||
       f.pending ||
+      f.recommend ||
       (f.kind && f.kind !== 'all') ||
       f.minRating > 0 ||
       f.source.length ||
