@@ -10,6 +10,7 @@ import {
   deleteFolder,
   folderImageRows,
   listFolderTree,
+  mergeFolders,
   removeImagesFromFolder,
   renameFolder,
   reorderFolderImages,
@@ -21,6 +22,7 @@ import {
 import { attachInheritedTags } from '../lib/query.js';
 import { attachStackInfo } from '../lib/stacks.js';
 import { attachPickInfo } from '../lib/photo-score.js';
+import { findSimilarFolders } from '../lib/folder-similar.js';
 import {
   clearFolderPassword,
   lockedFolders,
@@ -254,6 +256,29 @@ export function register(app, ctx) {
       const r = createFoldersBatch(names, parentId ?? null);
       sseBroadcast('folders', { path: req.path });
       res.json({ ok: true, ...r, folders: listFolderTree() });
+    })
+  );
+
+  /** 相似文件夹建议（#4）：只出候选卡片，不写库；合并必须走下面的 /merge 且由用户确认 */
+  app.get('/api/folders/similar', (req, res) => {
+    const threshold = Number(req.query.threshold) || undefined;
+    const limit = Number(req.query.limit) || undefined;
+    const candidates = findSimilarFolders({ threshold, limit });
+    res.json({ ok: true, candidates });
+  });
+
+  /** 合并文件夹：body { targetId, sourceIds[] }；把 source 的图片关联并入 target，再删 source */
+  app.post(
+    '/api/folders/merge',
+    asyncRoute(async (req, res) => {
+      const targetId = Number(req.body?.targetId);
+      const sourceIds = Array.isArray(req.body?.sourceIds) ? req.body.sourceIds : [];
+      if (!Number.isInteger(targetId) || targetId <= 0 || !sourceIds.length) {
+        return res.status(400).json({ ok: false, error: '参数错误：需要 targetId 与 sourceIds' });
+      }
+      const r = mergeFolders(targetId, sourceIds);
+      sseBroadcast('folders', { path: req.path });
+      res.json({ ...r, folders: listFolderTree() });
     })
   );
 

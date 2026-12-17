@@ -9,7 +9,7 @@
 | 1 | 一键在 PS / Lightroom / Finder 打开 | Electron `shell`、白名单 IPC | 低 | P0 | ✅ 本轮 |
 | 2 | RAW+JPEG 自动配对 | `stacks.js` 堆叠、`media-kind.js` RAW 清单 | 低 | P0 | ✅ 本轮 |
 | 3 | 相似清理跨格式保护 | pHash 相似分组、RAW/JPEG 配对 | 低 | P0 | ✅ 本轮 |
-| 4 | 相似文件夹智能合并（手动确认） | `FolderGroupView`、pHash 封面指纹 | 中 | P1 | ⬜ |
+| 4 | 相似文件夹智能合并（手动确认） | 文件夹树、图片 pHash、`folders.js` | 中 | P1 | ✅ 本轮 |
 | 5 | 连拍离线 AI 多维打分（绿标推荐） | `quality.js`、`face-quality.js` 人脸质量 | 中 | P1 | ✅ 本轮 |
 | 6 | 专业选片（参考图并排/眼神对焦/过爆标出） | `CompareView`、人脸库 `faces`、canvas 像素 | 中 | P1 | ✅ 本轮 |
 | 7 | 选片台（星级色标 + AI 评估 + 一键写 XMP） | `xmp.js`（已支持 sidecar 读写）、`image_scores` | 中 | P1 | ✅ 本轮 |
@@ -37,8 +37,11 @@
 - `splitRawProtection`：待删清单里凡「JPEG 配对仍在库中」的 RAW 一律跳过。
 - 已挂到 pHash 相似清理（`/api/similar/resolve`）与 MD5 完全重复清理（`/api/dupes/md5/resolve`），返回 `protected` 明细，前端 toast 显示保护张数。
 
-### 4. 相似文件夹智能合并
-- 用文件夹封面 + 全量 pHash 均值做相似候选，只出**建议卡片**（相似度、各含多少张、合并后去向），用户逐项点「合并」才执行；永不自动合并。
+### 4. 相似文件夹智能合并（✅ 已完成）
+- `lib/folder-similar.js:findSimilarFolders`：纯本地、只出建议不写库。主信号是「少夹图片逐张去另一夹找 pHash 近似图（汉明距离 ≤10）」的命中率；副信号是同名文件夹（归一化去空格/括号序号/副本）且至少有 1/3 内容重合，或两边都没 pHash 但同名（标注「同名」）。加锁的隐私夹不参与；父子夹不互为候选。
+- 建议卡片（整理页底部 `components/FolderSimilarPanel.tsx`）：两边封面 + 夹名 + 张数 + 相似度/命中说明，标出「建议保留」（张数多的一方）；每条给「并入 A / 并入 B / 忽略」三个按钮，点合并必须二次确认。**永不自动合并**。
+- 合并执行 `folders.js:mergeFolders`（`POST /api/folders/merge`）：源夹及其子夹的图片关联 `INSERT OR IGNORE` 并入目标夹，再删除源夹子树；图片本身一张不删、磁盘文件不动；拒绝把父夹并进自己的子夹。
+- 接口：`GET /api/folders/similar?threshold=&limit=`、`POST /api/folders/merge { targetId, sourceIds }`；测试 `test/folder-similar.test.mjs` 5 项。
 
 ### 5. 连拍离线 AI 多维打分（✅ 已完成）
 - `lib/photo-score.js`：sharp 缩到 384 灰度后纯像素统计打分，0~100 相对分，**不联网、零额外权重**（维度取舍参考 Aftershoot/Oculi 的清晰度+闭眼表情、PhotoPrism/Immich 的拉普拉斯清晰度、NIMA/BRISQUE 的无参考质量思路）。

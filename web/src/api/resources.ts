@@ -3,7 +3,7 @@
  * 由 api.ts 组合成单一的 `api` 对象对外暴露（调用点不需要改 import）。
  */
 import { request, buildQuery } from './core';
-import type { TagNode, ModelsPayload, Filters, FolderNode, ImageItem, ImageNote, SavedFilter, Library, Stats, TimelineDay, TimelineSummary, RuntimeComponent, RuntimeProbe } from '../types';
+import type { TagNode, ModelsPayload, Filters, FolderNode, FolderSimilarCandidate, ImageItem, ImageNote, SavedFilter, Library, Stats, TimelineDay, TimelineSummary, RuntimeComponent, RuntimeProbe } from '../types';
 
 export const resourcesAPI = {
   stats: () => request<Stats>('/api/stats'),
@@ -113,6 +113,20 @@ export const resourcesAPI = {
       method: 'PUT',
       body: JSON.stringify({ tags }),
     }),
+  /** 相似文件夹建议（只出候选卡片，不写库；合并必须用户确认后调 folderMerge） */
+  folderSimilar: (opts: { threshold?: number; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.threshold) q.set('threshold', String(opts.threshold));
+    if (opts.limit) q.set('limit', String(opts.limit));
+    const qs = q.toString();
+    return request<{ ok: boolean; candidates: FolderSimilarCandidate[] }>(`/api/folders/similar${qs ? `?${qs}` : ''}`);
+  },
+  /** 合并文件夹：把 sourceIds 的图片关联并入 targetId，再删 source（用户手动确认后调用） */
+  folderMerge: (targetId: number, sourceIds: number[]) =>
+    request<{ ok: boolean; targetId: number; movedImages: number; movedFolders: number; removed: number[]; folders: FolderNode[] }>(
+      '/api/folders/merge',
+      { method: 'POST', body: JSON.stringify({ targetId, sourceIds }) }
+    ),
 
   /** 文件夹内手动排序：传拖动后的完整顺序 */
   reorderFolder: (id: number, imageIds: number[]) =>

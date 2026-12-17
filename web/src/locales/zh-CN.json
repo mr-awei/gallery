@@ -5229,5 +5229,21 @@
   "kCtColorBlue": "蓝",
   "kCtColorPurple": "紫",
   "kCtColorGray": "灰",
-  "kCtKeys": "←/→ 切换 · 按住胶片条左右拖 = 多选 · Shift+←/→ 扩选 · 1–5 星级 · 0 清星 · 6–9 红黄绿蓝 · Backspace 清色标 · F 精选 · Esc 取消多选/关闭"
+  "kCtKeys": "←/→ 切换 · 按住胶片条左右拖 = 多选 · Shift+←/→ 扩选 · 1–5 星级 · 0 清星 · 6–9 红黄绿蓝 · Backspace 清色标 · F 精选 · Esc 取消多选/关闭",
+  "kFsTitle": "相似文件夹（需手动确认合并）",
+  "kFsHint": "按两边图片的相似指纹（pHash）重合率 + 文件夹名给出建议。系统永不自动合并，每一条都要你点「并入…」并二次确认；合并只改库内归属，不动原图和磁盘目录。",
+  "kFsRescan": "重新扫描",
+  "kFsScanning": "扫描中…",
+  "kFsNone": "没有发现相似文件夹（若刚导入，可先在整理页补算主色/指纹后再试）",
+  "kFsCount": "{{p0}} 张",
+  "kFsSuggested": "建议保留",
+  "kFsReasonPhash": "内容相似 {{p0}}%",
+  "kFsReasonName": "同名",
+  "kFsScoreTip": "综合相似度 {{p0}}% · 少夹命中率 {{p1}}% · 共命中 {{p2}} 张",
+  "kFsMergeTo": "并入「{{p0}}」",
+  "kFsMergeToTip": "保留「{{p0}}」，把「{{p1}}」的图片并进来（需确认）",
+  "kFsIgnore": "忽略",
+  "kFsIgnoreTip": "本次不再显示这条建议",
+  "kFsConfirm": "确认把「{{p0}}」（{{p1}} 张）合并进「{{p2}}」？\n\n只改库内归类，不删除任何图片、不动磁盘文件；被合并的文件夹会从列表移除。",
+  "kFsMerged": "已把「{{p0}}」并入「{{p1}}」，迁入 {{p2}} 张"
 }

@@ -5229,5 +5229,21 @@
   "kCtColorBlue": "Blue",
   "kCtColorPurple": "Purple",
   "kCtColorGray": "Gray",
-  "kCtKeys": "←/→ browse · drag along the filmstrip to multi-select · Shift+←/→ extend · 1–5 stars · 0 clear stars · 6–9 red/yellow/green/blue · Backspace clear label · F favorite · Esc clear selection/close"
+  "kCtKeys": "←/→ browse · drag along the filmstrip to multi-select · Shift+←/→ extend · 1–5 stars · 0 clear stars · 6–9 red/yellow/green/blue · Backspace clear label · F favorite · Esc clear selection/close",
+  "kFsTitle": "Similar folders (merge with confirmation)",
+  "kFsHint": "Suggestions based on pHash overlap plus folder names. Nothing is merged automatically — every merge requires clicking “Merge into …” and confirming. Merging only changes library membership; files on disk are untouched.",
+  "kFsRescan": "Rescan",
+  "kFsScanning": "Scanning…",
+  "kFsNone": "No similar folders found (if newly imported, backfill pHash first)",
+  "kFsCount": "{{p0}} photos",
+  "kFsSuggested": "suggested",
+  "kFsReasonPhash": "content match {{p0}}%",
+  "kFsReasonName": "same name",
+  "kFsScoreTip": "Overall {{p0}}% · smaller-folder hit rate {{p1}}% · {{p2}} matched",
+  "kFsMergeTo": "Merge into “{{p0}}”",
+  "kFsMergeToTip": "Keep “{{p0}}” and move photos from “{{p1}}” into it (confirm required)",
+  "kFsIgnore": "Ignore",
+  "kFsIgnoreTip": "Hide this suggestion for now",
+  "kFsConfirm": "Merge “{{p0}}” ({{p1}} photos) into “{{p2}}”?\n\nOnly library membership changes; no photos or disk files are deleted. The merged folder is removed from the list.",
+  "kFsMerged": "Merged “{{p0}}” into “{{p1}}”, {{p2}} photos moved"
 }

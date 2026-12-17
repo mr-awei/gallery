@@ -544,6 +544,50 @@ function escapeLike(s) {
   return String(s).replace(/[\\%_]/g, (c) => '\\' + c);
 }
 
+/**
+ * 合并文件夹（#4 相似文件夹智能合并的执行动作；只由用户手动确认后调用，永不自动触发）。
+ * - 把 source（含它的全部子夹）里的图片关联并入 target（INSERT OR IGNORE 去重，不动图片本身、不动磁盘文件）；
+ * - 然后删除 source 子树与它们的关联（等价于 deleteFolder，但先搬关联）。
+ * - 拒绝把父夹并进自己的子夹（那会把 target 一起删掉）。
+ * @returns {{ok:true, targetId:number, movedImages:number, movedFolders:number, removed:number[]}}
+ */
+export function mergeFolders(targetId, sourceIds = []) {
+  const tid = Number(targetId);
+  const target = db.prepare('SELECT id, path FROM folders WHERE id = ?').get(tid);
+  if (!target) throw new Error('文件夹不存在');
+  let movedImages = 0;
+  let movedFolders = 0;
+  const removed = [];
+  withTransaction(() => {
+    for (const raw of sourceIds) {
+      const sid = Number(raw);
+      if (sid === tid) continue;
+      const s = db.prepare('SELECT id, path FROM folders WHERE id = ?').get(sid);
+      if (!s) continue;
+      if (String(target.path).startsWith(s.path)) {
+        throw new Error('不能把父文件夹合并进它的子文件夹');
+      }
+      const like = escapeLike(s.path) + '%';
+      const ids = db
+        .prepare("SELECT id FROM folders WHERE path LIKE ? ESCAPE '\\'")
+        .all(like)
+        .map((r) => Number(r.id));
+      // 子树里每个夹的图片关联都并到目标夹（重复关联自动忽略）
+      const ins = db.prepare(
+        'INSERT OR IGNORE INTO image_folders(image_id, folder_id) SELECT image_id, ? FROM image_folders WHERE folder_id = ?'
+      );
+      for (const fid of ids) movedImages += ins.run(tid, fid).changes;
+      db.prepare(
+        "DELETE FROM image_folders WHERE folder_id IN (SELECT id FROM folders WHERE path LIKE ? ESCAPE '\\')"
+      ).run(like);
+      db.prepare("DELETE FROM folders WHERE path LIKE ? ESCAPE '\\'").run(like);
+      movedFolders += ids.length;
+      removed.push(sid);
+    }
+  });
+  return { ok: true, targetId: tid, movedImages, movedFolders, removed };
+}
+
 /** 删除文件夹及其全部子夹（级联），不删除任何图片，只解除关联 */
 export function deleteFolder(id) {
   const f = db.prepare('SELECT path FROM folders WHERE id = ?').get(id);

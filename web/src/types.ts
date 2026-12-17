@@ -403,6 +403,28 @@ export type SwitchLibraryResult =
   | { ok: false; message: string; needsPassword: boolean };
 
 /** 文件夹树节点（后端扁平返回，前端按 parent_id 组装） */
+/** 相似文件夹建议候选（#4）：只出建议，合并必须用户逐个确认 */
+export interface FolderSimilarCandidate {
+  aId: number;
+  bId: number;
+  aName: string;
+  bName: string;
+  aCount: number;
+  bCount: number;
+  aCover: number | null;
+  bCover: number | null;
+  /** 综合分 0~1（pHash 重合率 + 同名加成） */
+  score: number;
+  /** 少夹图片在另一夹里的近似命中率 0~1 */
+  ratio: number;
+  shared: number;
+  nameMatch: boolean;
+  /** phash = 内容相似；name = 仅文件夹名相同（内容尚未有 pHash） */
+  reason: 'phash' | 'name';
+  /** 建议保留的目标夹 id（张数多的一方） */
+  suggestedTarget: number;
+}
+
 export interface FolderNode {
   id: number;
   name: string;

@@ -5,6 +5,7 @@ import type { DupeGroup, Filters, ImageItem, SimilarGroup } from '../types';
 import { IconRefresh, IconTrash, IconWand } from '../components/Icons';
 import { IconSliders } from '../components/Icons';
 import DuelView from '../components/DuelView';
+import FolderSimilarPanel from '../components/FolderSimilarPanel';
 import CompareView from '../components/CompareView';
 import i18n from '../i18n';
 
@@ -881,6 +882,8 @@ export default function Tidy({ onToast, onLibraryChanged, filters, folderId, sel
           onClose={() => setDuel(null)}
         />
       )}
+
+      <FolderSimilarPanel onToast={onToast} onLibraryChanged={onLibraryChanged} />
 
       <div className="card">
         <h4 className="section-title">{i18n.t('k468aabaa')}</h4>
