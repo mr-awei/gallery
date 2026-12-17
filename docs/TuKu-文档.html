@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>图库 TuKu · 完整文档 v1.2.47</title>
+<title>图库 TuKu · 完整文档 v1.2.48</title>
 <meta name="description" content="图库 TuKu 单页文档：功能地图、画质增强、架构与数据流、更新机制、发版流程与常见问题。">
 <style>
   :root{
@@ -194,14 +194,14 @@
 
 <header class="hero">
   <div class="hero-in">
-    <div class="kicker">📚 单页文档 · v1.2.47</div>
+    <div class="kicker">📚 单页文档 · v1.2.48</div>
     <h1>🖼️ 图库 <span class="grad">TuKu</span> 完整文档</h1>
     <p class="lead">本地优先的素材管理 / 图片库工具 —— 原图永远留在你自己的硬盘上。功能、架构、更新与发版都在这一页，往下滚即可。</p>
     <div class="chips">
-      <span class="chip c1">🏷 v1.2.47</span>
+      <span class="chip c1">🏷 v1.2.48</span>
       <span class="chip c2">🪟 Windows 10/11 x64</span>
       <span class="chip c3">⚡ Electron 44.4.5 · Node ≥22.5</span>
-      <span class="chip c4">🧪 736 单测通过</span>
+      <span class="chip c4">🧪 796 单测通过</span>
       <span class="chip c5">🔌 离线可用</span>
     </div>
   </div>
@@ -222,7 +222,7 @@
       <a href="#quality"><span>09</span>验证与质量</a>
       <a href="#faq"><span>10</span>常见问题</a>
     </nav>
-    <div class="ver">适用于 <b>v1.2.47</b><br>文档与代码同版本发布</div>
+    <div class="ver">适用于 <b>v1.2.48</b><br>文档与代码同版本发布</div>
   </aside>
 
   <main>
@@ -263,7 +263,7 @@
 
     <!-- ============ 02 功能地图 ============ -->
     <section id="features">
-      <h2>🧩 功能地图 <span class="badge">14 个模块</span></h2>
+      <h2>🧩 功能地图 <span class="badge">18 个模块</span></h2>
       <p class="sub">标签含义：🟩 开箱即用 ｜ 🟦 需要本地模型 ｜ 🟧 需要联网 ｜ 🟪 高级玩法。每个模块都标了主要代码位置。</p>
 
       <div class="grid">
@@ -337,6 +337,31 @@
           <h3>🔌 插件 / Open API / MCP</h3>
           <p>插件白名单脚本（子进程隔离）、<code>/api/v1</code> Bearer Token 三级权限、MCP stdio 服务接 Claude Desktop / Cursor。代码：<code>plugins/</code>、<code>server/mcp-server.mjs</code></p>
         </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🎯 专业选片与选片台</h3>
+          <p>参考图并排同步缩放、真实眼点对焦、过曝死白标出；连拍离线多维打分（清晰 / 曝光 / 构图 / 表情）与推荐绿标；去留滑卡右留左去；选片台星级色标、胶片条拖选、一键写 XMP；RAW+JPEG 自动配对、跨格式保护、相似文件夹合并建议。代码：<code>web/src/components/ProPickView.tsx</code>、<code>CullTable.tsx</code>、<code>server/lib/photo-score.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🧠 离线表情模型</h3>
+          <p>默认 EmotiEffLib <code>enet_b2_8</code>，增强模型 POSTER-Var（手动槽位），配合表情规则库 v2026.12；判断表情是否自然/好看，不再只做「是否见过这张脸」判断；下载中心可查看与安装。代码：<code>server/face/expression*.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-blue">🟦 本地模型</span>
+          <h3>🌍 3D 回忆地球与行程</h3>
+          <p>全球卫星底图（不局限中国区域），每天首次打开以中国为中心、沿自转方向约 1 分钟/圈自转；滚离地球尺寸后停止转动并显示比例尺与当前国家 / 省 / 市 / 街道名；搜索定位高亮、高德街景瓦片、足迹回放、行程档案与照片书。代码：<code>web/src/components/MemoryGlobe*</code>、<code>server/routes/trips.js</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>📦 多资源库与切换反馈</h3>
+          <p>独立图库数据库；切换资源库时显示全局进度遮罩与侧边栏忙碌态，重复点击会被拦截；后端使用 schema reconcile 签名快速通道、旧库合并异步化，避免切库长时间无响应。代码：<code>server/libraries.js</code>、<code>web/src/app/useLibraries.ts</code></p>
+        </div>
+        <div class="card">
+          <span class="tag t-green">🟩 开箱即用</span>
+          <h3>🧰 交互与批量体验</h3>
+          <p>任意多选场景支持按住鼠标拖拽划选（划过即选/取消）；图库全量图片可评分；筛选支持推荐标（有/无）；选片台默认范围「去图库选图 / 待整理（实际数量）」；工具箱入口按语义归位；两轮深度巡检修复 50+ 状态、竞态与误操作问题。</p>
+        </div>
       </div>
     </section>
 
@@ -391,8 +416,22 @@
       <div class="grid four">
         <div class="card"><h3>9 类内容</h3><p>人物 / 风景 / 产品 / 美食 / 动物 / 建筑 / 动漫 / 文档 / 其他。装了 SigLIP 以它为主判（概率归一化成份额，<code>top ≥ 0.35 且领先 ≥ 0.12</code>），CLIP 双视图 + 人脸先验兜底。</p></div>
         <div class="card"><h3>模型跟着内容走</h3><p>人物/动物/认不出 → 4xLSDIR；风光建筑 → Nomos8kSC / Swin2SR 真实世界；产品文档 → LSDIR Compact / 经典 Swin2SR；动漫 → 动漫专用。只看「装没装」，不看分层。</p></div>
-        <div class="card"><h3>补细节不无脑锐化</h3><p>先测模糊 / 噪点 / 压缩块 / 平坦区：噪点重先降噪并把锐化压到 45%，文档压到最低；自动档一律不开 CLAHE（会出油画感），只做亮度通道 USM。</p></div>
+        <div class="card"><h3>补细节逐图自适应</h3><p>每张图增强前先实测模糊 / 梯度边缘 / 噪点 / 压缩块 / 平坦区 / 动态范围与裁切，再在 256px 灰度预览上真实执行候选组合（锐化 × 去噪 × 局部对比），用无参考综合评分选最优；不是固定参数，也不是无脑锐化。</p></div>
         <div class="card"><h3>截图不被人脸带偏</h3><p>只看文档份额 ≥ 0.12 就按文档处理，避免截图里嵌的人脸缩略图把整张图判成人像。</p></div>
+      </div>
+      <h3>逐图自适应参数（v1.2.48）</h3>
+      <div class="flow">
+        <span class="node n1">实测原图退化</span><span class="arrow">→</span>
+        <span class="node n2">生成候选参数</span><span class="arrow">→</span>
+        <span class="node n3">256px 预览逐个实跑</span><span class="arrow">→</span>
+        <span class="node n4">清晰度 / 噪声 / 过冲 / 裁切综合评分</span><span class="arrow">→</span>
+        <span class="node n5">选中参数用于整图</span>
+      </div>
+      <div class="grid four" style="margin-top:14px">
+        <div class="card"><h3>显式模型也自适应</h3><p>手动选插值或 AI 模型时，模型风格（标准 / 柔和 / 细节）只作为候选先验，最终锐化 / 去噪 / 局部对比由这张图的实测决定。</p></div>
+        <div class="card"><h3>AI 超分产物二次调参</h3><p>超分会改变高频特征，因此在真实超分产物（含分块 raw 输出）上再搜索一次后处理参数，并按缩小比例补偿锐化。</p></div>
+        <div class="card"><h3>降噪决策看实测</h3><p><code>planAiPipeline</code> 优先用像素实测噪声与 JPEG 块效应判断是否前置 CUGAN 降噪及档位，<code>bpp</code> 只做无实测时的兜底。</p></div>
+        <div class="card"><h3>参数透明可选</h3><p>增强进度面板显示「逐图参数：锐化 x · 去噪 y · 局部对比 z」，悬停查看预览实测与选中原因。</p></div>
       </div>
       <div class="note warn">⚠️ 增强会覆盖写回原文件；写回前自动留备份，可在设置里开启「非破坏性编辑」。</div>
     </section>
@@ -566,8 +605,9 @@
           <tbody>
             <tr><td><code>content-detect.js</code></td><td>9 类内容分类</td><td>CLIP 双视图 + 人脸先验；装了 SigLIP 做二次判定；结果缓存，版本号随模型变化</td></tr>
             <tr><td><code>content-type.js</code></td><td>类别定义 / 提示词 / 阈值 / 标签收口</td><td>40 条提示词（8 类 × 5）；<code>TAG_KINDS</code> / <code>TAG_EXCLUDE</code></td></tr>
-            <tr><td><code>enhance-plan.js</code></td><td>内容类型 → 超分模型 → 后处理</td><td>只选真正装了的模型；自动档 CLAHE 恒为 0</td></tr>
-            <tr><td><code>ai-plan.js</code></td><td>降噪 / 分块 / 多轮 / 最终贴合</td><td>纯函数，不碰文件与进程</td></tr>
+            <tr><td><code>enhance-plan.js</code></td><td>内容类型 → 超分模型 → 初始补细节基线</td><td>只选真正装了的模型；基线仅作为自适应候选先验</td></tr>
+            <tr><td><code>enhance-adaptive.js</code></td><td>逐图退化实测 + 预览候选搜索</td><td>无参考综合评分；支持原图与 AI 超分产物（含分块 raw）</td></tr>
+            <tr><td><code>ai-plan.js</code></td><td>降噪 / 分块 / 多轮 / 最终贴合</td><td>纯函数，不碰文件与进程；优先使用实测噪声 / 块效应</td></tr>
             <tr><td><code>ai-invoke.js</code></td><td>AI 子进程参数与退出状态</td><td>唯一出口；参数拼装、进度解析、中止与错误映射可单测</td></tr>
             <tr><td><code>sr-deep.js</code></td><td>ONNX Transformer 超分</td><td>320px 分块 + 32px 重叠 + 线性羽化；输出上限 24MP</td></tr>
             <tr><td><code>instance-embed.js</code></td><td>DINOv2 实例向量</td><td>small 384 维默认 / base 768 维可选；切换时清旧维度并重建索引</td></tr>
@@ -596,10 +636,11 @@
       <h3>一次画质增强的完整链路</h3>
       <pre><code>选目标画质（2K…8K+）
   → resyncImageMeta（磁盘文件可能被人换过）
-  → planAiPipeline（纯函数：已达标？先降噪？分块还是多轮？）
+  → planAiPipeline（纯函数：实测噪声/块效应优先，决定先降噪？分块还是多轮？）
   → 每轮 runOneStage（Real-ESRGAN / CUGAN / Swin2SR）或 sharp lanczos，轮间无损 PNG
   → planFinalFit（目标尺寸 + 模型原生产物 → 最终图的缩小补偿）
-  → 最后一轮：锐化 + 原格式编码
+  → enhance-adaptive（在真实产物上实测 → 256px 预览候选搜索 → 选出补细节参数）
+  → 最后一轮：自适应锐化 / 去噪 / 局部对比 + 原格式编码
   → pushEditBackup → writeFileAtomic → 更新 DB / pHash / CLIP / 缩略图</code></pre>
       <div class="note">决策全部收在 <code>ai-plan.js</code>，真正创建子进程只有 <code>ai-invoke.js</code> 一个出口。后台任务的 <code>AbortSignal</code> 从 <code>enhance-job.js</code> 贯穿到子进程，取消会直接 kill 正在推理的进程（分块链路每块之前也会检查中止）。</div>
 
@@ -635,6 +676,7 @@
             <tr><td>向量检索</td><td>int16 量化分片落盘 + 余弦上界剪枝，不全表驻留内存</td></tr>
             <tr><td>批量写库</td><td>worker 派生 + 批量事务，主线程不逐张解码</td></tr>
             <tr><td>数据库迁移</td><td>升级前 <code>VACUUM INTO</code> 一致性快照，失败即中止</td></tr>
+            <tr><td>资源库切换</td><td>schema reconcile 签名快速通道（跳过重复 DDL，仍重注册触发器函数）+ 旧库合并异步后台执行 + 前端全局进度遮罩</td></tr>
           </tbody>
         </table>
       </div>
@@ -724,12 +766,12 @@
     <!-- ============ 08 发版 ============ -->
     <section id="release">
       <h2>📦 发版与安装包 <span class="badge">维护者</span></h2>
-      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.47</code> / tag <code>v1.2.47</code>。</p>
+      <p class="sub">版本号规则 <code>v主.次.补丁</code>，与 <code>package.json</code> 一致。当前 <code>1.2.48</code> / tag <code>v1.2.48</code>。</p>
 
       <div class="grid">
         <div class="card"><span class="tag t-purple">STEP 1</span><h3>确认工作区</h3><p><code>git status --short</code> 干净后跑 <code>npm run verify</code>（lint + 四路 tsc + 单测 + 冒烟 + 基准 + 文档统计）。</p></div>
-        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.47 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
-        <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p>推 tag 后 CI 自动 <code>npm run dist</code> 出包；本地自测用 <code>npm run dist:dir</code>，产物在 <code>release-build/</code>。</p></div>
+        <div class="card"><span class="tag t-blue">STEP 2</span><h3>打 tag</h3><p><code>git tag -a v1.2.48 -m "…"</code>，推 <code>origin</code>（可选推 <code>gitee</code> 镜像）。</p></div>
+        <div class="card"><span class="tag t-cyan">STEP 3</span><h3>构建 NSIS</h3><p>推 tag 后 CI 自动 <code>npm run dist</code> 出包；本地自测用 <code>npm run dist:dir</code>，本机安装包用 <code>npm run dist -- --publish never</code>，产物在 <code>release-build/</code>。</p></div>
         <div class="card"><span class="tag t-green">STEP 4</span><h3>发 Releases</h3><p>CI 把安装包 + <code>latest.yml</code>（及 blockmap）传到对应 tag 的 Release 并设为 latest；失败时日志会推到 <code>ci-logs</code> 分支。</p></div>
       </div>
 
@@ -740,20 +782,25 @@ git status --short
 npm run verify
 
 # 3. 打 tag
-git tag -a v1.2.47 -m "TuKu v1.2.47：格式转换入口归位（顶栏工具箱）+ 副本可选保存位置"
+git tag -a v1.2.48 -m "TuKu v1.2.48：专业选片与 3D 回忆地球 + 逐图自适应画质增强 + 资源库切换加速"
 
 # 4. 推送（CI 随后自动构建并发布 Release）
 git push origin main
-git push origin v1.2.47
-git push gitee v1.2.47   # 可选：镜像</code></pre>
+git push origin v1.2.48
+git push gitee main v1.2.48   # 可选：镜像
+
+# 5. 本地包（不发 Release）
+npm run dist -- --publish never
+# 或：免安装目录（本地自测）
+npm run dist:dir</code></pre>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>产物</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td><code>TuKu-Setup-1.2.47.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.48.exe</code></td><td>NSIS 安装包（x64），主发布物</td></tr>
             <tr><td><code>latest.yml</code></td><td>electron-updater 版本清单，整包更新依赖它</td></tr>
-            <tr><td><code>TuKu-Setup-1.2.47.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
+            <tr><td><code>TuKu-Setup-1.2.48.exe.blockmap</code></td><td>增量下载块映射（若生成）</td></tr>
             <tr><td><code>resources/imagemagick/</code></td><td>随包的 ImageMagick 便携版（约 32MB，Q16-HDRI），格式转换的解码/编码器；不进 asar，走 <code>extraResources</code></td></tr>
           </tbody>
         </table>
@@ -771,7 +818,7 @@ git push gitee v1.2.47   # 可选：镜像</code></pre>
       <ul class="check">
         <li><code>npm run verify</code> 全绿（lint / typecheck / unit / smoke / bench / 文档统计）</li>
         <li><code>package.json</code> 与 <code>package-lock.json</code> 版本一致</li>
-        <li>README 与本页版本徽章一致（当前 v1.2.47）</li>
+        <li>README 与本页版本徽章一致（当前 v1.2.48）</li>
         <li><code>npm run dist</code> 产出 <code>TuKu-Setup-&lt;版本&gt;.exe</code></li>
         <li>打包后 <code>resources/imagemagick/magick.exe</code> 存在，<code>-version</code> 为 Q16-HDRI</li>
         <li>安装包可全新安装、可覆盖升级、可打开主窗口</li>
@@ -791,18 +838,18 @@ git push gitee v1.2.47   # 可选：镜像</code></pre>
       <div class="stats">
         <div class="stat summary">
           <span class="k">总览 lint · unit · smoke · bench</span>
-          <b data-stat="summary">317 · 738 · 152 · 15</b>
+          <b data-stat="summary">321 · 796 · 152 · 15</b>
           <span class="d">最近一次 verify 实跑</span>
         </div>
         <div class="stat">
           <span class="k">ESLint + 静态闸</span>
-          <b data-stat="lint">317 个文件 0 错误</b>
+          <b data-stat="lint">321 个文件 0 错误</b>
           <span class="d"><code>npm run lint</code></span>
         </div>
         <div class="stat">
           <span class="k">单元测试</span>
-          <b data-stat="unit">738 / 738</b>
-          <span class="d">测试文件 <i data-stat="testFiles">109</i> 个</span>
+          <b data-stat="unit">796 / 796</b>
+          <span class="d">测试文件 <i data-stat="testFiles">113</i> 个</span>
         </div>
         <div class="stat">
           <span class="k">冒烟测试</span>
@@ -861,6 +908,13 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
       <details><summary>图不糊但放大后还是发糊？</summary><p class="a">用独立的「锐化 / 去模糊」：不改分辨率，只找回被抹掉的边缘。灯箱工具栏、卡片悬浮按钮 / 右键、顶栏图标都能打开。默认「自动 · 最佳效果」：有 AI 权重按内容挑 NAFNet / Restormer 并翻转精修，否则走盲选模糊核的高质量反卷积（迭代 18–32 次）。16MP 本地档约十几秒，AI 档几十秒到几分钟，处理期间别关窗口；嫌慢可选「锐化 · 经典 USM」。</p></details>
       <details><summary>增强会覆盖原图吗？可以撤销吗？</summary><p class="a">会覆盖写回，但写回前自动留备份，可用 Ctrl+Z 撤销一步；建议先开「非破坏性编辑」。</p></details>
       <details><summary>批量增强跑到一半能停吗？</summary><p class="a">能。「停止增强」会立刻打断正在推理的那一张，不用等 8K 图跑完；已完成的图保持结果，任务卡如实显示成功 / 跳过 / 失败。</p></details>
+      <details><summary>为什么每张图的增强参数都不一样？</summary><p class="a">增强前会逐图实测退化与噪声指标，并在 256px 预览上对多组锐化、去噪、局部对比参数实际执行后按清晰度、噪声放大、过冲白边、裁切等综合评分选最优；AI 超分产物上还会再调一次，所以噪点图、干净图、低对比图的参数会不同。进度卡会显示当前图选中的参数。</p></details>
+
+      <h3>🎯 选片、表情与地图</h3>
+      <details><summary>表情模型默认用哪个？</summary><p class="a">默认 EmotiEffLib <code>enet_b2_8</code>，增强模型 POSTER-Var 需手动放置权重后在选片台切换使用；模型在下载中心有展示，判断的是表情自然/好看程度与规则库命中，不再只判断「是否见过这个人」。</p></details>
+      <details><summary>选片台的「待整理」为什么不是固定 146 张？</summary><p class="a">「待整理」对应收件箱当前实际条目数，会随导入、移出收件箱实时变化；也可以切到「去图库选图」自行指定范围。</p></details>
+      <details><summary>3D 回忆地球为什么不在中国区域就没有地图？</summary><p class="a">v1.2.48 已接入全球卫星底图与全球地名数据；每天首次打开以中国为中心、沿地球自转方向约每分钟一圈旋转；滚离地球尺寸后会停止转动，显示比例尺与当前国家 / 省 / 市 / 街道等区域名。</p></details>
+      <details><summary>切换资源库为什么有时要等？</summary><p class="a">切换会重连数据库并载入新库首屏，界面会出现进度遮罩并禁用重复点击；已做 schema 快速通道与旧库合并异步化，通常很快。若目标库首次打开需要扫描素材，会在后台继续，完成后自动刷新。</p></details>
 
       <h3>🔄 更新</h3>
       <details><summary>热更需要我点安装吗？</summary><p class="a">不需要。后台下载验签后自动停服、替换文件、用新文件重启并重载窗口，完成后才弹一条提示。</p></details>
@@ -893,7 +947,7 @@ npm run visual:update  # 确认样式改动符合预期后重写基线</code></p
 </div>
 
 <footer>
-  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.47　｜　<a href="#start">回到顶部</a>
+  🖼️ <b>图库 TuKu</b> · 本地优先 · 离线可用 · 数据在你手里　｜　v1.2.48　｜　<a href="#start">回到顶部</a>
 </footer>
 
 <script>
